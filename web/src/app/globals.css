@@ -1,23 +1,30 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f5f8fa;
-  --foreground: #181c32;
-  --brand: #4f4fa3;
-  --accent: #1a7bf9;
-  --sidebar: #1e1e2d;
-  --sidebar-active: #2a2a3c;
+  --background: #f5f7fd;
+  --foreground: #1d2144;
+  --navy: #1d2144;
+  --muted: #637381;
+  --accent: #3056d3;
+  --accent-2: #4f74f0;
+  --teal: #13c296;
+  --sidebar: #1d2144;
+  --sidebar-active: #283063;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-brand: var(--brand);
+  --color-navy: var(--navy);
+  --color-muted: var(--muted);
+  --color-brand: var(--accent);
   --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-teal: var(--teal);
   --color-page: var(--background);
   --color-sidebar: var(--sidebar);
   --color-sidebar-active: var(--sidebar-active);
-  --font-sans: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: "Inter", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 body {
@@ -65,56 +72,10 @@ body {
   animation-delay: 0.8s;
 }
 
-/* Moving gradient edge around the login card. */
-.glow-edge {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.glow-edge::before {
-  content: "";
-  position: absolute;
-  inset: -60%;
-  background: conic-gradient(from 0deg, transparent 0deg, #fbbf24 50deg, #f97316 90deg, #ec4899 130deg, transparent 180deg);
-  animation: spin-slow 7s linear infinite;
-}
-
-@keyframes spin-slow {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes marquee {
-  to {
-    transform: translateX(-50%);
-  }
-}
-
-.marquee {
-  animation: marquee 30s linear infinite;
-}
-
-@keyframes shine {
-  0%,
-  60% {
-    left: -50%;
-  }
-  100% {
-    left: 130%;
-  }
-}
-
-.shine {
-  animation: shine 4s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .smoke-puff,
   .float-slow,
-  .float-fast,
-  .glow-edge::before,
-  .marquee,
-  .shine {
+  .float-fast {
     animation: none;
   }
 }

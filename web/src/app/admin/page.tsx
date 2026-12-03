@@ -238,10 +238,10 @@ export default function AdminDashboardPage() {
                     <td className="px-6 py-4">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                          b.is_active ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"
+                          b.is_active ? "bg-teal/10 text-teal" : "bg-rose-50 text-rose-600"
                         }`}
                       >
-                        <span className={`h-1.5 w-1.5 rounded-full ${b.is_active ? "bg-emerald-500" : "bg-rose-500"}`} />
+                        <span className={`h-1.5 w-1.5 rounded-full ${b.is_active ? "bg-teal" : "bg-rose-500"}`} />
                         {b.is_active ? "Active" : "Suspended"}
                       </span>
                     </td>
@@ -251,8 +251,8 @@ export default function AdminDashboardPage() {
                         disabled={savingId === b.id}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition disabled:opacity-50 ${
                           b.is_active
-                            ? "text-rose-600 ring-rose-200 hover:bg-rose-50"
-                            : "text-emerald-600 ring-emerald-200 hover:bg-emerald-50"
+                            ? "text-slate-600 ring-slate-200 hover:bg-slate-50"
+                            : "text-accent ring-accent/30 hover:bg-accent/5"
                         }`}
                       >
                         {b.is_active ? "Suspend" : "Activate"}
@@ -302,26 +302,15 @@ export default function AdminDashboardPage() {
 function HeroStat({ label, value }: { label: string; value: number | undefined }) {
   return (
     <div className="rounded-xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10 backdrop-blur">
-      <p className="text-[11px] text-slate-400">{label}</p>
+      <p className="text-[11px] text-[#a5acc9]">{label}</p>
       <p className="text-lg font-bold text-white">{value ?? "–"}</p>
     </div>
   );
 }
 
-const AVATAR_GRADIENTS = [
-  "from-sky-500 to-blue-600",
-  "from-violet-500 to-indigo-600",
-  "from-pink-500 to-rose-600",
-  "from-amber-400 to-orange-500",
-  "from-emerald-400 to-teal-600",
-];
-
 function Avatar({ name }: { name: string }) {
-  const index = [...name].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % AVATAR_GRADIENTS.length;
   return (
-    <span
-      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-sm font-bold text-white ${AVATAR_GRADIENTS[index]}`}
-    >
+    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-sm font-bold text-accent">
       {name[0]?.toUpperCase()}
     </span>
   );
@@ -356,22 +345,18 @@ function AreaChart({ days }: { days: { day: string; count: number }[] }) {
     <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full overflow-visible">
       <defs>
         <linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3b82f6" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#3b82f6" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="area-line" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#3b82f6" />
-          <stop offset="1" stopColor="#ec4899" />
+          <stop offset="0" stopColor="#3056d3" stopOpacity="0.2" />
+          <stop offset="1" stopColor="#3056d3" stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0, 0.5, 1].map((f) => (
         <line key={f} x1="0" x2={width} y1={top + f * (base - top)} y2={top + f * (base - top)} stroke="#e2e8f0" strokeDasharray="4 6" />
       ))}
       <path d={`${line} L${width},${base} L0,${base} Z`} fill="url(#area-fill)" />
-      <path d={line} fill="none" stroke="url(#area-line)" strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path d={line} fill="none" stroke="#3056d3" strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       {points.map(([px, py], i) => (
         <g key={days[i].day}>
-          <circle cx={px} cy={py} r={days[i].count ? 4.5 : 0} fill="#fff" stroke="#6366f1" strokeWidth="2.5" vectorEffect="non-scaling-stroke">
+          <circle cx={px} cy={py} r={days[i].count ? 4.5 : 0} fill="#fff" stroke="#3056d3" strokeWidth="2.5" vectorEffect="non-scaling-stroke">
             <title>{`${days[i].day}: ${days[i].count}`}</title>
           </circle>
           <text x={px} y={height - 6} textAnchor="middle" className="fill-slate-400 text-[11px]">
@@ -393,41 +378,35 @@ function Donut({ active, suspended }: { active: number; suspended: number }) {
     <div className="flex flex-col items-center">
       <div className="relative">
         <svg viewBox="0 0 140 140" className="h-44 w-44 -rotate-90">
-          <circle cx="70" cy="70" r={r} fill="none" stroke="#fee2e2" strokeWidth="16" />
+          <circle cx="70" cy="70" r={r} fill="none" stroke="#eef1f8" strokeWidth="16" />
           <circle
             cx="70"
             cy="70"
             r={r}
             fill="none"
-            stroke="url(#donut-green)"
+            stroke="#13c296"
             strokeWidth="16"
             strokeLinecap="round"
             strokeDasharray={`${activeShare * c} ${c}`}
           />
-          <defs>
-            <linearGradient id="donut-green" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#34d399" />
-              <stop offset="1" stopColor="#0d9488" />
-            </linearGradient>
-          </defs>
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-3xl font-extrabold text-slate-900">{total ? Math.round(activeShare * 100) : 0}%</span>
+          <span className="text-3xl font-extrabold text-navy">{total ? Math.round(activeShare * 100) : 0}%</span>
           <span className="text-xs text-slate-400">active</span>
         </div>
       </div>
       <div className="mt-5 grid w-full grid-cols-2 gap-3">
-        <div className="rounded-xl bg-emerald-50 px-4 py-3">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" /> Active
+        <div className="rounded-xl bg-slate-50 px-4 py-3">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+            <span className="h-2 w-2 rounded-full bg-teal" /> Active
           </p>
-          <p className="mt-1 text-xl font-bold text-slate-900">{active}</p>
+          <p className="mt-1 text-xl font-bold text-navy">{active}</p>
         </div>
-        <div className="rounded-xl bg-rose-50 px-4 py-3">
-          <p className="flex items-center gap-1.5 text-xs font-medium text-rose-700">
-            <span className="h-2 w-2 rounded-full bg-rose-500" /> Suspended
+        <div className="rounded-xl bg-slate-50 px-4 py-3">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+            <span className="h-2 w-2 rounded-full bg-slate-300" /> Suspended
           </p>
-          <p className="mt-1 text-xl font-bold text-slate-900">{suspended}</p>
+          <p className="mt-1 text-xl font-bold text-navy">{suspended}</p>
         </div>
       </div>
     </div>
