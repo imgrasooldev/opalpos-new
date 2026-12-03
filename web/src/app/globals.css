@@ -25,3 +25,50 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans);
 }
+
+/* Login page: slow smoke and floating sample cards. Off when the user prefers less motion. */
+@keyframes smoke-rise {
+  0% {
+    transform: translate(0, 0) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translate(-120px, -110vh) scale(1.8);
+    opacity: 0;
+  }
+}
+
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+.smoke-puff {
+  opacity: 0;
+  animation: smoke-rise 15s ease-out infinite;
+}
+
+.float-slow {
+  animation: float-y 7s ease-in-out infinite;
+}
+
+.float-fast {
+  animation: float-y 5s ease-in-out infinite;
+  animation-delay: 0.8s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smoke-puff,
+  .float-slow,
+  .float-fast {
+    animation: none;
+  }
+}
