@@ -14,22 +14,24 @@ from app.core.security import (
     new_refresh_token,
     verify_password,
 )
+from app.modules.auth.deps import ensure_business_active
 from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
 from app.modules.business.models import Branch, Business
 
-INVALID_LOGIN = AppError(401, "invalid_credentials", "Wrong email/phone or password.")
+INVALID_LOGIN = AppError(401, "invalid_credentials", "Wrong username/email/phone or password.")
 
 
 async def register(session: AsyncSession, data: RegisterRequest) -> TokenResponse:
     email = data.email.lower() if data.email else None
+    if await session.scalar(select(User.id).where(User.username == data.username)):
+        raise AppError(409, "username_taken", "This username is already taken.")
     matches = []
     if email:
         matches.append(User.email == email)
     if data.phone:
         matches.append(User.phone == data.phone)
-    taken = await session.scalar(select(User.id).where(or_(*matches)).limit(1))
-    if taken:
+    if await session.scalar(select(User.id).where(or_(*matches)).limit(1)):
         raise AppError(409, "account_exists", "An account with this email or phone already exists.")
 
     business = Business(name=data.business_name, email=email, phone=data.phone)
@@ -38,6 +40,7 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
     session.add(Branch(business_id=business.id, name="Main branch"))
     user = User(
         business_id=business.id,
+        username=data.username,
         name=data.owner_name,
         email=email,
         phone=data.phone,
@@ -54,13 +57,20 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
 async def login(session: AsyncSession, data: LoginRequest) -> TokenResponse:
     login_value = data.login.strip()
     user = await session.scalar(
-        select(User).where(or_(User.email == login_value.lower(), User.phone == login_value))
+        select(User).where(
+            or_(
+                User.username == login_value.lower(),
+                User.email == login_value.lower(),
+                User.phone == login_value,
+            )
+        )
     )
     if user is None or not user.is_active:
         raise INVALID_LOGIN
     valid, new_hash = verify_password(data.password, user.password_hash)
     if not valid:
         raise INVALID_LOGIN
+    await ensure_business_active(session, user)
     if new_hash:
         user.password_hash = new_hash
     user.last_login_at = datetime.now(UTC)
@@ -78,6 +88,7 @@ async def refresh(session: AsyncSession, token: str) -> TokenResponse:
     user = await session.get(User, stored.user_id)
     if user is None or not user.is_active:
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
+    await ensure_business_active(session, user)
     stored.revoked_at = datetime.now(UTC)
     tokens = await _issue_tokens(session, user, stored.device_name)
     await session.commit()

@@ -1,17 +1,28 @@
 import uuid
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.modules.auth.models import Role
+
+USERNAME_PATTERN = r"^[a-z0-9._]{3,30}$"
 
 
 class RegisterRequest(BaseModel):
     business_name: str = Field(min_length=2, max_length=150)
     owner_name: str = Field(min_length=2, max_length=150)
+    username: str = Field(
+        pattern=USERNAME_PATTERN,
+        description="3 to 30 characters: small letters, numbers, dot or underscore",
+    )
     email: EmailStr | None = None
     phone: str | None = Field(default=None, min_length=7, max_length=30)
     password: str = Field(min_length=8, max_length=128)
     device_name: str | None = Field(default=None, max_length=100)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalise_username(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def email_or_phone(self) -> RegisterRequest:
@@ -21,7 +32,7 @@ class RegisterRequest(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    login: str = Field(min_length=3, max_length=255, description="Email or phone number")
+    login: str = Field(min_length=3, max_length=255, description="Username, email or phone number")
     password: str = Field(min_length=1, max_length=128)
     device_name: str | None = Field(default=None, max_length=100)
 
@@ -42,6 +53,7 @@ class UserOut(BaseModel):
 
     id: uuid.UUID
     business_id: uuid.UUID
+    username: str
     name: str
     email: str | None
     phone: str | None

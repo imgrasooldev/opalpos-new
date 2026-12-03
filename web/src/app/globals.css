@@ -1,10 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f4f6fb;
-  --foreground: #1a1f36;
+  --background: #f5f8fa;
+  --foreground: #181c32;
   --brand: #4f4fa3;
   --accent: #1a7bf9;
+  --sidebar: #1e1e2d;
+  --sidebar-active: #2a2a3c;
 }
 
 @theme inline {
@@ -12,6 +14,9 @@
   --color-foreground: var(--foreground);
   --color-brand: var(--brand);
   --color-accent: var(--accent);
+  --color-page: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-active: var(--sidebar-active);
   --font-sans: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
 }
 

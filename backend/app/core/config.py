@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 30
+    admin_token_minutes: int = 120
 
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None

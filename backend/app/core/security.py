@@ -53,6 +53,27 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return payload
 
 
+def create_admin_token(admin_id: uuid.UUID) -> str:
+    """Platform (SaaS) admin token. A different type, so it never works on shop routes."""
+    settings = get_settings()
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = {
+        "sub": str(admin_id),
+        "type": "admin",
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.admin_token_minutes),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_admin_token(token: str) -> dict[str, Any]:
+    settings = get_settings()
+    payload: dict[str, Any] = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    if payload.get("type") != "admin":
+        raise jwt.InvalidTokenError("Not an admin token")
+    return payload
+
+
 def new_refresh_token() -> tuple[str, str]:
     """Return (token for the client, sha256 hash to store)."""
     token = secrets.token_urlsafe(48)

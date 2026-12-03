@@ -10,21 +10,60 @@ export function AuthCard({
   title: string;
   subtitle: string;
   children: ReactNode;
-  footer: { text: string; linkText: string; href: "/login" | "/register" };
+  footer?: { text: string; linkText: string; href: "/login" | "/register" };
 }) {
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-sm ring-1 ring-black/5">
-        <p className="text-sm font-bold tracking-wide text-accent">OpalPOS</p>
-        <h1 className="mt-2 text-2xl font-bold text-brand">{title}</h1>
-        <p className="mt-1 text-sm text-slate-500">{subtitle}</p>
-        <div className="mt-6">{children}</div>
+    <AuthLayout tagline="Run your shop from one place" text="Sales, stock, customers and reports for every branch.">
+      <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
+      <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
+      <div className="mt-8">{children}</div>
+      {footer && (
         <p className="mt-6 text-center text-sm text-slate-500">
           {footer.text}{" "}
           <Link href={footer.href} className="font-semibold text-accent hover:underline">
             {footer.linkText}
           </Link>
         </p>
+      )}
+    </AuthLayout>
+  );
+}
+
+/** Split screen: form on the left, brand panel on the right (hidden on small screens). */
+export function AuthLayout({
+  tagline,
+  text,
+  children,
+}: {
+  tagline: string;
+  text: string;
+  children: ReactNode;
+}) {
+  return (
+    <main className="flex min-h-screen flex-1 bg-white">
+      <div className="flex w-full flex-col justify-center px-6 py-12 lg:w-1/2 lg:px-20">
+        <div className="mx-auto w-full max-w-sm">
+          <div className="mb-10 flex items-center gap-2">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent font-bold text-white">O</span>
+            <span className="text-xl font-bold text-slate-900">OpalPOS</span>
+          </div>
+          {children}
+        </div>
+      </div>
+      <div className="relative hidden flex-1 overflow-hidden bg-sidebar lg:flex lg:flex-col lg:justify-center lg:px-16">
+        <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-accent/20 blur-3xl" />
+        <div className="absolute -bottom-32 left-10 h-96 w-96 rounded-full bg-brand/30 blur-3xl" />
+        <div className="relative">
+          <h2 className="max-w-md text-3xl font-bold leading-tight text-white">{tagline}</h2>
+          <p className="mt-4 max-w-md text-slate-400">{text}</p>
+          <div className="mt-10 grid max-w-md grid-cols-3 gap-3">
+            {["Sales", "Stock", "Reports"].map((label) => (
+              <div key={label} className="rounded-xl bg-white/5 px-4 py-5 text-center ring-1 ring-white/10">
+                <p className="text-sm font-semibold text-white">{label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </main>
   );

@@ -18,11 +18,12 @@ class Role(enum.StrEnum):
 
 class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
-    __table_args__ = (UniqueConstraint("email"), UniqueConstraint("phone"))
+    __table_args__ = (UniqueConstraint("username"), UniqueConstraint("email"), UniqueConstraint("phone"))
 
     business_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
     )
+    username: Mapped[str] = mapped_column(String(30))
     name: Mapped[str] = mapped_column(String(150))
     email: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30))

@@ -7,6 +7,7 @@ from app.models import Branch, User
 REGISTER = {
     "business_name": "Test Mart",
     "owner_name": "Owner One",
+    "username": "Owner.One",
     "email": "Owner@Example.com",
     "phone": "03001234567",
     "password": "secret-pass-1",
@@ -26,6 +27,7 @@ async def test_register_creates_business_branch_and_owner(client: AsyncClient) -
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
     assert me.status_code == 200
     assert me.json()["email"] == "owner@example.com"
+    assert me.json()["username"] == "owner.one"
     assert me.json()["role"] == "owner"
 
     async with SessionLocal() as session:
@@ -35,9 +37,27 @@ async def test_register_creates_business_branch_and_owner(client: AsyncClient) -
 
 async def test_register_rejects_duplicate_email(client: AsyncClient) -> None:
     await register(client)
-    response = await client.post("/api/v1/auth/register", json={**REGISTER, "phone": "03009999999"})
+    response = await client.post(
+        "/api/v1/auth/register", json={**REGISTER, "username": "other", "phone": "03009999999"}
+    )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "account_exists"
+
+
+async def test_register_rejects_taken_username(client: AsyncClient) -> None:
+    await register(client)
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={**REGISTER, "username": "owner.one", "email": "new@example.com", "phone": "03009999999"},
+    )
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "username_taken"
+
+
+async def test_register_rejects_bad_username(client: AsyncClient) -> None:
+    response = await client.post("/api/v1/auth/register", json={**REGISTER, "username": "no spaces!"})
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["field"] == "username"
 
 
 async def test_register_needs_email_or_phone(client: AsyncClient) -> None:
@@ -47,9 +67,9 @@ async def test_register_needs_email_or_phone(client: AsyncClient) -> None:
     assert response.json()["error"]["code"] == "validation_error"
 
 
-async def test_login_with_email_or_phone(client: AsyncClient) -> None:
+async def test_login_with_username_email_or_phone(client: AsyncClient) -> None:
     await register(client)
-    for login in ("owner@example.com", "03001234567"):
+    for login in ("owner.one", "OWNER.ONE", "owner@example.com", "03001234567"):
         response = await client.post("/api/v1/auth/login", json={"login": login, "password": "secret-pass-1"})
         assert response.status_code == 200, login
 

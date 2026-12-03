@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, IdMixin, TimestampMixin
@@ -16,6 +16,7 @@ class Business(IdMixin, TimestampMixin, Base):
     email: Mapped[str | None] = mapped_column(String(255))
     currency: Mapped[str] = mapped_column(String(3), default="PKR")
     timezone: Mapped[str] = mapped_column(String(64), default="Asia/Karachi")
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
 
     branches: Mapped[list[Branch]] = relationship(back_populates="business")
 
