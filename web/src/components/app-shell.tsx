@@ -47,6 +47,7 @@ export function AppShell({
   subtitle,
   breadcrumb,
   actions,
+  notice,
   children,
 }: {
   badge?: string;
@@ -58,6 +59,8 @@ export function AppShell({
   subtitle?: string;
   breadcrumb: string[];
   actions?: ReactNode;
+  /** Full-width strip above the header, e.g. "a SaaS admin is viewing this shop". */
+  notice?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -173,6 +176,7 @@ export function AppShell({
       </aside>
 
       <div className={`flex min-w-0 flex-1 flex-col transition-[padding] ${mini ? "lg:pl-[84px]" : "lg:pl-[270px]"}`}>
+        {notice}
         <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-200/70 bg-white/80 px-4 backdrop-blur-xl sm:px-8">
           <button
             onClick={() => setOpen(true)}

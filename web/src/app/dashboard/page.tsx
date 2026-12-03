@@ -13,6 +13,7 @@ type Me = {
   email: string | null;
   phone: string | null;
   role: string;
+  admin_view: { admin_name: string; ends_at: string; temp_data_hours: number } | null;
 };
 
 const NAV: NavSection[] = [
@@ -75,6 +76,7 @@ export default function DashboardPage() {
       title={me ? `Hello, ${firstName}` : "Dashboard"}
       subtitle="Here is how your shop is doing today."
       breadcrumb={["Home", "Dashboard"]}
+      notice={me?.admin_view && <AdminViewBanner view={me.admin_view} />}
       actions={
         <span
           className="inline-flex cursor-default items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white opacity-90"
@@ -188,3 +190,39 @@ const QUICK: { label: string; hint: string; icon: IconName }[] = [
 
 const STEPS = ["Create your account", "Add your products and prices", "Make your first sale", "Invite your staff"];
 const DONE = 1;
+
+/** Shown while a SaaS admin has this shop open as its owner. */
+function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
+  const router = useRouter();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const minutesLeft = Math.max(0, Math.ceil((new Date(view.ends_at).getTime() - now) / 60000));
+
+  async function end() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    window.close();
+    router.replace("/admin/businesses");
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-navy px-4 py-2.5 text-sm text-white sm:px-8">
+      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10">
+        <Icon name="eye" className="h-4 w-4" />
+      </span>
+      <p className="min-w-0 flex-1">
+        <span className="font-semibold">{view.admin_name}</span> is viewing this shop as the owner.{" "}
+        <span className="text-white/70">
+          Anything added now is removed after {view.temp_data_hours} hours. Ends in {minutesLeft} min.
+        </span>
+      </p>
+      <button onClick={end} className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20">
+        End session
+      </button>
+    </div>
+  );
+}

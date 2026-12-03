@@ -1,11 +1,11 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
-import { Icon, type IconName } from "@/components/icons";
+import { Icon } from "@/components/icons";
 
 import {
   AdminShell,
@@ -35,6 +35,7 @@ export default function BusinessesPage() {
 
 function BusinessesView() {
   const params = useSearchParams();
+  const router = useRouter();
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
   const [stats, setStats] = useState<Stats | null>(null);
@@ -46,7 +47,6 @@ function BusinessesView() {
   });
   const [pageNumber, setPageNumber] = useState(1);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [selected, setSelected] = useState<BusinessRow | null>(null);
 
   useEffect(() => {
     getJson<Stats>("stats").then(setStats);
@@ -76,7 +76,6 @@ function BusinessesView() {
     setPage((current) =>
       current ? { ...current, items: current.items.map((b) => (b.id === updated.id ? updated : b)) } : current,
     );
-    setSelected((current) => (current?.id === updated.id ? updated : current));
     getJson<Stats>("stats").then(setStats);
   }
 
@@ -93,7 +92,7 @@ function BusinessesView() {
       onLogout={logout}
       active="/admin/businesses"
       title="Businesses"
-      subtitle="Search, review and suspend shops."
+      subtitle="Search shops, open one to edit, reset passwords or open it as the owner."
       breadcrumb={["Admin", "Platform", "Businesses"]}
     >
       <Card flush>
@@ -154,7 +153,7 @@ function BusinessesView() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {page?.items.map((b) => (
-                <tr key={b.id} onClick={() => setSelected(b)} className="cursor-pointer transition hover:bg-accent/[0.03]">
+                <tr key={b.id} onClick={() => router.push(`/admin/businesses/${b.id}`)} className="cursor-pointer transition hover:bg-accent/[0.03]">
                   <td className="py-4 pl-4 pr-2 sm:px-6">
                     <div className="flex items-center gap-3">
                       <BusinessAvatar name={b.name} />
@@ -231,14 +230,6 @@ function BusinessesView() {
         </div>
       </Card>
 
-      {selected && (
-        <BusinessDrawer
-          business={selected}
-          saving={savingId === selected.id}
-          onToggle={() => toggle(selected)}
-          onClose={() => setSelected(null)}
-        />
-      )}
     </AdminShell>
   );
 }
@@ -274,108 +265,6 @@ function Pager({ page, pages, onChange }: { page: number; pages: number; onChang
       >
         <Icon name="arrowRight" className="h-4 w-4" />
       </button>
-    </div>
-  );
-}
-
-/** Slide-in panel with one shop's details and the suspend / activate action. */
-function BusinessDrawer({
-  business,
-  saving,
-  onToggle,
-  onClose,
-}: {
-  business: BusinessRow;
-  saving: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  const rows: { icon: IconName; label: string; value: string }[] = [
-    { icon: "user", label: "Owner", value: business.owner_name ?? "–" },
-    { icon: "sparkles", label: "Username", value: business.owner_username ? `@${business.owner_username}` : "–" },
-    { icon: "mail", label: "Email", value: business.email ?? "–" },
-    { icon: "phone", label: "Phone", value: formatPhone(business.phone) ?? "–" },
-    { icon: "clock", label: "Joined", value: formatDate(business.created_at) },
-  ];
-
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={business.name}>
-      <div className="absolute inset-0 bg-navy/40 backdrop-blur-sm" onClick={onClose} />
-      <aside className="drawer-in relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <p className="text-sm font-semibold text-muted">Business details</p>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-navy"
-            aria-label="Close"
-          >
-            <Icon name="plus" className="h-5 w-5 rotate-45" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-6 py-6">
-          <div className="flex items-center gap-4">
-            <BusinessAvatar name={business.name} size="lg" />
-            <div className="min-w-0">
-              <h2 className="truncate text-xl font-bold text-navy">{business.name}</h2>
-              <div className="mt-1.5">
-                <StatusPill active={business.is_active} />
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-slate-50 px-4 py-3">
-              <p className="text-xs text-muted">Users</p>
-              <p className="mt-1 text-2xl font-bold text-navy">{business.users_count}</p>
-            </div>
-            <div className="rounded-xl bg-slate-50 px-4 py-3">
-              <p className="text-xs text-muted">Branches</p>
-              <p className="mt-1 text-2xl font-bold text-navy">{business.branches_count}</p>
-            </div>
-          </div>
-
-          <dl className="mt-6 divide-y divide-slate-100 rounded-xl ring-1 ring-slate-100">
-            {rows.map((row) => (
-              <div key={row.label} className="flex items-center gap-3 px-4 py-3">
-                <Icon name={row.icon} className="h-4 w-4 text-slate-400" />
-                <dt className="w-24 text-sm text-muted">{row.label}</dt>
-                <dd className="min-w-0 flex-1 truncate text-sm font-medium text-navy">{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <p className="mt-6 text-xs text-muted">ID</p>
-          <p className="mt-1 break-all font-mono text-xs text-navy">{business.id}</p>
-        </div>
-
-        <div className="border-t border-slate-100 p-6">
-          {business.is_active && (
-            <p className="mb-3 text-xs text-muted">Suspending stops everyone in this shop from logging in.</p>
-          )}
-          <button
-            onClick={onToggle}
-            disabled={saving}
-            className={`h-11 w-full rounded-xl text-sm font-semibold transition disabled:opacity-50 ${
-              business.is_active
-                ? "bg-rose-50 text-rose-600 hover:bg-rose-100"
-                : "bg-accent text-white hover:bg-accent/90"
-            }`}
-          >
-            {saving ? "Saving…" : business.is_active ? "Suspend business" : "Activate business"}
-          </button>
-        </div>
-      </aside>
     </div>
   );
 }

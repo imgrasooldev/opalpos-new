@@ -31,7 +31,15 @@ def verify_password(password: str, hashed: str) -> tuple[bool, str | None]:
     return password_hash.verify_and_update(password, candidate)
 
 
-def create_access_token(user_id: uuid.UUID, business_id: uuid.UUID, role: str) -> str:
+def create_access_token(
+    user_id: uuid.UUID,
+    business_id: uuid.UUID,
+    role: str,
+    *,
+    impersonator_id: uuid.UUID | None = None,
+    minutes: int | None = None,
+) -> str:
+    """Shop access token. impersonator_id marks a SaaS admin who opened the shop as this user."""
     settings = get_settings()
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
@@ -40,8 +48,10 @@ def create_access_token(user_id: uuid.UUID, business_id: uuid.UUID, role: str) -
         "role": role,
         "type": "access",
         "iat": now,
-        "exp": now + timedelta(minutes=settings.access_token_minutes),
+        "exp": now + timedelta(minutes=minutes or settings.access_token_minutes),
     }
+    if impersonator_id is not None:
+        payload["imp"] = str(impersonator_id)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 

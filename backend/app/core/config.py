@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     admin_token_minutes: int = 120
+    # "Open as owner": how long the SaaS admin's shop session lasts (no refresh), and how long
+    # rows the admin creates inside the shop are kept before the clean-up job deletes them.
+    impersonation_minutes: int = 30
+    admin_temp_data_hours: int = 24
 
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None

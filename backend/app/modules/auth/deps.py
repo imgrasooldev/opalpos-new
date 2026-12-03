@@ -1,16 +1,20 @@
 """Dependencies for protected routes."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.admin_temp import ADMIN_TEMP_KEY
+from app.core.config import get_settings
 from app.core.database import get_session
 from app.core.errors import AppError
 from app.core.security import decode_access_token
+from app.modules.admin.models import PlatformAdmin
 from app.modules.auth.models import User
 from app.modules.business.models import Business
 
@@ -20,6 +24,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 
 async def get_current_user(
+    request: Request,
     session: SessionDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User:
@@ -36,7 +41,27 @@ async def get_current_user(
     if user is None or not user.is_active:
         raise AppError(401, "invalid_token", "Please log in.")
     await ensure_business_active(session, user)
+    request.state.admin_view = None
+    if "imp" in payload:
+        await _start_admin_view(request, session, payload)
     return user
+
+
+async def _start_admin_view(request: Request, session: AsyncSession, payload: dict[str, object]) -> None:
+    """A SaaS admin opened this shop as its owner: check the admin, and make new rows temporary."""
+    try:
+        admin = await session.get(PlatformAdmin, uuid.UUID(str(payload["imp"])))
+    except ValueError as exc:
+        raise AppError(401, "invalid_token", "Please log in.") from exc
+    if admin is None or not admin.is_active:
+        raise AppError(401, "invalid_token", "Please log in.")
+    hours = get_settings().admin_temp_data_hours
+    session.info[ADMIN_TEMP_KEY] = datetime.now(UTC) + timedelta(hours=hours)
+    request.state.admin_view = {
+        "admin_name": admin.name,
+        "ends_at": datetime.fromtimestamp(int(str(payload["exp"])), UTC),
+        "temp_data_hours": hours,
+    }
 
 
 async def ensure_business_active(session: AsyncSession, user: User) -> None:

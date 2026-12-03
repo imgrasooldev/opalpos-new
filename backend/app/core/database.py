@@ -42,6 +42,16 @@ class TimestampMixin:
     )
 
 
+class AdminTempMixin:
+    """Rows a SaaS admin creates while "opened as owner" get a delete-after time.
+
+    Set automatically (see app.core.admin_temp); NULL for normal rows. Add this mixin to every
+    business-data table (products, sales, customers...) so admin test data never stays.
+    """
+
+    admin_temp_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
 engine = create_async_engine(get_settings().database_url, pool_pre_ping=True)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 

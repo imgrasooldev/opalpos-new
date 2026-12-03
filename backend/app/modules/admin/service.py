@@ -3,23 +3,31 @@
 import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.security import create_admin_token, hash_password, verify_password
-from app.modules.admin.models import PlatformAdmin
+from app.core.security import create_access_token, create_admin_token, hash_password, verify_password
+from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.admin.schemas import (
+    ActionOut,
     AdminLoginRequest,
     AdminTokenResponse,
+    BranchOut,
+    BusinessDetail,
     BusinessPage,
     BusinessRow,
+    BusinessUpdate,
+    BusinessUser,
     DayCount,
+    OwnerSession,
+    OwnerUpdate,
     PlatformStats,
 )
-from app.modules.auth.models import Role, User
+from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.business.models import Branch, Business
 
 
@@ -113,13 +121,215 @@ async def list_businesses(
     )
 
 
-async def set_business_active(session: AsyncSession, business_id: uuid.UUID, is_active: bool) -> BusinessRow:
+async def business_detail(session: AsyncSession, business_id: uuid.UUID) -> BusinessDetail:
+    business = await _get_business(session, business_id)
+    row = (await _rows(session, [business]))[0]
+    users = (
+        await session.scalars(select(User).where(User.business_id == business.id).order_by(User.created_at))
+    ).all()
+    branches = (
+        await session.scalars(
+            select(Branch).where(Branch.business_id == business.id).order_by(Branch.created_at)
+        )
+    ).all()
+    owner = next((u for u in users if u.role == Role.Owner), None)
+    return BusinessDetail(
+        **row.model_dump(),
+        currency=business.currency,
+        timezone=business.timezone,
+        owner=BusinessUser.model_validate(owner) if owner else None,
+        users=[BusinessUser.model_validate(u) for u in users],
+        branches=[BranchOut.model_validate(b) for b in branches],
+    )
+
+
+async def update_business(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, data: BusinessUpdate
+) -> BusinessRow:
+    business = await _get_business(session, business_id)
+    changes = data.model_dump(exclude_unset=True)
+    if "timezone" in changes:
+        _check_timezone(changes["timezone"])
+    if "email" in changes and changes["email"]:
+        changes["email"] = changes["email"].lower()
+    if "is_active" in changes and changes["is_active"] is None:
+        del changes["is_active"]
+    if "name" in changes and changes["name"] is None:
+        del changes["name"]
+
+    if "is_active" in changes and changes["is_active"] != business.is_active:
+        _log(session, admin, business, "activated" if changes["is_active"] else "suspended")
+    edited = [key for key in changes if key != "is_active" and getattr(business, key) != changes[key]]
+    if edited:
+        _log(session, admin, business, "edited_business", ", ".join(edited))
+    for key, value in changes.items():
+        setattr(business, key, value)
+    await session.commit()
+    return (await _rows(session, [business]))[0]
+
+
+async def update_owner(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, data: OwnerUpdate
+) -> BusinessDetail:
+    business = await _get_business(session, business_id)
+    owner = await _get_owner(session, business.id)
+    changes = {
+        k: v
+        for k, v in data.model_dump(exclude_unset=True).items()
+        if not (k in {"name", "username"} and v is None)
+    }
+    if changes.get("email"):
+        changes["email"] = changes["email"].lower()
+    for field in ("username", "email", "phone"):
+        value = changes.get(field)
+        if value and value != getattr(owner, field):
+            taken = await session.scalar(
+                select(User.id).where(getattr(User, field) == value, User.id != owner.id)
+            )
+            if taken:
+                raise AppError(409, f"{field}_taken", f"Another account already uses this {field}.")
+    edited = [key for key in changes if getattr(owner, key) != changes[key]]
+    if edited:
+        _log(session, admin, business, "edited_owner", ", ".join(edited))
+    for key, value in changes.items():
+        setattr(owner, key, value)
+    await session.commit()
+    return await business_detail(session, business.id)
+
+
+async def reset_owner_password(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, password: str
+) -> None:
+    """Set a new owner password and sign the owner out of every device."""
+    business = await _get_business(session, business_id)
+    owner = await _get_owner(session, business.id)
+    owner.password_hash = hash_password(password)
+    await _revoke_tokens(session, [owner.id])
+    _log(session, admin, business, "reset_password", f"Owner @{owner.username}")
+    await session.commit()
+
+
+async def sign_out_everyone(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> int:
+    """Revoke every refresh token in the business. Open sessions end within the access-token lifetime."""
+    business = await _get_business(session, business_id)
+    user_ids = list(await session.scalars(select(User.id).where(User.business_id == business.id)))
+    count = await _revoke_tokens(session, user_ids)
+    _log(session, admin, business, "signed_out_everyone", f"{count} session(s)")
+    await session.commit()
+    return count
+
+
+async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> OwnerSession:
+    business = await _get_business(session, business_id)
+    if not business.is_active:
+        raise AppError(409, "business_suspended", "Activate this business before opening it.")
+    owner = await _get_owner(session, business.id)
+    settings = get_settings()
+    _log(
+        session,
+        admin,
+        business,
+        "opened_as_owner",
+        f"{settings.impersonation_minutes} min session; new data kept {settings.admin_temp_data_hours} h",
+    )
+    await session.commit()
+    return OwnerSession(
+        access_token=create_access_token(
+            owner.id,
+            business.id,
+            owner.role.value,
+            impersonator_id=admin.id,
+            minutes=settings.impersonation_minutes,
+        ),
+        expires_in=settings.impersonation_minutes * 60,
+        temp_data_hours=settings.admin_temp_data_hours,
+    )
+
+
+async def delete_business(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> None:
+    """Delete a business with its users, branches and tokens. The activity log keeps its name."""
+    business = await _get_business(session, business_id)
+    user_ids = list(await session.scalars(select(User.id).where(User.business_id == business.id)))
+    if user_ids:
+        await session.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(user_ids)))
+    await session.execute(delete(User).where(User.business_id == business.id))
+    await session.execute(delete(Branch).where(Branch.business_id == business.id))
+    await session.execute(
+        update(AdminAction).where(AdminAction.business_id == business.id).values(business_id=None)
+    )
+    session.add(
+        AdminAction(
+            admin_id=admin.id,
+            admin_name=admin.name,
+            business_id=None,
+            business_name=business.name,
+            action="deleted_business",
+        )
+    )
+    await session.delete(business)
+    await session.commit()
+
+
+async def business_activity(
+    session: AsyncSession, business_id: uuid.UUID, limit: int = 30
+) -> list[ActionOut]:
+    await _get_business(session, business_id)
+    actions = await session.scalars(
+        select(AdminAction)
+        .where(AdminAction.business_id == business_id)
+        .order_by(AdminAction.created_at.desc())
+        .limit(limit)
+    )
+    return [ActionOut.model_validate(a) for a in actions]
+
+
+async def _get_business(session: AsyncSession, business_id: uuid.UUID) -> Business:
     business = await session.get(Business, business_id)
     if business is None:
         raise AppError(404, "not_found", "Business not found.")
-    business.is_active = is_active
-    await session.commit()
-    return (await _rows(session, [business]))[0]
+    return business
+
+
+async def _get_owner(session: AsyncSession, business_id: uuid.UUID) -> User:
+    owner = await session.scalar(
+        select(User).where(User.business_id == business_id, User.role == Role.Owner).order_by(User.created_at)
+    )
+    if owner is None:
+        raise AppError(404, "no_owner", "This business has no owner account.")
+    return owner
+
+
+async def _revoke_tokens(session: AsyncSession, user_ids: list[uuid.UUID]) -> int:
+    if not user_ids:
+        return 0
+    result = await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id.in_(user_ids), RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
+    return result.rowcount or 0  # type: ignore[attr-defined]
+
+
+def _log(
+    session: AsyncSession, admin: PlatformAdmin, business: Business, action: str, detail: str | None = None
+) -> None:
+    session.add(
+        AdminAction(
+            admin_id=admin.id,
+            admin_name=admin.name,
+            business_id=business.id,
+            business_name=business.name,
+            action=action,
+            detail=detail,
+        )
+    )
+
+
+def _check_timezone(name: str) -> None:
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise AppError(422, "invalid_timezone", "Unknown time zone.") from exc
 
 
 async def _rows(session: AsyncSession, businesses: list[Business]) -> list[BusinessRow]:

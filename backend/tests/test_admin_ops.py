@@ -1,0 +1,162 @@
+"""SaaS admin operations on a business: edit, owner, password, sign-out, open as owner, delete."""
+
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient
+from sqlalchemy import String, select
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.admin_temp import ADMIN_TEMP_KEY, delete_expired_admin_rows
+from app.core.database import AdminTempMixin, Base, IdMixin, SessionLocal, TimestampMixin
+from tests.test_admin import admin_headers
+from tests.test_auth import REGISTER, register
+
+API = "/api/v1/admin/businesses"
+
+
+class TempNote(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """Stands in for future business data (products, sales...) in these tests."""
+
+    __tablename__ = "test_temp_notes"
+
+    text: Mapped[str] = mapped_column(String(50))
+
+
+async def setup(client: AsyncClient) -> tuple[dict[str, str], str, dict[str, str]]:
+    tokens = await register(client)
+    headers = await admin_headers(client)
+    business_id = (await client.get(API, headers=headers)).json()["items"][0]["id"]
+    return headers, business_id, tokens
+
+
+async def test_detail_and_edit_business(client: AsyncClient) -> None:
+    headers, business_id, _ = await setup(client)
+
+    detail = (await client.get(f"{API}/{business_id}", headers=headers)).json()
+    assert detail["owner"]["username"] == "owner.one"
+    assert len(detail["users"]) == 1
+    assert detail["branches"][0]["name"] == "Main branch"
+    assert detail["timezone"] == "America/New_York"
+
+    edited = await client.patch(
+        f"{API}/{business_id}",
+        json={"name": "Cloud Nine Vapes", "timezone": "America/Chicago"},
+        headers=headers,
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["name"] == "Cloud Nine Vapes"
+
+    bad = await client.patch(f"{API}/{business_id}", json={"timezone": "Mars/Base"}, headers=headers)
+    assert bad.status_code == 422
+
+    activity = (await client.get(f"{API}/{business_id}/activity", headers=headers)).json()
+    assert activity[0]["action"] == "edited_business"
+    assert activity[0]["admin_name"] == "Platform Admin"
+
+
+async def test_edit_owner_checks_duplicates(client: AsyncClient) -> None:
+    headers, business_id, _ = await setup(client)
+    await register(
+        client,
+        business_name="Corner Shop",
+        owner_name="Second Owner",
+        username="second",
+        email="second@example.com",
+        phone="2025550110",
+    )
+
+    taken = await client.patch(f"{API}/{business_id}/owner", json={"username": "second"}, headers=headers)
+    assert taken.status_code == 409
+
+    ok = await client.patch(
+        f"{API}/{business_id}/owner", json={"name": "Jake Miller", "username": "Jake.Miller"}, headers=headers
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["owner"]["username"] == "jake.miller"
+
+
+async def test_reset_password_signs_owner_out(client: AsyncClient) -> None:
+    headers, business_id, tokens = await setup(client)
+
+    reset = await client.post(
+        f"{API}/{business_id}/owner/password", json={"password": "New-Pass-2026"}, headers=headers
+    )
+    assert reset.status_code == 204
+
+    old = await client.post(
+        "/api/v1/auth/login", json={"login": "owner.one", "password": REGISTER["password"]}
+    )
+    assert old.status_code == 401
+    new = await client.post("/api/v1/auth/login", json={"login": "owner.one", "password": "New-Pass-2026"})
+    assert new.status_code == 200
+    refresh = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert refresh.status_code == 401
+
+
+async def test_sign_out_everyone(client: AsyncClient) -> None:
+    headers, business_id, tokens = await setup(client)
+    response = await client.post(f"{API}/{business_id}/sign-out", headers=headers)
+    assert response.json()["sessions"] == 1
+    refresh = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert refresh.status_code == 401
+
+
+async def test_open_as_owner(client: AsyncClient) -> None:
+    headers, business_id, _ = await setup(client)
+
+    opened = await client.post(f"{API}/{business_id}/open-as-owner", headers=headers)
+    assert opened.status_code == 200, opened.text
+    body = opened.json()
+    assert body["expires_in"] == 30 * 60
+    assert "refresh_token" not in body
+
+    me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {body['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["username"] == "owner.one"
+    assert me.json()["admin_view"]["admin_name"] == "Platform Admin"
+    assert me.json()["admin_view"]["temp_data_hours"] == 24
+
+    activity = (await client.get(f"{API}/{business_id}/activity", headers=headers)).json()
+    assert activity[0]["action"] == "opened_as_owner"
+
+
+async def test_normal_login_has_no_admin_view(client: AsyncClient) -> None:
+    tokens = await register(client)
+    me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+    assert me.json()["admin_view"] is None
+
+
+async def test_cannot_open_suspended_business(client: AsyncClient) -> None:
+    headers, business_id, _ = await setup(client)
+    await client.patch(f"{API}/{business_id}", json={"is_active": False}, headers=headers)
+    response = await client.post(f"{API}/{business_id}/open-as-owner", headers=headers)
+    assert response.status_code == 409
+
+
+async def test_delete_business(client: AsyncClient) -> None:
+    headers, business_id, _ = await setup(client)
+    response = await client.delete(f"{API}/{business_id}", headers=headers)
+    assert response.status_code == 204
+    assert (await client.get(f"{API}/{business_id}", headers=headers)).status_code == 404
+    assert (await client.get(API, headers=headers)).json()["total"] == 0
+    login = await client.post(
+        "/api/v1/auth/login", json={"login": "owner.one", "password": REGISTER["password"]}
+    )
+    assert login.status_code == 401
+
+
+async def test_admin_rows_are_stamped_and_cleaned_up() -> None:
+    async with SessionLocal() as session:
+        session.add(TempNote(text="normal"))
+        await session.flush()
+        session.info[ADMIN_TEMP_KEY] = datetime.now(UTC) - timedelta(minutes=1)
+        session.add(TempNote(text="admin, expired"))
+        await session.flush()
+        session.info[ADMIN_TEMP_KEY] = datetime.now(UTC) + timedelta(hours=24)
+        session.add(TempNote(text="admin, still shown"))
+        await session.commit()
+
+    async with SessionLocal() as session:
+        assert await delete_expired_admin_rows(session) == 1
+        left = sorted((await session.scalars(select(TempNote.text))).all())
+    assert left == ["admin, still shown", "normal"]

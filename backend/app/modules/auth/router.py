@@ -1,8 +1,15 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 
 from app.modules.auth import service
 from app.modules.auth.deps import CurrentUser, SessionDep
-from app.modules.auth.schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenResponse, UserOut
+from app.modules.auth.schemas import (
+    AdminView,
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+    UserOut,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -29,5 +36,8 @@ async def logout(data: RefreshRequest, session: SessionDep) -> None:
 
 
 @router.get("/me", response_model=UserOut)
-async def me(user: CurrentUser) -> UserOut:
-    return UserOut.model_validate(user)
+async def me(user: CurrentUser, request: Request) -> UserOut:
+    out = UserOut.model_validate(user)
+    view = getattr(request.state, "admin_view", None)
+    out.admin_view = AdminView(**view) if view else None
+    return out

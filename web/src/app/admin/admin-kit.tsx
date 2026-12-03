@@ -33,6 +33,103 @@ export type BusinessRow = {
 
 export type BusinessPage = { items: BusinessRow[]; total: number; page: number; page_size: number };
 
+export type BusinessUser = {
+  id: string;
+  name: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  role: "owner" | "manager" | "cashier";
+  is_active: boolean;
+  last_login_at: string | null;
+};
+
+export type BusinessDetail = BusinessRow & {
+  currency: string;
+  timezone: string;
+  owner: BusinessUser | null;
+  users: BusinessUser[];
+  branches: { id: string; name: string; address: string | null; is_active: boolean }[];
+};
+
+export type AdminAction = {
+  id: string;
+  admin_name: string;
+  action: string;
+  detail: string | null;
+  created_at: string;
+};
+
+/** Send JSON to the admin API. Returns the parsed body, or a readable error message. */
+export async function sendAdmin<T>(
+  method: "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+): Promise<{ data: T | null; error: string | null }> {
+  try {
+    const response = await fetch(`/api/admin/${path}`, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.status === 401) {
+      window.location.assign(new URL("/admin/login", window.location.origin));
+      return { data: null, error: "Please log in." };
+    }
+    const json = response.status === 204 ? null : await response.json().catch(() => null);
+    if (response.ok) {
+      return { data: json as T, error: null };
+    }
+    const detail = json?.error?.details?.[0];
+    return {
+      data: null,
+      error: detail?.message ?? json?.error?.message ?? "Could not save. Please try again.",
+    };
+  } catch {
+    return { data: null, error: "Cannot reach the server. Check your connection." };
+  }
+}
+
+/** Ask, then open the shop as its owner in a new tab (short session, admin data is temporary). */
+export async function openAsOwner(business: BusinessRow, feedback: Feedback): Promise<void> {
+  const ok = await feedback.confirm({
+    title: `Open ${business.name} as owner?`,
+    message:
+      "You'll see the shop exactly as the owner does, for 30 minutes. Anything you add there is removed automatically after 24 hours. This replaces any shop login in this browser.",
+    confirmLabel: "Open as owner",
+  });
+  if (!ok) {
+    return;
+  }
+  const tab = window.open("", "_blank");
+  const response = await fetch(`/api/admin/open-as-owner/${business.id}`, { method: "POST" });
+  if (!response.ok) {
+    tab?.close();
+    const json = await response.json().catch(() => null);
+    feedback.toast(json?.error?.message ?? "Could not open the shop.", "error");
+    return;
+  }
+  if (tab) {
+    tab.location.href = "/dashboard";
+  } else {
+    window.location.assign(new URL("/dashboard", window.location.origin));
+  }
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  suspended: "Suspended the business",
+  activated: "Activated the business",
+  edited_business: "Edited business details",
+  edited_owner: "Edited owner details",
+  reset_password: "Reset the owner's password",
+  signed_out_everyone: "Signed everyone out",
+  opened_as_owner: "Opened the shop as owner",
+};
+
+export function actionLabel(action: string) {
+  return ACTION_LABELS[action] ?? action.replaceAll("_", " ");
+}
+
 const NAV: NavSection[] = [
   { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
   {
@@ -90,17 +187,15 @@ export async function toggleBusiness(business: BusinessRow, feedback: Feedback):
   if (!ok) {
     return null;
   }
-  const response = await fetch(`/api/admin/businesses/${business.id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ is_active: !business.is_active }),
+  const { data, error } = await sendAdmin<BusinessRow>("PATCH", `businesses/${business.id}`, {
+    is_active: !business.is_active,
   });
-  if (!response.ok) {
-    feedback.toast("Could not save. Please try again.", "error");
+  if (!data) {
+    feedback.toast(error ?? "Could not save. Please try again.", "error");
     return null;
   }
   feedback.toast(suspending ? `${business.name} suspended` : `${business.name} is active again`);
-  return (await response.json()) as BusinessRow;
+  return data;
 }
 
 export function AdminShell({

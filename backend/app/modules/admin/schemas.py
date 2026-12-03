@@ -1,7 +1,10 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.modules.auth.models import Role
+from app.modules.auth.schemas import USERNAME_PATTERN
 
 
 class AdminLoginRequest(BaseModel):
@@ -59,4 +62,81 @@ class BusinessPage(BaseModel):
 
 
 class BusinessUpdate(BaseModel):
+    """Only the fields sent are changed."""
+
+    is_active: bool | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    timezone: str | None = Field(default=None, min_length=3, max_length=64)
+
+
+class OwnerUpdate(BaseModel):
+    """Only the fields sent are changed."""
+
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    username: str | None = Field(default=None, pattern=USERNAME_PATTERN)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, min_length=7, max_length=30)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalise_username(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class PasswordReset(BaseModel):
+    password: str = Field(min_length=8, max_length=128)
+
+
+class BusinessUser(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    username: str
+    email: str | None
+    phone: str | None
+    role: Role
     is_active: bool
+    last_login_at: datetime | None
+
+
+class BranchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    address: str | None
+    is_active: bool
+
+
+class BusinessDetail(BusinessRow):
+    currency: str
+    timezone: str
+    owner: BusinessUser | None
+    users: list[BusinessUser]
+    branches: list[BranchOut]
+
+
+class ActionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    admin_name: str
+    action: str
+    detail: str | None
+    created_at: datetime
+
+
+class OwnerSession(BaseModel):
+    """Short shop session for "Open as owner". No refresh token: it simply ends."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    temp_data_hours: int
+
+
+class SignedOut(BaseModel):
+    sessions: int

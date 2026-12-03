@@ -3,7 +3,14 @@ import { callAdminApi } from "@/lib/admin-backend";
 type Context = { params: Promise<{ path: string[] }> };
 
 /** Only these admin API paths can be reached from the browser. */
-const ALLOWED = [/^auth\/me$/, /^stats$/, /^businesses$/, /^businesses\/[0-9a-f-]{36}$/];
+const ID = "[0-9a-f-]{36}";
+const ALLOWED = [
+  /^auth\/me$/,
+  /^stats$/,
+  /^businesses$/,
+  new RegExp(`^businesses/${ID}$`),
+  new RegExp(`^businesses/${ID}/(owner|owner/password|sign-out|activity)$`),
+];
 
 async function forward(request: Request, { params }: Context): Promise<Response> {
   const path = (await params).path.join("/");
@@ -13,6 +20,9 @@ async function forward(request: Request, { params }: Context): Promise<Response>
   const search = new URL(request.url).search;
   const body = request.method === "GET" ? undefined : await request.text();
   const response = await callAdminApi(`/${path}${search}`, { method: request.method, body });
+  if (response.status === 204) {
+    return new Response(null, { status: 204 });
+  }
   return new Response(response.body, {
     status: response.status,
     headers: { "Content-Type": "application/json" },
@@ -21,3 +31,5 @@ async function forward(request: Request, { params }: Context): Promise<Response>
 
 export const GET = forward;
 export const PATCH = forward;
+export const POST = forward;
+export const DELETE = forward;

@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -48,6 +49,14 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+class AdminView(BaseModel):
+    """Set when a SaaS admin opened the shop as this user ("Open as owner")."""
+
+    admin_name: str
+    ends_at: datetime
+    temp_data_hours: int
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -58,3 +67,4 @@ class UserOut(BaseModel):
     email: str | None
     phone: str | None
     role: Role
+    admin_view: AdminView | None = None
