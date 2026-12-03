@@ -160,7 +160,7 @@ export default function AdminDashboardPage() {
           subtitle={page ? `${page.total} in total` : "Loading…"}
           flush
           toolbar={
-            <div className="flex gap-2">
+            <div className="flex w-full gap-2 sm:w-auto">
               <input
                 value={search}
                 onChange={(e) => {
@@ -168,7 +168,7 @@ export default function AdminDashboardPage() {
                   setPageNumber(1);
                 }}
                 placeholder="Search name, email, phone, owner"
-                className="w-full rounded-lg border-0 bg-slate-100 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-accent/30 sm:w-72"
+                className="min-w-0 flex-1 rounded-lg border-0 bg-slate-100 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-accent/30 sm:w-72 sm:flex-none"
               />
               <select
                 value={status}
@@ -186,15 +186,15 @@ export default function AdminDashboardPage() {
           }
         >
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="w-full whitespace-nowrap text-left text-sm">
               <thead className="text-xs font-semibold uppercase text-slate-400">
                 <tr className="border-b border-dashed border-slate-200">
                   <th className="px-5 py-3">Business</th>
                   <th className="px-5 py-3">Owner</th>
-                  <th className="px-5 py-3">Contact</th>
+                  <th className="hidden px-5 py-3 xl:table-cell">Contact</th>
                   <th className="px-5 py-3 text-center">Users</th>
-                  <th className="px-5 py-3 text-center">Branches</th>
-                  <th className="px-5 py-3">Joined</th>
+                  <th className="hidden px-5 py-3 text-center xl:table-cell">Branches</th>
+                  <th className="hidden px-5 py-3 lg:table-cell">Joined</th>
                   <th className="px-5 py-3">Status</th>
                   <th className="px-5 py-3 text-right">Action</th>
                 </tr>
@@ -207,20 +207,20 @@ export default function AdminDashboardPage() {
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent/10 font-bold text-accent">
                           {b.name[0]?.toUpperCase()}
                         </span>
-                        <span className="font-semibold text-slate-800">{b.name}</span>
+                        <span className="max-w-48 truncate font-semibold text-slate-800">{b.name}</span>
                       </div>
                     </td>
                     <td className="px-5 py-3">
                       <span className="text-slate-700">{b.owner_name}</span>
                       {b.owner_username && <div className="text-xs text-slate-400">@{b.owner_username}</div>}
                     </td>
-                    <td className="px-5 py-3 text-slate-600">
+                    <td className="hidden px-5 py-3 text-slate-600 xl:table-cell">
                       {b.email}
                       {b.phone && <div className="text-xs text-slate-400">{b.phone}</div>}
                     </td>
                     <td className="px-5 py-3 text-center font-medium">{b.users_count}</td>
-                    <td className="px-5 py-3 text-center font-medium">{b.branches_count}</td>
-                    <td className="px-5 py-3 text-slate-600">{new Date(b.created_at).toLocaleDateString()}</td>
+                    <td className="hidden px-5 py-3 text-center font-medium xl:table-cell">{b.branches_count}</td>
+                    <td className="hidden px-5 py-3 text-slate-600 lg:table-cell">{new Date(b.created_at).toLocaleDateString()}</td>
                     <td className="px-5 py-3">
                       <span
                         className={`rounded-md px-2 py-1 text-xs font-semibold ${
