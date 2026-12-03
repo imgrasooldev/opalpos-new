@@ -1,137 +1,116 @@
-"""Auth flow: register, login, me, refresh, aur guards."""
-
-import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 
-from tests.conftest import register_business
+from app.core.database import SessionLocal
+from app.models import Branch, User
 
-
-@pytest.mark.asyncio
-async def test_health(client: AsyncClient):
-    resp = await client.get("/health")
-    assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
-
-
-@pytest.mark.asyncio
-async def test_readiness(client: AsyncClient):
-    resp = await client.get("/health/ready")
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "ready"
+REGISTER = {
+    "business_name": "Test Mart",
+    "owner_name": "Owner One",
+    "email": "Owner@Example.com",
+    "phone": "03001234567",
+    "password": "secret-pass-1",
+}
 
 
-@pytest.mark.asyncio
-async def test_register_creates_business_role_and_owner(client: AsyncClient):
-    headers = await register_business(client)
-
-    resp = await client.get("/api/v1/auth/me", headers=headers)
-    assert resp.status_code == 200, resp.text
-    data = resp.json()["data"]
-
-    assert data["email"] == "owner@test.local"
-    # rishtay response mein aane chahiye
-    assert data["business"]["name"] == "Test Store"
-    assert data["role"]["name"] == "Owner"
-    assert data["role"]["is_admin"] is True
-    assert "product.view" in data["permissions"]
+async def register(client: AsyncClient, **overrides: str) -> dict[str, str]:
+    response = await client.post("/api/v1/auth/register", json={**REGISTER, **overrides})
+    assert response.status_code == 201, response.text
+    body: dict[str, str] = response.json()
+    return body
 
 
-@pytest.mark.asyncio
-async def test_login_returns_tokens(client: AsyncClient):
-    await register_business(client)
+async def test_register_creates_business_branch_and_owner(client: AsyncClient) -> None:
+    tokens = await register(client)
 
-    resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": "owner@test.local", "password": "owner12345"},
+    me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == "owner@example.com"
+    assert me.json()["role"] == "owner"
+
+    async with SessionLocal() as session:
+        branches = (await session.scalars(select(Branch))).all()
+        assert [b.name for b in branches] == ["Main branch"]
+
+
+async def test_register_rejects_duplicate_email(client: AsyncClient) -> None:
+    await register(client)
+    response = await client.post("/api/v1/auth/register", json={**REGISTER, "phone": "03009999999"})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "account_exists"
+
+
+async def test_register_needs_email_or_phone(client: AsyncClient) -> None:
+    payload = {k: v for k, v in REGISTER.items() if k not in ("email", "phone")}
+    response = await client.post("/api/v1/auth/register", json=payload)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+async def test_login_with_email_or_phone(client: AsyncClient) -> None:
+    await register(client)
+    for login in ("owner@example.com", "03001234567"):
+        response = await client.post("/api/v1/auth/login", json={"login": login, "password": "secret-pass-1"})
+        assert response.status_code == 200, login
+
+
+async def test_login_with_wrong_password_fails(client: AsyncClient) -> None:
+    await register(client)
+    response = await client.post(
+        "/api/v1/auth/login", json={"login": "owner@example.com", "password": "wrong"}
     )
-    assert resp.status_code == 200, resp.text
-    data = resp.json()["data"]
-    assert data["access_token"]
-    assert data["refresh_token"]
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "invalid_credentials"
 
 
-@pytest.mark.asyncio
-async def test_login_with_wrong_password_is_401(client: AsyncClient):
-    await register_business(client)
+async def test_old_laravel_bcrypt_password_works_and_is_upgraded(client: AsyncClient) -> None:
+    await register(client)
+    # bcrypt hash of "secret-pass-1" in Laravel's $2y$ form
+    import bcrypt
 
-    resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": "owner@test.local", "password": "wrong-password"},
+    laravel_hash = "$2y$" + bcrypt.hashpw(b"secret-pass-1", bcrypt.gensalt(rounds=4)).decode()[4:]
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User))
+        assert user is not None
+        user.password_hash = laravel_hash
+        await session.commit()
+
+    response = await client.post(
+        "/api/v1/auth/login", json={"login": "owner@example.com", "password": "secret-pass-1"}
     )
-    assert resp.status_code == 401
-    assert resp.json()["success"] is False
+    assert response.status_code == 200
+
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User))
+        assert user is not None
+        assert user.password_hash.startswith("$argon2")
 
 
-@pytest.mark.asyncio
-async def test_login_with_unknown_email_is_401(client: AsyncClient):
-    resp = await client.post(
-        "/api/v1/auth/login",
-        json={"email": "nobody@test.local", "password": "whatever123"},
-    )
-    assert resp.status_code == 401
+async def test_refresh_rotates_token(client: AsyncClient) -> None:
+    tokens = await register(client)
+
+    first = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert first.status_code == 200
+    assert first.json()["refresh_token"] != tokens["refresh_token"]
+
+    reused = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert reused.status_code == 401
 
 
-@pytest.mark.asyncio
-async def test_refresh_issues_new_tokens(client: AsyncClient):
-    await register_business(client)
-    login = await client.post(
-        "/api/v1/auth/login",
-        json={"email": "owner@test.local", "password": "owner12345"},
-    )
-    refresh_token = login.json()["data"]["refresh_token"]
-
-    resp = await client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": refresh_token}
-    )
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["data"]["access_token"]
+async def test_logout_revokes_refresh_token(client: AsyncClient) -> None:
+    tokens = await register(client)
+    response = await client.post("/api/v1/auth/logout", json={"refresh_token": tokens["refresh_token"]})
+    assert response.status_code == 204
+    again = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    assert again.status_code == 401
 
 
-@pytest.mark.asyncio
-async def test_access_token_is_not_accepted_as_refresh(client: AsyncClient):
-    headers = await register_business(client)
-    access = headers["Authorization"].removeprefix("Bearer ")
-
-    resp = await client.post("/api/v1/auth/refresh", json={"refresh_token": access})
-    assert resp.status_code == 401
+async def test_me_without_token_is_rejected(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "not_authenticated"
 
 
-@pytest.mark.asyncio
-async def test_duplicate_business_email_conflicts(client: AsyncClient):
-    await register_business(client)
-
-    resp = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "business_name": "Another Store",
-            "email": "owner@test.local",
-            "password": "other12345",
-        },
-    )
-    assert resp.status_code == 409
-
-
-@pytest.mark.asyncio
-async def test_weak_password_is_rejected(client: AsyncClient):
-    resp = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "business_name": "Weak Store",
-            "email": "weak@test.local",
-            "password": "password",  # koi digit nahi
-        },
-    )
-    assert resp.status_code == 422
-    assert resp.json()["errors"]
-
-
-@pytest.mark.asyncio
-async def test_protected_route_without_token_is_401(client: AsyncClient):
-    resp = await client.get("/api/v1/products")
-    assert resp.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_me_without_token_is_401(client: AsyncClient):
-    resp = await client.get("/api/v1/auth/me")
-    assert resp.status_code == 401
+async def test_health(client: AsyncClient) -> None:
+    response = await client.get("/health")
+    assert response.json() == {"status": "ok"}

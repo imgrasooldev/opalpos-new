@@ -1,3 +1,29 @@
+# Development: `docker compose up --build`
+# API http://localhost:8000/docs · Web http://localhost:3000 · Flower http://localhost:5555
+# Every port is bound to 127.0.0.1 so nothing is exposed outside this machine.
+
+name: opalpos
+
+x-backend-env: &backend-env
+  APP_ENV: local
+  DATABASE_URL: postgresql+asyncpg://opalpos:opalpos@db:5432/opalpos
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET: local-dev-secret-change-me-0123456789abcdef
+  CORS_ORIGINS: '["http://localhost:3000"]'
+
+x-backend: &backend
+  build:
+    context: ./backend
+    target: dev
+  environment: *backend-env
+  volumes:
+    - ./backend:/app
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:17-alpine
@@ -5,62 +31,72 @@ services:
       POSTGRES_USER: opalpos
       POSTGRES_PASSWORD: opalpos
       POSTGRES_DB: opalpos
-    ports: ["5432:5432"]
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U opalpos"]
+      test: ["CMD-SHELL", "pg_isready -U opalpos -d opalpos"]
       interval: 5s
+      timeout: 3s
       retries: 10
 
   redis:
     image: redis:7-alpine
-    ports: ["6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redisdata:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
+      timeout: 3s
       retries: 10
 
-  backend:
-    build: ./backend
-    env_file: ./backend/.env
-    ports: ["8000:8000"]
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:8000:8000"
     depends_on:
-      db: {condition: service_healthy}
-      redis: {condition: service_healthy}
-    volumes:
-      - ./backend/app:/srv/app/app
-      - ./backend/uploads:/srv/app/uploads
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      migrate:
+        condition: service_completed_successfully
 
   worker:
-    build: ./backend
-    env_file: ./backend/.env
-    depends_on:
-      redis: {condition: service_healthy}
-      db: {condition: service_healthy}
-    command: celery -A app.tasks.celery_app worker --loglevel=info
+    <<: *backend
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
 
   beat:
-    build: ./backend
-    env_file: ./backend/.env
-    depends_on:
-      redis: {condition: service_healthy}
-    # Laravel ke Console/Kernel.php schedule ka replacement (daily backup waghera)
-    command: celery -A app.tasks.celery_app beat --loglevel=info
+    <<: *backend
+    command: ["celery", "-A", "app.worker.celery_app", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
 
   flower:
-    build: ./backend
-    env_file: ./backend/.env
-    ports: ["5555:5555"]
-    depends_on: [redis]
-    command: celery -A app.tasks.celery_app flower --port=5555
+    <<: *backend
+    command: ["celery", "-A", "app.worker.celery_app", "flower", "--port=5555"]
+    ports:
+      - "127.0.0.1:5555:5555"
 
-  frontend:
-    build: ./frontend
+  web:
+    build:
+      context: ./web
+      target: dev
     environment:
-      NEXT_PUBLIC_API_URL: "http://localhost:8000"
-    ports: ["3000:3000"]
-    depends_on: [backend]
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      API_INTERNAL_URL: http://api:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - api
 
 volumes:
   pgdata:
+  redisdata:

@@ -1,88 +1,52 @@
-# OpalPos
+# OpalPOS
 
-UltimatePOS (Laravel 5.8) ka Python/TypeScript rewrite. Monorepo.
-
-```
-OpalPosBoilerPlate/
-├── backend/      FastAPI — pure JSON API (Python 3.14 + PostgreSQL)
-├── frontend/     Next.js 16 — web admin/POS (TypeScript + Tailwind)
-├── docs/         architecture + migration notes
-├── docker-compose.yml
-└── Makefile      dono ke commands
-```
-
-Mobile app (Flutter) alag repo mein hai — wo bhi yehi API consume karta hai.
-
----
-
-## Architecture
-
-Backend server-rendered HTML nahi deta. **Teen clients, ek API:**
+New OpalPOS: FastAPI backend + Next.js web back office, run with Docker.
 
 ```
-        ┌──────────────┐
-        │  Next.js web │──┐
-        └──────────────┘  │
-        ┌──────────────┐  ├──►  FastAPI  /api/v1  ──►  PostgreSQL
-        │ Flutter app  │──┤        │
-        └──────────────┘  │        ├──► Redis    (cache, rate limit, pub/sub)
-        ┌──────────────┐  │        └──► Celery   (backup, notifications, reports)
-        │  POS terminal│──┘
-        └──────────────┘
+backend/   Python 3.14 · FastAPI · SQLAlchemy (async) · Alembic · Celery
+web/       Next.js · TypeScript · Tailwind
+infra/     Server compose file + deploy script (OVH server behind Ploi's Nginx)
+.github/   CI: test, build Docker images (GHCR), deploy to staging
 ```
 
-Auth: `Authorization: Bearer <jwt>` — teeno clients ke liye same. Mobile token
-lamba hota hai (POS terminal offline reh sakta hai).
-
----
-
-## Quick start
+## Run locally
 
 ```bash
-# 1. env files
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env.local
-
-# 2. Postgres + Redis
-docker compose up -d db redis
-
-# 3. dependencies
-make install
-
-# 4. migrations
-make migrate
-
-# 5. dev servers (do terminals)
-make dev-api      # http://localhost:8000  (docs: /docs)
-make dev-web      # http://localhost:3000
+docker compose up --build
 ```
 
-Ya sab kuch Docker mein: `make up`
+| Service | URL |
+| --- | --- |
+| Web | http://localhost:3000 |
+| API docs | http://localhost:8000/docs |
+| Flower (jobs) | http://localhost:5555 |
 
-`make help` — saare commands.
+Postgres (5432) and Redis (6379) are exposed on 127.0.0.1 only.
 
----
-
-## Requirements
-
-| | Version | Note |
-|---|---|---|
-| Python | **3.14.2** | `backend/requirements.txt` isi par verify ki gayi hai |
-| PostgreSQL | 17 | MySQL se aa rahe ho to `docs/POS_STRUCTURE_GAP.md` parho |
-| Redis | 7 | celery ki wajah se `redis` package `<6.5` par capped hai |
-| Node | 22 | Next.js 16 |
-
-WeasyPrint (invoice PDF) ko system libraries chahiye — `backend/Dockerfile`
-mein install hoti hain. Local par:
+## Common commands
 
 ```bash
-sudo apt install libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libmagic1
+docker compose exec api pytest                                # backend tests
+docker compose exec api alembic revision --autogenerate -m "…" # new migration
+docker compose exec api alembic upgrade head                   # apply migrations
+docker compose exec web npm run lint                           # web lint
 ```
 
----
+## Server (staging)
 
-## Docs
+1. Ubuntu 24.04 server connected to Ploi; install Docker.
+2. Copy `infra/docker-compose.server.yml`, `infra/deploy.sh` and a filled `.env`
+   (from `infra/.env.server.example`) to `/home/ploi/opalpos`.
+3. Ploi sites proxy `api.<domain>` → `127.0.0.1:8000` and `app.<domain>` → `127.0.0.1:3000`.
+4. Pushing to `main` runs CI, builds images and deploys with `deploy.sh`.
 
-- [`backend/README.md`](backend/README.md) — backend ki tafseel (layers, request flow, conventions)
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layered architecture + DI chain
-- [`docs/POS_STRUCTURE_GAP.md`](docs/POS_STRUCTURE_GAP.md) — Laravel se kya-kya port hona baaki hai
+## API so far
+
+| Method | Path | |
+| --- | --- | --- |
+| GET | `/health` | API + database check |
+| POST | `/api/v1/auth/register` | New business, main branch, owner; returns tokens |
+| POST | `/api/v1/auth/login` | Email or phone + password |
+| POST | `/api/v1/auth/refresh` | Rotates the refresh token |
+| POST | `/api/v1/auth/logout` | Revokes the refresh token |
+| GET | `/api/v1/auth/me` | Current user |

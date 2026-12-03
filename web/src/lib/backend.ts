@@ -1,0 +1,84 @@
+import { cookies } from "next/headers";
+
+/** Where the Next.js server reaches the API: http://api:8000 inside Docker. */
+const API_URL = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
+
+export const ACCESS_COOKIE = "opalpos_access";
+export const REFRESH_COOKIE = "opalpos_refresh";
+
+export type TokenResponse = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+};
+
+export type ApiError = { error: { code: string; message: string; details?: unknown } };
+
+export async function callApi(path: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(`${API_URL}/api/v1${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init.headers },
+    cache: "no-store",
+  });
+}
+
+/** Tokens live only in httpOnly cookies, so browser JavaScript never sees them. */
+export async function saveTokens(tokens: TokenResponse): Promise<void> {
+  const jar = await cookies();
+  const secure = process.env.NODE_ENV === "production";
+  jar.set(ACCESS_COOKIE, tokens.access_token, {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    path: "/",
+    maxAge: tokens.expires_in,
+  });
+  jar.set(REFRESH_COOKIE, tokens.refresh_token, {
+    httpOnly: true,
+    secure,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
+export async function clearTokens(): Promise<void> {
+  const jar = await cookies();
+  jar.delete(ACCESS_COOKIE);
+  jar.delete(REFRESH_COOKIE);
+}
+
+/** Call the API as the logged-in user; refresh the access token once if it has expired. */
+export async function callApiAsUser(path: string, init: RequestInit = {}): Promise<Response> {
+  const jar = await cookies();
+  const access = jar.get(ACCESS_COOKIE)?.value;
+  if (access) {
+    const response = await callApi(path, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${access}` },
+    });
+    if (response.status !== 401) {
+      return response;
+    }
+  }
+
+  const refresh = jar.get(REFRESH_COOKIE)?.value;
+  if (!refresh) {
+    return Response.json({ error: { code: "not_authenticated", message: "Please log in." } }, { status: 401 });
+  }
+  const refreshed = await callApi("/auth/refresh", {
+    method: "POST",
+    body: JSON.stringify({ refresh_token: refresh }),
+  });
+  if (!refreshed.ok) {
+    await clearTokens();
+    return refreshed;
+  }
+  const tokens = (await refreshed.json()) as TokenResponse;
+  await saveTokens(tokens);
+  return callApi(path, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${tokens.access_token}` },
+  });
+}
