@@ -1,134 +1,46 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 
-import { AppShell, Card, StatTile, type NavSection } from "@/components/app-shell";
+import { Card, StatTile } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 
-type Stats = {
-  businesses_total: number;
-  businesses_active: number;
-  businesses_suspended: number;
-  users_total: number;
-  new_businesses_7d: number;
-  new_businesses_30d: number;
-  signups_last_14_days: { day: string; count: number }[];
-};
-
-type BusinessRow = {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  owner_name: string | null;
-  owner_username: string | null;
-  users_count: number;
-  branches_count: number;
-  is_active: boolean;
-  created_at: string;
-};
-
-type BusinessPage = { items: BusinessRow[]; total: number; page: number; page_size: number };
-type Status = "" | "active" | "suspended";
-
-const PAGE_SIZE = 20;
-
-const NAV: NavSection[] = [
-  { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
-  {
-    title: "Platform",
-    items: [
-      { label: "Businesses", icon: "store", href: "/admin#businesses" },
-      { label: "Plans", icon: "layers", soon: true },
-      { label: "Billing", icon: "card", soon: true },
-      { label: "Reports", icon: "chart", soon: true },
-    ],
-  },
-  { title: "System", items: [{ label: "Settings", icon: "settings", soon: true }] },
-];
+import {
+  AdminShell,
+  BusinessAvatar,
+  StatusPill,
+  formatPhone,
+  timeAgo,
+  useAdmin,
+  type BusinessPage,
+  type Stats,
+} from "./admin-kit";
 
 export default function AdminDashboardPage() {
-  const router = useRouter();
-  const [admin, setAdmin] = useState<{ name: string; email: string } | null>(null);
+  const { admin, getJson, logout } = useAdmin();
   const [stats, setStats] = useState<Stats | null>(null);
-  const [page, setPage] = useState<BusinessPage | null>(null);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<Status>("");
-  const [pageNumber, setPageNumber] = useState(1);
-  const [savingId, setSavingId] = useState<string | null>(null);
-
-  const getJson = useCallback(
-    async <T,>(path: string): Promise<T | null> => {
-      const response = await fetch(`/api/admin/${path}`);
-      if (response.status === 401) {
-        router.replace("/admin/login");
-        return null;
-      }
-      return response.ok ? ((await response.json()) as T) : null;
-    },
-    [router],
-  );
+  const [recent, setRecent] = useState<BusinessPage | null>(null);
+  const [suspended, setSuspended] = useState<BusinessPage | null>(null);
 
   useEffect(() => {
-    getJson<{ name: string; email: string }>("auth/me").then(setAdmin);
     getJson<Stats>("stats").then(setStats);
+    getJson<BusinessPage>("businesses?page=1&page_size=6").then(setRecent);
+    getJson<BusinessPage>("businesses?page=1&page_size=4&status=suspended").then(setSuspended);
   }, [getJson]);
 
-  useEffect(() => {
-    const query = new URLSearchParams({ page: String(pageNumber), page_size: String(PAGE_SIZE) });
-    if (search.trim()) {
-      query.set("search", search.trim());
-    }
-    if (status) {
-      query.set("status", status);
-    }
-    const timer = setTimeout(() => {
-      getJson<BusinessPage>(`businesses?${query}`).then(setPage);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [getJson, search, status, pageNumber]);
-
-  async function toggle(business: BusinessRow) {
-    const action = business.is_active ? "Suspend" : "Activate";
-    if (!window.confirm(`${action} "${business.name}"?`)) {
-      return;
-    }
-    setSavingId(business.id);
-    const response = await fetch(`/api/admin/businesses/${business.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ is_active: !business.is_active }),
-    });
-    setSavingId(null);
-    if (!response.ok) {
-      window.alert("Could not save. Please try again.");
-      return;
-    }
-    const updated = (await response.json()) as BusinessRow;
-    setPage((current) =>
-      current ? { ...current, items: current.items.map((b) => (b.id === updated.id ? updated : b)) } : current,
-    );
-    getJson<Stats>("stats").then(setStats);
-  }
-
-  async function logout() {
-    await fetch("/api/admin/logout", { method: "POST" });
-    router.replace("/admin/login");
-  }
-
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
   const days = stats?.signups_last_14_days ?? [];
   const series = days.map((d) => d.count);
+  const activeShare = stats?.businesses_total
+    ? Math.round((stats.businesses_active / stats.businesses_total) * 100)
+    : 0;
 
   return (
-    <AppShell
-      badge="Admin"
-      nav={NAV}
-      active="/admin"
-      user={admin ? { name: admin.name, detail: admin.email } : null}
+    <AdminShell
+      admin={admin}
       onLogout={logout}
-      title="SaaS Dashboard"
+      active="/admin"
+      title={admin ? `Welcome back, ${admin.name.split(" ")[0]}` : "SaaS Dashboard"}
       subtitle="Every shop on OpalPOS, at a glance."
       breadcrumb={["Admin", "Dashboard"]}
       actions={
@@ -140,10 +52,37 @@ export default function AdminDashboardPage() {
     >
       <div className="space-y-6">
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-          <StatTile label="Businesses" value={stats?.businesses_total} icon="store" series={series} />
-          <StatTile label="Active" value={stats?.businesses_active} icon="check" tone="green" />
-          <StatTile label="Suspended" value={stats?.businesses_suspended} icon="pause" tone="red" />
-          <StatTile label="Users" value={stats?.users_total} icon="users" tone="violet" />
+          <StatTile
+            label="Businesses"
+            value={stats?.businesses_total}
+            icon="store"
+            series={series}
+            hint={stats ? `+${stats.new_businesses_7d} this week` : undefined}
+          />
+          <StatTile
+            label="Active"
+            value={stats?.businesses_active}
+            icon="check"
+            tone="green"
+            hint={stats ? `${activeShare}% of all shops` : undefined}
+          />
+          <StatTile
+            label="Suspended"
+            value={stats?.businesses_suspended}
+            icon="pause"
+            tone="red"
+            hint={stats ? (stats.businesses_suspended ? "Can't log in" : "None right now") : undefined}
+          />
+          <StatTile
+            label="Users"
+            value={stats?.users_total}
+            icon="users"
+            hint={
+              stats && stats.businesses_total
+                ? `${(stats.users_total / stats.businesses_total).toFixed(1)} per shop`
+                : undefined
+            }
+          />
         </div>
 
         <div className="grid gap-6 lg:grid-cols-3">
@@ -165,137 +104,83 @@ export default function AdminDashboardPage() {
           </Card>
         </div>
 
-        <Card
-          id="businesses"
-          title="Businesses"
-          subtitle={page ? `${page.total} in total` : "Loading…"}
-          flush
-          toolbar={
-            <div className="flex w-full gap-2 sm:w-auto">
-              <div className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
-                <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPageNumber(1);
-                  }}
-                  placeholder="Search name, email, phone, owner"
-                  className="h-10 w-full rounded-xl border-0 bg-slate-100 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-accent/30"
-                />
-              </div>
-              <select
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as Status);
-                  setPageNumber(1);
-                }}
-                className="h-10 rounded-xl border-0 bg-slate-100 px-3 text-sm outline-none"
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card
+            title="Recent sign-ups"
+            subtitle="Newest shops first"
+            className="lg:col-span-2"
+            flush
+            toolbar={
+              <Link
+                href="/admin/businesses"
+                className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
               >
-                <option value="">All</option>
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
-              </select>
-            </div>
-          }
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full whitespace-nowrap text-left text-sm">
-              <thead className="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="px-6 py-3">Business</th>
-                  <th className="px-6 py-3">Owner</th>
-                  <th className="hidden px-6 py-3 xl:table-cell">Contact</th>
-                  <th className="px-6 py-3 text-center">Users</th>
-                  <th className="hidden px-6 py-3 text-center xl:table-cell">Branches</th>
-                  <th className="hidden px-6 py-3 lg:table-cell">Joined</th>
-                  <th className="px-6 py-3">Status</th>
-                  <th className="px-6 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {page?.items.map((b) => (
-                  <tr key={b.id} className="transition hover:bg-slate-50/80">
-                    <td className="px-6 py-4">
-                      <div className="flex items-center gap-3">
-                        <Avatar name={b.name} />
-                        <span className="max-w-48 truncate font-semibold text-slate-800">{b.name}</span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <span className="font-medium text-slate-700">{b.owner_name}</span>
-                      {b.owner_username && <div className="text-xs text-slate-400">@{b.owner_username}</div>}
-                    </td>
-                    <td className="hidden px-6 py-4 text-slate-600 xl:table-cell">
-                      {b.email}
-                      {b.phone && <div className="text-xs text-slate-400">{b.phone}</div>}
-                    </td>
-                    <td className="px-6 py-4 text-center font-semibold text-slate-700">{b.users_count}</td>
-                    <td className="hidden px-6 py-4 text-center font-semibold text-slate-700 xl:table-cell">{b.branches_count}</td>
-                    <td className="hidden px-6 py-4 text-slate-500 lg:table-cell">
-                      {new Date(b.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
-                    </td>
-                    <td className="px-6 py-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                          b.is_active ? "bg-teal/10 text-teal" : "bg-rose-50 text-rose-600"
-                        }`}
-                      >
-                        <span className={`h-1.5 w-1.5 rounded-full ${b.is_active ? "bg-teal" : "bg-rose-500"}`} />
-                        {b.is_active ? "Active" : "Suspended"}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <button
-                        onClick={() => toggle(b)}
-                        disabled={savingId === b.id}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition disabled:opacity-50 ${
-                          b.is_active
-                            ? "text-slate-600 ring-slate-200 hover:bg-slate-50"
-                            : "text-accent ring-accent/30 hover:bg-accent/5"
-                        }`}
-                      >
-                        {b.is_active ? "Suspend" : "Activate"}
-                      </button>
-                    </td>
-                  </tr>
+                View all
+                <Icon name="arrowRight" className="h-4 w-4" />
+              </Link>
+            }
+          >
+            <ul className="divide-y divide-slate-100">
+              {recent?.items.map((b) => (
+                <li key={b.id} className="flex items-center gap-4 px-6 py-3.5">
+                  <BusinessAvatar name={b.name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-navy">{b.name}</p>
+                    <p className="truncate text-xs text-muted">
+                      {b.owner_name}
+                      {b.owner_username && ` · @${b.owner_username}`}
+                    </p>
+                  </div>
+                  <span className="hidden text-xs text-muted sm:block">{timeAgo(b.created_at)}</span>
+                  <StatusPill active={b.is_active} />
+                </li>
+              ))}
+              {recent && recent.items.length === 0 && (
+                <li className="px-6 py-12 text-center text-sm text-muted">No shops have signed up yet.</li>
+              )}
+              {!recent &&
+                [0, 1, 2].map((i) => (
+                  <li key={i} className="px-6 py-3.5">
+                    <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                  </li>
                 ))}
-                {page && page.items.length === 0 && (
-                  <tr>
-                    <td colSpan={8} className="px-6 py-16 text-center">
-                      <Icon name="store" className="mx-auto h-8 w-8 text-slate-300" />
-                      <p className="mt-2 text-sm text-slate-400">No businesses found.</p>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+            </ul>
+          </Card>
 
-          <div className="flex items-center justify-between border-t border-slate-100 px-6 py-4 text-sm">
-            <span className="text-slate-500">
-              Page {pageNumber} of {pages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                disabled={pageNumber <= 1}
-                onClick={() => setPageNumber((n) => n - 1)}
-                className="rounded-lg px-3 py-1.5 font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                disabled={pageNumber >= pages}
-                onClick={() => setPageNumber((n) => n + 1)}
-                className="rounded-lg px-3 py-1.5 font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
-        </Card>
+          <Card title="Needs attention" subtitle="Suspended shops">
+            {suspended && suspended.items.length === 0 ? (
+              <div className="flex flex-col items-center py-6 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal/10 text-teal">
+                  <Icon name="check" />
+                </span>
+                <p className="mt-3 text-sm font-semibold text-navy">All shops are active</p>
+                <p className="mt-1 text-xs text-muted">Nothing to look at right now.</p>
+              </div>
+            ) : (
+              <ul className="space-y-3">
+                {suspended?.items.map((b) => (
+                  <li key={b.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+                    <BusinessAvatar name={b.name} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-navy">{b.name}</p>
+                      <p className="truncate text-xs text-muted">{b.email ?? formatPhone(b.phone) ?? "No contact"}</p>
+                    </div>
+                  </li>
+                ))}
+                {suspended && suspended.total > suspended.items.length && (
+                  <Link
+                    href="/admin/businesses?status=suspended"
+                    className="block text-center text-sm font-semibold text-accent hover:underline"
+                  >
+                    See all {suspended.total}
+                  </Link>
+                )}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
-    </AppShell>
+    </AdminShell>
   );
 }
 
@@ -305,14 +190,6 @@ function HeroStat({ label, value }: { label: string; value: number | undefined }
       <p className="text-[11px] text-[#a5acc9]">{label}</p>
       <p className="text-lg font-bold text-white">{value ?? "–"}</p>
     </div>
-  );
-}
-
-function Avatar({ name }: { name: string }) {
-  return (
-    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-sm font-bold text-accent">
-      {name[0]?.toUpperCase()}
-    </span>
   );
 }
 

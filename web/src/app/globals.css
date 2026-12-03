@@ -72,10 +72,24 @@ body {
   animation-delay: 0.8s;
 }
 
+@keyframes drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.drawer-in {
+  animation: drawer-in 0.25s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .smoke-puff,
   .float-slow,
-  .float-fast {
+  .float-fast,
+  .drawer-in {
     animation: none;
   }
 }
