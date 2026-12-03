@@ -25,7 +25,7 @@ async def add_second_business(client: AsyncClient) -> None:
         owner_name="Second Owner",
         username="second",
         email="second@example.com",
-        phone="03110000000",
+        phone="2025550110",
     )
 
 

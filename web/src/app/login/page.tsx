@@ -43,7 +43,7 @@ export default function LoginPage() {
           required
           autoComplete="username"
           icon="user"
-          placeholder="e.g. ali.store"
+          placeholder="e.g. cloud.nine"
         />
         <Field
           label="Password"

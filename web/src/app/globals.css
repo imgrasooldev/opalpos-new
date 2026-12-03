@@ -24,7 +24,7 @@
   --color-page: var(--background);
   --color-sidebar: var(--sidebar);
   --color-sidebar-active: var(--sidebar-active);
-  --font-sans: "Inter", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-sans: var(--font-jakarta), system-ui, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 body {

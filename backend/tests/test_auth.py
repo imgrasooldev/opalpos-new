@@ -9,7 +9,7 @@ REGISTER = {
     "owner_name": "Owner One",
     "username": "Owner.One",
     "email": "Owner@Example.com",
-    "phone": "03001234567",
+    "phone": "2025550123",
     "password": "secret-pass-1",
 }
 
@@ -38,7 +38,7 @@ async def test_register_creates_business_branch_and_owner(client: AsyncClient) -
 async def test_register_rejects_duplicate_email(client: AsyncClient) -> None:
     await register(client)
     response = await client.post(
-        "/api/v1/auth/register", json={**REGISTER, "username": "other", "phone": "03009999999"}
+        "/api/v1/auth/register", json={**REGISTER, "username": "other", "phone": "2025550199"}
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "account_exists"
@@ -48,7 +48,7 @@ async def test_register_rejects_taken_username(client: AsyncClient) -> None:
     await register(client)
     response = await client.post(
         "/api/v1/auth/register",
-        json={**REGISTER, "username": "owner.one", "email": "new@example.com", "phone": "03009999999"},
+        json={**REGISTER, "username": "owner.one", "email": "new@example.com", "phone": "2025550199"},
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "username_taken"
@@ -69,7 +69,7 @@ async def test_register_needs_email_or_phone(client: AsyncClient) -> None:
 
 async def test_login_with_username_email_or_phone(client: AsyncClient) -> None:
     await register(client)
-    for login in ("owner.one", "OWNER.ONE", "owner@example.com", "03001234567"):
+    for login in ("owner.one", "OWNER.ONE", "owner@example.com", "2025550123"):
         response = await client.post("/api/v1/auth/login", json={"login": login, "password": "secret-pass-1"})
         assert response.status_code == 200, login
 

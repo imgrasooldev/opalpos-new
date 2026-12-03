@@ -111,7 +111,7 @@ function Pitch() {
             <span className="text-[#8fa8ff]">counted.</span>
           </h2>
           <p className="mt-5 max-w-md text-white/70">
-            Ring up sales in seconds, keep every flavour and strength in stock, and see each branch at a glance.
+            Ring up sales in seconds, keep every flavor and strength in stock, and see each branch at a glance.
           </p>
 
           <div className="mt-12 flex max-w-xl flex-wrap items-start gap-5">
@@ -125,9 +125,9 @@ function Pitch() {
               </div>
               <ul className="mt-3 space-y-2 text-sm">
                 {[
-                  ["Mint Ice 50mg × 2", "2,400"],
-                  ["Glass pipe", "3,200"],
-                  ["Rolling papers", "750"],
+                  ["Mint Ice 5% × 2", "$39.98"],
+                  ["Glass pipe", "$24.99"],
+                  ["Rolling papers", "$2.99"],
                 ].map(([item, price]) => (
                   <li key={item} className="flex justify-between">
                     <span className="text-white/80">{item}</span>
@@ -137,14 +137,14 @@ function Pitch() {
               </ul>
               <div className="mt-3 flex justify-between border-t border-dashed border-white/20 pt-3 font-bold">
                 <span>Total</span>
-                <span>Rs 6,350</span>
+                <span>$67.96</span>
               </div>
             </GlassCard>
 
             <GlassCard className="float-fast mt-8 w-60">
               <p className="text-xs text-white/60">Today&apos;s sales</p>
               <div className="mt-1 flex items-center justify-between">
-                <p className="text-2xl font-bold">Rs 48,250</p>
+                <p className="text-2xl font-bold">$4,825</p>
                 <span className="flex items-center gap-0.5 rounded-md bg-teal/25 px-2 py-1 text-xs font-semibold text-[#7ff0cf]">
                   <Icon name="arrowUp" className="h-3 w-3" />
                   12%
