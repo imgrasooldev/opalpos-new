@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import { FeedbackProvider } from "@/components/feedback";
 import "./globals.css";
 
 // Downloaded at build time and served from our own domain (no Google request in the browser).
@@ -11,14 +12,16 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "OpalPOS",
-  description: "OpalPOS back office",
+  title: { default: "OpalPOS", template: "%s · OpalPOS" },
+  description: "Point of sale and back office for smoke and vape shops.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${jakarta.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <FeedbackProvider>{children}</FeedbackProvider>
+      </body>
     </html>
   );
 }

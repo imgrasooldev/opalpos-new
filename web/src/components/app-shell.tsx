@@ -1,13 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
-import { Logo } from "@/components/logo";
+import { Logo, LogoMark } from "@/components/logo";
 
 export type NavItem = { label: string; icon: IconName; href?: string; soon?: boolean };
 export type NavSection = { title?: string; items: NavItem[] };
+
+/** "Mini" sidebar (icons only) on large screens, remembered in this browser. */
+const MINI_KEY = "opalpos.sidebar.mini";
+const MINI_EVENT = "opalpos-sidebar";
+
+function subscribeMini(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener(MINI_EVENT, callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener(MINI_EVENT, callback);
+  };
+}
+
+function toggleMini() {
+  localStorage.setItem(MINI_KEY, localStorage.getItem(MINI_KEY) === "1" ? "0" : "1");
+  window.dispatchEvent(new Event(MINI_EVENT));
+}
 
 function initialsOf(name?: string) {
   return (name ?? "?")
@@ -44,20 +62,33 @@ export function AppShell({
 }) {
   const [open, setOpen] = useState(false);
   const initials = initialsOf(user?.name);
+  const mini = useSyncExternalStore(
+    subscribeMini,
+    () => localStorage.getItem(MINI_KEY) === "1",
+    () => false,
+  );
+  const hideMini = mini ? "lg:hidden" : "";
 
   return (
     <div className="flex min-h-screen bg-page">
       {open && <div className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[270px] flex-col bg-sidebar text-[#a5acc9] transition-transform lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[270px] flex-col bg-sidebar text-[#a5acc9] transition-[transform,width] lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
-        }`}
+        } ${mini ? "lg:w-[84px]" : ""}`}
       >
-        <div className="relative flex h-[72px] items-center justify-between px-6">
-          <Logo />
+        <div className={`relative flex h-[72px] items-center justify-between px-6 ${mini ? "lg:justify-center lg:px-0" : ""}`}>
+          <span className={hideMini}>
+            <Logo />
+          </span>
+          {mini && (
+            <span className="hidden lg:block">
+              <LogoMark />
+            </span>
+          )}
           {badge && (
-            <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/80">
+            <span className={`${hideMini} rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/80`}>
               {badge}
             </span>
           )}
@@ -67,7 +98,7 @@ export function AppShell({
           {nav.map((section, index) => (
             <div key={section.title ?? index} className="mb-5">
               {section.title && (
-                <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7399]">
+                <p className={`px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7399] ${hideMini}`}>
                   {section.title}
                 </p>
               )}
@@ -79,7 +110,7 @@ export function AppShell({
                     : item.soon
                       ? "cursor-default text-[#6b7399]"
                       : "hover:bg-white/5 hover:text-white"
-                }`;
+                } ${mini ? "lg:justify-center lg:px-0" : ""}`;
                 const inner = (
                   <>
                     {isActive && <span className="absolute -left-4 top-2 bottom-2 w-1 rounded-r-full bg-accent" />}
@@ -90,20 +121,26 @@ export function AppShell({
                     >
                       <Icon name={item.icon} className="h-[18px] w-[18px]" />
                     </span>
-                    <span>{item.label}</span>
+                    <span className={hideMini}>{item.label}</span>
                     {item.soon && (
-                      <span className="ml-auto rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold uppercase">
+                      <span className={`${hideMini} ml-auto rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold uppercase`}>
                         Soon
                       </span>
                     )}
                   </>
                 );
                 return item.href && !item.soon ? (
-                  <Link key={item.label} href={item.href} className={classes} onClick={() => setOpen(false)}>
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    className={classes}
+                    title={mini ? item.label : undefined}
+                    onClick={() => setOpen(false)}
+                  >
                     {inner}
                   </Link>
                 ) : (
-                  <div key={item.label} className={classes}>
+                  <div key={item.label} className={classes} title={mini ? `${item.label} (soon)` : undefined}>
                     {inner}
                   </div>
                 );
@@ -112,17 +149,21 @@ export function AppShell({
           ))}
         </nav>
 
-        <div className="relative m-4 flex items-center gap-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+        <div
+          className={`relative m-4 flex items-center gap-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10 ${
+            mini ? "lg:justify-center lg:bg-transparent lg:p-0 lg:ring-0" : ""
+          }`}
+        >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-sm font-bold text-white">
             {initials}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className={`min-w-0 flex-1 ${hideMini}`}>
             <p className="truncate text-sm font-semibold text-white">{user?.name ?? "…"}</p>
             {user?.detail && <p className="truncate text-xs text-slate-500">{user.detail}</p>}
           </div>
           <button
             onClick={onLogout}
-            className="rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-rose-400"
+            className={`rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-rose-400 ${hideMini}`}
             aria-label="Log out"
             title="Log out"
           >
@@ -131,12 +172,20 @@ export function AppShell({
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[270px]">
+      <div className={`flex min-w-0 flex-1 flex-col transition-[padding] ${mini ? "lg:pl-[84px]" : "lg:pl-[270px]"}`}>
         <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-200/70 bg-white/80 px-4 backdrop-blur-xl sm:px-8">
           <button
             onClick={() => setOpen(true)}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
             aria-label="Open menu"
+          >
+            <Icon name="menu" />
+          </button>
+          <button
+            onClick={toggleMini}
+            className="hidden rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-navy lg:block"
+            aria-label={mini ? "Expand sidebar" : "Collapse sidebar"}
+            title={mini ? "Expand sidebar" : "Collapse sidebar"}
           >
             <Icon name="menu" />
           </button>
@@ -268,7 +317,7 @@ export function Card({
   return (
     <section
       id={id}
-      className={`scroll-mt-24 rounded-2xl bg-white shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70 ${className}`}
+      className={`min-w-0 scroll-mt-24 rounded-2xl bg-white shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70 ${className}`}
     >
       {(title || toolbar) && (
         <div className="flex flex-col gap-3 border-b border-slate-100 px-6 py-5 sm:flex-row sm:items-center sm:justify-between">

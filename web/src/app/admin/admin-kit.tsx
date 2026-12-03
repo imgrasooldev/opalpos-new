@@ -4,6 +4,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { AppShell, type NavSection } from "@/components/app-shell";
+import type { useFeedback } from "@/components/feedback";
+
+type Feedback = ReturnType<typeof useFeedback>;
 
 export type Stats = {
   businesses_total: number;
@@ -73,11 +76,18 @@ export function useAdmin() {
   return { admin, getJson, logout };
 }
 
-/** Suspend or activate after a confirm. Returns the updated row, or null if cancelled or failed. */
-export async function toggleBusiness(business: BusinessRow): Promise<BusinessRow | null> {
-  const action = business.is_active ? "Suspend" : "Activate";
-  const note = business.is_active ? " Its staff will not be able to log in." : "";
-  if (!window.confirm(`${action} "${business.name}"?${note}`)) {
+/** Suspend or activate after our confirm dialog. Returns the updated row, or null if cancelled or failed. */
+export async function toggleBusiness(business: BusinessRow, feedback: Feedback): Promise<BusinessRow | null> {
+  const suspending = business.is_active;
+  const ok = await feedback.confirm({
+    title: suspending ? `Suspend ${business.name}?` : `Activate ${business.name}?`,
+    message: suspending
+      ? "Everyone in this shop will be logged out and won't be able to log in until you activate it again."
+      : "Staff of this shop will be able to log in again.",
+    confirmLabel: suspending ? "Suspend" : "Activate",
+    danger: suspending,
+  });
+  if (!ok) {
     return null;
   }
   const response = await fetch(`/api/admin/businesses/${business.id}`, {
@@ -86,9 +96,10 @@ export async function toggleBusiness(business: BusinessRow): Promise<BusinessRow
     body: JSON.stringify({ is_active: !business.is_active }),
   });
   if (!response.ok) {
-    window.alert("Could not save. Please try again.");
+    feedback.toast("Could not save. Please try again.", "error");
     return null;
   }
+  feedback.toast(suspending ? `${business.name} suspended` : `${business.name} is active again`);
   return (await response.json()) as BusinessRow;
 }
 

@@ -28,7 +28,7 @@ export function AuthCard({
       <div className="relative flex w-full flex-col bg-[radial-gradient(900px_400px_at_0%_0%,#e9efff,transparent_60%)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
         <Logo dark />
 
-        <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
+        <div className={`mx-auto flex w-full ${tab === "register" ? "max-w-md" : "max-w-sm"} flex-1 flex-col justify-center py-10`}>
           {tab && (
             <div className="mb-8 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
               {(["login", "register"] as const).map((key) => (
@@ -193,6 +193,9 @@ export function Field({
   autoComplete,
   icon,
   placeholder,
+  hint,
+  minLength,
+  onValueChange,
 }: {
   label: string;
   name: string;
@@ -201,6 +204,9 @@ export function Field({
   autoComplete?: string;
   icon?: IconName;
   placeholder?: string;
+  hint?: string;
+  minLength?: number;
+  onValueChange?: (value: string) => void;
 }) {
   const [show, setShow] = useState(false);
   const isPassword = type === "password";
@@ -221,6 +227,8 @@ export function Field({
           required={required}
           autoComplete={autoComplete}
           placeholder={placeholder}
+          minLength={minLength}
+          onChange={onValueChange ? (event) => onValueChange(event.target.value) : undefined}
           className={`h-12 w-full rounded-xl border border-slate-200 bg-white text-[15px] text-navy outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10 ${
             icon ? "pl-11" : "pl-4"
           } ${isPassword ? "pr-12" : "pr-4"}`}
@@ -236,7 +244,34 @@ export function Field({
           </button>
         )}
       </span>
+      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
+  );
+}
+
+/** Rough strength guide shown under a new password: length plus a mix of character kinds. */
+export function PasswordMeter({ password }: { password: string }) {
+  if (!password) {
+    return null;
+  }
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(password)).length;
+  const score = password.length < 8 ? 1 : Math.min(4, kinds + (password.length >= 12 ? 1 : 0));
+  const levels = [
+    { label: "Too short", bar: "bg-rose-500", text: "text-rose-600" },
+    { label: "Weak", bar: "bg-rose-500", text: "text-rose-600" },
+    { label: "Okay", bar: "bg-accent", text: "text-accent" },
+    { label: "Strong", bar: "bg-teal", text: "text-teal" },
+  ];
+  const level = levels[Math.max(0, score - 1)];
+  return (
+    <div className="-mt-1 flex items-center gap-3" aria-live="polite">
+      <div className="flex flex-1 gap-1">
+        {[1, 2, 3, 4].map((step) => (
+          <span key={step} className={`h-1.5 flex-1 rounded-full ${step <= score ? level.bar : "bg-slate-200"}`} />
+        ))}
+      </div>
+      <span className={`w-16 text-right text-xs font-semibold ${level.text}`}>{level.label}</span>
+    </div>
   );
 }
 

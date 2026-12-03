@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import { useFeedback } from "@/components/feedback";
 import { Icon, type IconName } from "@/components/icons";
 
 import {
@@ -35,6 +36,7 @@ export default function BusinessesPage() {
 function BusinessesView() {
   const params = useSearchParams();
   const { admin, getJson, logout } = useAdmin();
+  const feedback = useFeedback();
   const [stats, setStats] = useState<Stats | null>(null);
   const [page, setPage] = useState<BusinessPage | null>(null);
   const [search, setSearch] = useState("");
@@ -66,7 +68,7 @@ function BusinessesView() {
 
   async function toggle(business: BusinessRow) {
     setSavingId(business.id);
-    const updated = await toggleBusiness(business);
+    const updated = await toggleBusiness(business, feedback);
     setSavingId(null);
     if (!updated) {
       return;
@@ -137,32 +139,32 @@ function BusinessesView() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full whitespace-nowrap text-left text-sm">
+          <table className="w-full text-left text-sm sm:whitespace-nowrap">
             <thead className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               <tr className="border-b border-slate-100">
-                <th className="px-6 py-3">Business</th>
-                <th className="px-6 py-3">Owner</th>
+                <th className="py-3 pl-4 pr-2 sm:px-6">Business</th>
+                <th className="hidden px-6 py-3 sm:table-cell">Owner</th>
                 <th className="hidden px-6 py-3 xl:table-cell">Contact</th>
                 <th className="hidden px-6 py-3 text-center md:table-cell">Users</th>
                 <th className="hidden px-6 py-3 text-center xl:table-cell">Branches</th>
                 <th className="hidden px-6 py-3 lg:table-cell">Joined</th>
-                <th className="px-6 py-3">Status</th>
-                <th className="px-6 py-3 text-right">Action</th>
+                <th className="py-3 pr-4 sm:px-6">Status</th>
+                <th className="hidden px-6 py-3 text-right sm:table-cell">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {page?.items.map((b) => (
                 <tr key={b.id} onClick={() => setSelected(b)} className="cursor-pointer transition hover:bg-accent/[0.03]">
-                  <td className="px-6 py-4">
+                  <td className="py-4 pl-4 pr-2 sm:px-6">
                     <div className="flex items-center gap-3">
                       <BusinessAvatar name={b.name} />
                       <div className="min-w-0">
-                        <p className="max-w-48 truncate font-semibold text-navy">{b.name}</p>
+                        <p className="max-w-36 truncate sm:max-w-48 font-semibold text-navy">{b.name}</p>
                         <p className="text-xs text-muted">{timeAgo(b.created_at)}</p>
                       </div>
                     </div>
                   </td>
-                  <td className="px-6 py-4">
+                  <td className="hidden px-6 py-4 sm:table-cell">
                     <span className="font-medium text-navy">{b.owner_name}</span>
                     {b.owner_username && <div className="text-xs text-muted">@{b.owner_username}</div>}
                   </td>
@@ -173,10 +175,10 @@ function BusinessesView() {
                   <td className="hidden px-6 py-4 text-center font-semibold text-navy md:table-cell">{b.users_count}</td>
                   <td className="hidden px-6 py-4 text-center font-semibold text-navy xl:table-cell">{b.branches_count}</td>
                   <td className="hidden px-6 py-4 text-muted lg:table-cell">{formatDate(b.created_at)}</td>
-                  <td className="px-6 py-4">
+                  <td className="whitespace-nowrap py-4 pr-4 sm:px-6">
                     <StatusPill active={b.is_active} />
                   </td>
-                  <td className="px-6 py-4 text-right">
+                  <td className="hidden px-6 py-4 text-right sm:table-cell">
                     <button
                       onClick={(event) => {
                         event.stopPropagation();
