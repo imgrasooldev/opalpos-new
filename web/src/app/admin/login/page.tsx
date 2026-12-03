@@ -30,10 +30,10 @@ export default function AdminLoginPage() {
 
   return (
     <AuthCard title="SaaS Admin" subtitle="For the OpalPOS team only.">
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} className="space-y-5">
         <ErrorMessage message={error} />
-        <Field label="Email" name="email" type="email" required autoComplete="username" />
-        <Field label="Password" name="password" type="password" required autoComplete="current-password" />
+        <Field label="Email" name="email" type="email" required autoComplete="username" icon="mail" />
+        <Field label="Password" name="password" type="password" required autoComplete="current-password" icon="lock" />
         <SubmitButton busy={busy}>Log in</SubmitButton>
       </form>
     </AuthCard>

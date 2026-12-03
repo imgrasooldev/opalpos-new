@@ -31,14 +31,29 @@ export default function LoginPage() {
 
   return (
     <AuthCard
-      title="Log in"
-      subtitle="Use your username, email or phone number."
+      title="Welcome back"
+      subtitle="Log in with your username, email or phone number."
       footer={{ text: "New to OpalPOS?", linkText: "Create an account", href: "/register" }}
     >
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} className="space-y-5">
         <ErrorMessage message={error} />
-        <Field label="Username, email or phone" name="login" required autoComplete="username" />
-        <Field label="Password" name="password" type="password" required autoComplete="current-password" />
+        <Field
+          label="Username, email or phone"
+          name="login"
+          required
+          autoComplete="username"
+          icon="user"
+          placeholder="e.g. ali.store"
+        />
+        <Field
+          label="Password"
+          name="password"
+          type="password"
+          required
+          autoComplete="current-password"
+          icon="lock"
+          placeholder="Your password"
+        />
         <SubmitButton busy={busy}>Log in</SubmitButton>
       </form>
     </AuthCard>
