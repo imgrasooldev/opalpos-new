@@ -38,21 +38,23 @@ export default function RegisterPage() {
     <AuthCard
       title="Create your account"
       subtitle="Set up your business in a minute."
-      footer={{ text: "Already have an account?", linkText: "Log in", href: "/login" }}
+      tab="register"
     >
       <form onSubmit={onSubmit} className="space-y-4">
         <ErrorMessage message={error} />
-        <Field label="Business name" name="business_name" required />
-        <Field label="Your name" name="owner_name" required autoComplete="name" />
+        <Field label="Business name" name="business_name" required icon="store" placeholder="e.g. Cloud Nine Smoke Shop" />
+        <Field label="Your name" name="owner_name" required autoComplete="name" icon="user" />
         <Field
           label="Username (small letters, numbers, . or _)"
           name="username"
           required
           autoComplete="username"
+          icon="sparkles"
+          placeholder="e.g. cloud.nine"
         />
-        <Field label="Email" name="email" type="email" autoComplete="email" />
-        <Field label="Phone" name="phone" type="tel" autoComplete="tel" />
-        <Field label="Password (8+ characters)" name="password" type="password" required autoComplete="new-password" />
+        <Field label="Email" name="email" type="email" autoComplete="email" icon="mail" />
+        <Field label="Phone" name="phone" type="tel" autoComplete="tel" icon="phone" />
+        <Field label="Password (8+ characters)" name="password" type="password" required autoComplete="new-password" icon="lock" />
         <SubmitButton busy={busy}>Create account</SubmitButton>
       </form>
     </AuthCard>

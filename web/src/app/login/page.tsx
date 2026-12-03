@@ -33,7 +33,7 @@ export default function LoginPage() {
     <AuthCard
       title="Welcome back"
       subtitle="Log in with your username, email or phone number."
-      footer={{ text: "New to OpalPOS?", linkText: "Create an account", href: "/register" }}
+      tab="login"
     >
       <form onSubmit={onSubmit} className="space-y-5">
         <ErrorMessage message={error} />

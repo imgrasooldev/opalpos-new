@@ -65,10 +65,56 @@ body {
   animation-delay: 0.8s;
 }
 
+/* Moving gradient edge around the login card. */
+.glow-edge {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.glow-edge::before {
+  content: "";
+  position: absolute;
+  inset: -60%;
+  background: conic-gradient(from 0deg, transparent 0deg, #fbbf24 50deg, #f97316 90deg, #ec4899 130deg, transparent 180deg);
+  animation: spin-slow 7s linear infinite;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.marquee {
+  animation: marquee 30s linear infinite;
+}
+
+@keyframes shine {
+  0%,
+  60% {
+    left: -50%;
+  }
+  100% {
+    left: 130%;
+  }
+}
+
+.shine {
+  animation: shine 4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .smoke-puff,
   .float-slow,
-  .float-fast {
+  .float-fast,
+  .glow-edge::before,
+  .marquee,
+  .shine {
     animation: none;
   }
 }
