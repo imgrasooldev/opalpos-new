@@ -48,53 +48,57 @@ export function AuthCard({
   );
 }
 
-/** Right side on large screens: short pitch and a small preview of the dashboard. */
+/** Right side on large screens: blurred smoke-shop scene, short pitch and a sample sales card. */
 function BrandPanel() {
   return (
-    <div className="relative hidden flex-1 overflow-hidden bg-sidebar lg:flex lg:items-center lg:justify-center lg:p-12">
-      <div className="absolute -right-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-accent/25 blur-3xl" />
-      <div className="absolute -bottom-40 -left-20 h-[28rem] w-[28rem] rounded-full bg-brand/40 blur-3xl" />
+    <div className="relative hidden flex-1 overflow-hidden bg-[#0c0a12] lg:flex lg:items-center lg:justify-center lg:p-12">
       <div
-        className="absolute inset-0 opacity-[0.07]"
-        style={{
-          backgroundImage: "radial-gradient(circle, white 1px, transparent 1px)",
-          backgroundSize: "22px 22px",
-        }}
+        className="absolute inset-0 scale-110 bg-cover bg-center blur-[5px]"
+        style={{ backgroundImage: "url(/login-bg.svg)" }}
       />
+      <div className="absolute inset-0 bg-gradient-to-br from-[#0c0a12]/85 via-[#0c0a12]/55 to-[#0c0a12]/80" />
 
       <div className="relative w-full max-w-md">
-        <h2 className="text-4xl font-bold leading-tight text-white">
-          Run your shop
+        <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-pink-200 ring-1 ring-white/15 backdrop-blur">
+          <span className="h-1.5 w-1.5 rounded-full bg-pink-400" />
+          Smoke &amp; vape shops
+        </span>
+        <h2 className="mt-5 text-4xl font-bold leading-tight text-white">
+          The POS built for
           <br />
-          from one place
+          your smoke shop
         </h2>
         <ul className="mt-6 space-y-3">
-          {["Fast billing at the counter", "Stock that updates itself", "Reports for every branch"].map((text) => (
-            <li key={text} className="flex items-center gap-3 text-slate-300">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent/20 text-accent">
-                <Icon name="check" className="h-3.5 w-3.5" />
-              </span>
-              {text}
-            </li>
-          ))}
+          {["Fast billing at the counter", "Flavours, strengths and sizes in one list", "Low-stock alerts before you run out"].map(
+            (text) => (
+              <li key={text} className="flex items-center gap-3 text-slate-200">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-cyan-400/20 text-cyan-300">
+                  <Icon name="check" className="h-3.5 w-3.5" />
+                </span>
+                {text}
+              </li>
+            ),
+          )}
         </ul>
 
-        <div className="mt-10 rounded-2xl bg-white/[0.06] p-5 ring-1 ring-white/10 backdrop-blur">
+        <div className="mt-10 rounded-2xl bg-white/[0.08] p-5 ring-1 ring-white/15 backdrop-blur-md">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-slate-400">Today&apos;s sales</p>
+              <p className="text-xs text-slate-300">Today&apos;s sales</p>
               <p className="mt-1 text-2xl font-bold text-white">Rs 48,250</p>
             </div>
-            <span className="rounded-md bg-emerald-400/15 px-2 py-1 text-xs font-semibold text-emerald-300">
-              +12%
-            </span>
+            <span className="rounded-md bg-emerald-400/15 px-2 py-1 text-xs font-semibold text-emerald-300">+12%</span>
           </div>
           <div className="mt-5 flex h-20 items-end gap-2">
             {[35, 55, 40, 70, 50, 85, 65, 95].map((h, i) => (
-              <div key={i} className="flex-1 rounded-t bg-accent/80" style={{ height: `${h}%`, opacity: 0.45 + i * 0.07 }} />
+              <div
+                key={i}
+                className="flex-1 rounded-t bg-gradient-to-t from-pink-500/70 to-cyan-400/80"
+                style={{ height: `${h}%` }}
+              />
             ))}
           </div>
-          <p className="mt-3 text-[11px] text-slate-500">Sample figures</p>
+          <p className="mt-3 text-[11px] text-slate-400">Sample figures</p>
         </div>
       </div>
     </div>
