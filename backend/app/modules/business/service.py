@@ -1,0 +1,95 @@
+"""A shop's own business profile and its branches. Every query is limited to the user's business."""
+
+import uuid
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.modules.auth.models import User
+from app.modules.business.models import Branch, Business
+from app.modules.business.schemas import BranchCreate, BranchUpdate, BusinessUpdate
+
+
+async def get_business(session: AsyncSession, user: User) -> Business:
+    business = await session.get(Business, user.business_id)
+    if business is None:
+        raise AppError(404, "not_found", "Business not found.")
+    return business
+
+
+async def update_business(session: AsyncSession, user: User, data: BusinessUpdate) -> Business:
+    business = await get_business(session, user)
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("name") is None:
+        changes.pop("name", None)
+    if changes.get("timezone") is None:
+        changes.pop("timezone", None)
+    else:
+        check_timezone(changes["timezone"])
+    if changes.get("email"):
+        changes["email"] = changes["email"].lower()
+    for key, value in changes.items():
+        setattr(business, key, value)
+    await session.commit()
+    return business
+
+
+async def list_branches(session: AsyncSession, user: User) -> list[Branch]:
+    branches = await session.scalars(
+        select(Branch).where(Branch.business_id == user.business_id).order_by(Branch.created_at)
+    )
+    return list(branches)
+
+
+async def create_branch(session: AsyncSession, user: User, data: BranchCreate) -> Branch:
+    await _check_name_free(session, user, data.name)
+    branch = Branch(business_id=user.business_id, name=data.name.strip(), address=data.address)
+    session.add(branch)
+    await session.commit()
+    return branch
+
+
+async def update_branch(
+    session: AsyncSession, user: User, branch_id: uuid.UUID, data: BranchUpdate
+) -> Branch:
+    branch = await session.get(Branch, branch_id)
+    if branch is None or branch.business_id != user.business_id:
+        raise AppError(404, "not_found", "Branch not found.")
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("name") is None:
+        changes.pop("name", None)
+    else:
+        changes["name"] = changes["name"].strip()
+        if changes["name"].lower() != branch.name.lower():
+            await _check_name_free(session, user, changes["name"])
+    if changes.get("is_active") is None:
+        changes.pop("is_active", None)
+    elif changes["is_active"] is False and branch.is_active:
+        active = await session.scalar(
+            select(func.count(Branch.id)).where(Branch.business_id == user.business_id, Branch.is_active)
+        )
+        if (active or 0) <= 1:
+            raise AppError(409, "last_branch", "A business needs at least one active branch.")
+    for key, value in changes.items():
+        setattr(branch, key, value)
+    await session.commit()
+    return branch
+
+
+async def _check_name_free(session: AsyncSession, user: User, name: str) -> None:
+    taken = await session.scalar(
+        select(Branch.id).where(
+            Branch.business_id == user.business_id, func.lower(Branch.name) == name.strip().lower()
+        )
+    )
+    if taken:
+        raise AppError(409, "branch_exists", "A branch with this name already exists.")
+
+
+def check_timezone(name: str) -> None:
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise AppError(422, "invalid_timezone", "Unknown time zone.") from exc

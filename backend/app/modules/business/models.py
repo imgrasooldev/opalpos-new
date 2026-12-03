@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import ForeignKey, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base, IdMixin, TimestampMixin
+from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
 
 
 class Business(IdMixin, TimestampMixin, Base):
@@ -21,7 +21,7 @@ class Business(IdMixin, TimestampMixin, Base):
     branches: Mapped[list[Branch]] = relationship(back_populates="business")
 
 
-class Branch(IdMixin, TimestampMixin, Base):
+class Branch(IdMixin, TimestampMixin, AdminTempMixin, Base):
     __tablename__ = "branches"
 
     business_id: Mapped[uuid.UUID] = mapped_column(

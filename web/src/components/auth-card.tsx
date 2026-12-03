@@ -20,7 +20,7 @@ export function AuthCard({
   title: string;
   subtitle: string;
   children: ReactNode;
-  footer?: { text: string; linkText: string; href: "/login" | "/register" };
+  footer?: { text: string; linkText: string; href: "/login" | "/register" | "/forgot-password" };
   tab?: "login" | "register";
 }) {
   return (
@@ -195,6 +195,10 @@ export function Field({
   placeholder,
   hint,
   minLength,
+  defaultValue,
+  inputMode,
+  pattern,
+  maxLength,
   onValueChange,
 }: {
   label: string;
@@ -206,6 +210,10 @@ export function Field({
   placeholder?: string;
   hint?: string;
   minLength?: number;
+  defaultValue?: string;
+  inputMode?: "numeric" | "text" | "email";
+  pattern?: string;
+  maxLength?: number;
   onValueChange?: (value: string) => void;
 }) {
   const [show, setShow] = useState(false);
@@ -228,6 +236,10 @@ export function Field({
           autoComplete={autoComplete}
           placeholder={placeholder}
           minLength={minLength}
+          maxLength={maxLength}
+          defaultValue={defaultValue}
+          inputMode={inputMode}
+          pattern={pattern}
           onChange={onValueChange ? (event) => onValueChange(event.target.value) : undefined}
           className={`h-12 w-full rounded-xl border border-slate-200 bg-white text-[15px] text-navy outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10 ${
             icon ? "pl-11" : "pl-4"

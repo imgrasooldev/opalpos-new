@@ -2,7 +2,17 @@
 
 from app.core.database import Base
 from app.modules.admin.models import AdminAction, PlatformAdmin
-from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.business.models import Branch, Business
 
-__all__ = ["AdminAction", "Base", "Branch", "Business", "PlatformAdmin", "RefreshToken", "Role", "User"]
+__all__ = [
+    "AdminAction",
+    "Base",
+    "Branch",
+    "Business",
+    "PasswordResetCode",
+    "PlatformAdmin",
+    "RefreshToken",
+    "Role",
+    "User",
+]

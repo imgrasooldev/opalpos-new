@@ -27,6 +27,15 @@ class Settings(BaseSettings):
     impersonation_minutes: int = 30
     admin_temp_data_hours: int = 24
 
+    # Email (password reset codes). Empty smtp_host: emails are only logged (local / test).
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "OpalPOS <no-reply@opalpos.local>"
+    smtp_starttls: bool = True
+    password_reset_minutes: int = 15
+
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None
 

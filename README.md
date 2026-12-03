@@ -52,9 +52,29 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | POST | `/api/v1/auth/login` | Username, email or phone + password |
 | POST | `/api/v1/auth/refresh` | Rotates the refresh token |
 | POST | `/api/v1/auth/logout` | Revokes the refresh token |
-| GET | `/api/v1/auth/me` | Current user |
+| POST | `/api/v1/auth/password/forgot` | Email a 6-digit reset code (same answer for unknown accounts) |
+| POST | `/api/v1/auth/password/reset` | New password with the code; signs out every device |
+| GET | `/api/v1/auth/me` | Current user (`admin_view` set when a SaaS admin opened the shop) |
+| GET / PATCH | `/api/v1/business` | Own business profile (edit: owner) |
+| GET / POST | `/api/v1/branches` | Branches (add: owner) |
+| PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login |
 | GET | `/api/v1/admin/auth/me` | Current admin |
 | GET | `/api/v1/admin/stats` | Platform totals and 14-day sign-ups |
 | GET | `/api/v1/admin/businesses` | Search, status filter, pages |
-| PATCH | `/api/v1/admin/businesses/{id}` | Suspend or activate a business |
+| GET / PATCH / DELETE | `/api/v1/admin/businesses/{id}` | Details; edit or suspend/activate; delete |
+| PATCH | `/api/v1/admin/businesses/{id}/owner` | Edit the owner |
+| POST | `/api/v1/admin/businesses/{id}/owner/password` | Set a new owner password |
+| POST | `/api/v1/admin/businesses/{id}/sign-out` | Sign everyone in the shop out |
+| POST | `/api/v1/admin/businesses/{id}/open-as-owner` | 30-min owner session; rows made in it are deleted after 24 h |
+| GET | `/api/v1/admin/businesses/{id}/activity` | What admins did to this business |
+
+## Email
+
+Password reset codes are sent by SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`,
+`SMTP_FROM`). With no `SMTP_HOST` the email is only written to the API log (fine for local work).
+
+## Rules for new business data
+
+Every new table of shop data (products, sales, customers…) must use `AdminTempMixin`, so rows a
+SaaS admin creates while "opened as owner" are removed by the clean-up job.

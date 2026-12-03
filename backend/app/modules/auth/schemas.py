@@ -38,6 +38,20 @@ class LoginRequest(BaseModel):
     device_name: str | None = Field(default=None, max_length=100)
 
 
+class ForgotPasswordRequest(BaseModel):
+    login: str = Field(min_length=3, max_length=255, description="Username, email or phone number")
+
+
+class ResetPasswordRequest(BaseModel):
+    login: str = Field(min_length=3, max_length=255)
+    code: str = Field(pattern=r"^\d{6}$")
+    password: str = Field(min_length=8, max_length=128)
+
+
+class MessageOut(BaseModel):
+    message: str
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=20)
 

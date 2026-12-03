@@ -1,8 +1,11 @@
-"""Register, login, refresh and logout."""
+"""Register, login, refresh, logout and password reset."""
 
+import hashlib
+import hmac
+import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -15,9 +18,12 @@ from app.core.security import (
     verify_password,
 )
 from app.modules.auth.deps import ensure_business_active
-from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
 from app.modules.business.models import Branch, Business
+
+RESET_MAX_ATTEMPTS = 5
+INVALID_CODE = AppError(400, "invalid_code", "This code is wrong or has expired. Ask for a new one.")
 
 INVALID_LOGIN = AppError(401, "invalid_credentials", "Wrong username/email/phone or password.")
 
@@ -54,17 +60,17 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
     return tokens
 
 
-async def login(session: AsyncSession, data: LoginRequest) -> TokenResponse:
-    login_value = data.login.strip()
-    user = await session.scalar(
+async def _find_by_login(session: AsyncSession, login: str) -> User | None:
+    value = login.strip()
+    return await session.scalar(
         select(User).where(
-            or_(
-                User.username == login_value.lower(),
-                User.email == login_value.lower(),
-                User.phone == login_value,
-            )
+            or_(User.username == value.lower(), User.email == value.lower(), User.phone == value)
         )
     )
+
+
+async def login(session: AsyncSession, data: LoginRequest) -> TokenResponse:
+    user = await _find_by_login(session, data.login)
     if user is None or not user.is_active:
         raise INVALID_LOGIN
     valid, new_hash = verify_password(data.password, user.password_hash)
@@ -125,3 +131,61 @@ async def _issue_tokens(session: AsyncSession, user: User, device_name: str | No
 def _as_utc(value: datetime) -> datetime:
     """SQLite drops the timezone; Postgres keeps it."""
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+async def start_password_reset(session: AsyncSession, login: str) -> tuple[str, str] | None:
+    """Create a reset code. Returns (email, code) to send, or None when there is nobody to email.
+
+    The caller always answers the same way, so nobody can find out which accounts exist.
+    """
+    user = await _find_by_login(session, login)
+    if user is None or not user.is_active or not user.email:
+        return None
+    now = datetime.now(UTC)
+    # Only the newest code works.
+    await session.execute(
+        update(PasswordResetCode)
+        .where(PasswordResetCode.user_id == user.id, PasswordResetCode.used_at.is_(None))
+        .values(used_at=now)
+    )
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    session.add(
+        PasswordResetCode(
+            user_id=user.id,
+            code_hash=_hash_code(code),
+            expires_at=now + timedelta(minutes=get_settings().password_reset_minutes),
+        )
+    )
+    await session.commit()
+    return user.email, code
+
+
+async def reset_password(session: AsyncSession, login: str, code: str, password: str) -> None:
+    user = await _find_by_login(session, login)
+    if user is None or not user.is_active:
+        raise INVALID_CODE
+    stored = await session.scalar(
+        select(PasswordResetCode)
+        .where(PasswordResetCode.user_id == user.id, PasswordResetCode.used_at.is_(None))
+        .order_by(PasswordResetCode.created_at.desc())
+    )
+    now = datetime.now(UTC)
+    if stored is None or _as_utc(stored.expires_at) <= now or stored.attempts >= RESET_MAX_ATTEMPTS:
+        raise INVALID_CODE
+    if not hmac.compare_digest(stored.code_hash, _hash_code(code)):
+        stored.attempts += 1
+        await session.commit()
+        raise INVALID_CODE
+    stored.used_at = now
+    user.password_hash = hash_password(password)
+    # New password: sign out every device.
+    await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await session.commit()
+
+
+def _hash_code(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()

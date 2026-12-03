@@ -1,6 +1,7 @@
 """Dependencies for protected routes."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -15,7 +16,7 @@ from app.core.database import get_session
 from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.modules.admin.models import PlatformAdmin
-from app.modules.auth.models import User
+from app.modules.auth.models import Role, User
 from app.modules.business.models import Business
 
 bearer = HTTPBearer(auto_error=False)
@@ -71,3 +72,18 @@ async def ensure_business_active(session: AsyncSession, user: User) -> None:
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def require_roles(*roles: Role) -> Callable[[User], Awaitable[User]]:
+    """Dependency: the current user must have one of these roles."""
+
+    async def check(user: CurrentUser) -> User:
+        if user.role not in roles:
+            raise AppError(403, "forbidden", "You don't have permission to do this.")
+        return user
+
+    return check
+
+
+OwnerUser = Annotated[User, Depends(require_roles(Role.Owner))]
+ManagerUser = Annotated[User, Depends(require_roles(Role.Owner, Role.Manager))]
