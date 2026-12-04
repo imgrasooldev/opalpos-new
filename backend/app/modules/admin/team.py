@@ -35,6 +35,14 @@ async def update_admin(
     changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
     if admin.id == me.id and ("role" in changes or changes.get("is_active") is False):
         raise AppError(409, "self_change", "You can't change your own role or turn yourself off.")
+    if admin.id == me.id and "password" in changes:
+        raise AppError(409, "self_change", "Change your own password under My account.")
+    if "email" in changes:
+        changes["email"] = changes["email"].strip().lower()
+        if changes["email"] == admin.email:
+            del changes["email"]
+        elif await session.scalar(select(PlatformAdmin.id).where(PlatformAdmin.email == changes["email"])):
+            raise AppError(409, "admin_exists", "An admin with this email already exists.")
     losing_super = (
         admin.role == AdminRole.SuperAdmin
         and admin.is_active
@@ -45,8 +53,17 @@ async def update_admin(
     )
     if losing_super and await _active_super_admins(session) <= 1:
         raise AppError(409, "last_super_admin", "There must always be one active super admin.")
-    if changes.get("is_active") is False or ("role" in changes and changes["role"] != admin.role):
-        admin.token_version += 1  # signs them out so the new rights apply now
+    if (
+        changes.get("is_active") is False
+        or ("role" in changes and changes["role"] != admin.role)
+        or "password" in changes
+        or "email" in changes
+    ):
+        admin.token_version += 1  # signs them out so the change applies now
+    if "password" in changes:
+        admin.password_hash = hash_password(changes.pop("password"))
+        admin.failed_logins = 0
+        admin.locked_until = None
     for key, value in changes.items():
         setattr(admin, key, value.strip() if isinstance(value, str) and key == "name" else value)
     await session.commit()

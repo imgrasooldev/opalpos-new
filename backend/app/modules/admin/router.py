@@ -100,7 +100,7 @@ async def add_admin(data: AdminCreate, _: SuperAdmin, session: SessionDep) -> Ad
 async def update_admin(
     admin_id: uuid.UUID, data: AdminMemberUpdate, me: SuperAdmin, session: SessionDep
 ) -> AdminMember:
-    """Rename, change role, or turn off. Keeps at least one active super admin."""
+    """Change name, email, role or password, or turn off. Keeps at least one active super admin."""
     return AdminMember.model_validate(await team.update_admin(session, me, admin_id, data))
 
 

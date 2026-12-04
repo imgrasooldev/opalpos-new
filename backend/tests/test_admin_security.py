@@ -186,9 +186,33 @@ async def test_admin_team(client: AsyncClient) -> None:
     )
     assert self_change.status_code == 409
 
+    # Name, email and a new password: Sam is signed out and logs in with the new ones.
+    sam_h = auth(await login_token(client, "sam@example.com", "support-pass-1"))
+    edited = await client.patch(
+        f"/api/v1/admin/admins/{sam['id']}",
+        json={"name": "Sam Rivera", "email": "Sam.Rivera@Example.com", "password": "new-support-pass"},
+        headers=headers,
+    )
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["name"], edited.json()["email"]) == ("Sam Rivera", "sam.rivera@example.com")
+    assert (await client.get("/api/v1/admin/auth/me", headers=sam_h)).status_code == 401
+    old = await client.post(LOGIN, json={"email": "sam@example.com", "password": "support-pass-1"})
+    assert old.status_code == 401
+    await login_token(client, "sam.rivera@example.com", "new-support-pass")
+    taken = await client.patch(
+        f"/api/v1/admin/admins/{sam['id']}", json={"email": ADMIN_EMAIL}, headers=headers
+    )
+    assert taken.status_code == 409
+    own_password = await client.patch(
+        f"/api/v1/admin/admins/{me_id}", json={"password": "my-new-password-1"}, headers=headers
+    )
+    assert own_password.status_code == 409
+
     off = await client.patch(f"/api/v1/admin/admins/{sam['id']}", json={"is_active": False}, headers=headers)
     assert off.json()["is_active"] is False
-    blocked = await client.post(LOGIN, json={"email": "sam@example.com", "password": "support-pass-1"})
+    blocked = await client.post(
+        LOGIN, json={"email": "sam.rivera@example.com", "password": "new-support-pass"}
+    )
     assert blocked.status_code == 401
 
     team = (await client.get("/api/v1/admin/admins", headers=headers)).json()

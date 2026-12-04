@@ -86,7 +86,7 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | POST | `/api/v1/admin/auth/password` | Change own password (signs out other sessions) |
 | POST | `/api/v1/admin/auth/2fa/{setup,enable,disable,recovery-codes}` | Two-step login (authenticator app) |
 | GET / POST | `/api/v1/admin/admins` | Admin team (super admin only) |
-| PATCH | `/api/v1/admin/admins/{id}` | Change role or turn an admin off |
+| PATCH | `/api/v1/admin/admins/{id}` | Change name, email, role or password, or turn an admin off (new email / password signs them out) |
 | POST | `/api/v1/admin/admins/{id}/reset-2fa` | Reset two-step login for a lost phone |
 | GET / POST | `/api/v1/admin/plans` | Plans with shop counts; add a plan (super / billing admin) |
 | PATCH | `/api/v1/admin/plans/{id}` | Edit price, limits, hide or close a plan |

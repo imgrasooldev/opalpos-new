@@ -88,8 +88,11 @@ class AdminCreate(BaseModel):
 
 class AdminMemberUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=150)
+    email: EmailStr | None = None
     role: AdminRoleName | None = None
     is_active: bool | None = None
+    # A new password for another admin (your own is changed under My account).
+    password: str | None = Field(default=None, min_length=10, max_length=128)
 
 
 class DayCount(BaseModel):

@@ -38,6 +38,7 @@ export default function AdminTeamPage() {
   const feedback = useFeedback();
   const [members, setMembers] = useState<Member[] | null>(null);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Member | null>(null);
 
   const load = useCallback(
     async () => setMembers((await getJson<Member[]>("admins")) ?? []),
@@ -224,28 +225,36 @@ export default function AdminTeamPage() {
                       </option>
                     ))}
                   </select>
-                  {!isMe && (
-                    <div className="flex gap-2">
-                      {member.totp_enabled && (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setEditing(member)}
+                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                    >
+                      Edit
+                    </button>
+                    {!isMe && (
+                      <>
+                        {member.totp_enabled && (
+                          <button
+                            onClick={() => reset2fa(member)}
+                            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                          >
+                            Reset 2FA
+                          </button>
+                        )}
                         <button
-                          onClick={() => reset2fa(member)}
-                          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                          onClick={() => toggleActive(member)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ${
+                            member.is_active
+                              ? "text-rose-600 ring-rose-200 hover:bg-rose-50"
+                              : "text-accent ring-accent/30 hover:bg-accent/5"
+                          }`}
                         >
-                          Reset 2FA
+                          {member.is_active ? "Turn off" : "Turn on"}
                         </button>
-                      )}
-                      <button
-                        onClick={() => toggleActive(member)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ${
-                          member.is_active
-                            ? "text-rose-600 ring-rose-200 hover:bg-rose-50"
-                            : "text-accent ring-accent/30 hover:bg-accent/5"
-                        }`}
-                      >
-                        {member.is_active ? "Turn off" : "Turn on"}
-                      </button>
-                    </div>
-                  )}
+                      </>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -265,6 +274,19 @@ export default function AdminTeamPage() {
           </ul>
         </Card>
       </div>
+
+      {editing && (
+        <EditAdminDialog
+          member={editing}
+          isMe={editing.id === admin?.id}
+          onClose={() => setEditing(null)}
+          onSaved={async (message) => {
+            setEditing(null);
+            feedback.toast(message);
+            await load();
+          }}
+        />
+      )}
 
       {adding && (
         <AddAdminDialog
@@ -300,9 +322,7 @@ function AddAdminDialog({
   }, [onClose]);
 
   function generate() {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
-    const values = crypto.getRandomValues(new Uint32Array(14));
-    setPassword(Array.from(values, (v) => chars[v % chars.length]).join(""));
+    setPassword(randomPassword());
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -402,6 +422,146 @@ function AddAdminDialog({
             Cancel
           </button>
           <SaveButton busy={busy}>Add admin</SaveButton>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function randomPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const values = crypto.getRandomValues(new Uint32Array(14));
+  return Array.from(values, (v) => chars[v % chars.length]).join("");
+}
+
+function EditAdminDialog({
+  member,
+  isMe,
+  onClose,
+  onSaved,
+}: {
+  member: Member;
+  isMe: boolean;
+  onClose: () => void;
+  onSaved: (message: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const name = (form.get("name") as string).trim();
+    const email = (form.get("email") as string).trim().toLowerCase();
+    const body: Record<string, string> = {};
+    if (name !== member.name) body.name = name;
+    if (email !== member.email) body.email = email;
+    if (password) body.password = password;
+    if (Object.keys(body).length === 0) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const { error: failed } = await sendAdmin(
+      "PATCH",
+      `admins/${member.id}`,
+      body,
+    );
+    setBusy(false);
+    if (failed) {
+      setError(failed);
+      return;
+    }
+    await onSaved(
+      password
+        ? `${name} saved. Share the new password with them privately.`
+        : `${name} saved`,
+    );
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <form
+        onSubmit={submit}
+        className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+      >
+        <h2 className="text-lg font-bold text-navy">Edit {member.name}</h2>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <TextInput
+          label="Full name"
+          name="name"
+          defaultValue={member.name}
+          required
+          minLength={2}
+          autoFocus
+        />
+        <TextInput
+          label="Work email"
+          name="email"
+          type="email"
+          defaultValue={member.email}
+          required
+        />
+        {isMe ? (
+          <p className="text-xs text-slate-400">
+            Change your own password under My account.
+          </p>
+        ) : (
+          <div>
+            <span className="text-xs font-semibold text-muted">
+              New password
+            </span>
+            <div className="mt-1.5 flex gap-2">
+              <input
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={10}
+                autoComplete="new-password"
+                placeholder="Leave empty to keep the current one"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+              />
+              <button
+                type="button"
+                onClick={() => setPassword(randomPassword())}
+                className="h-11 rounded-xl px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Generate
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              A new email or password signs them out everywhere.
+            </p>
+          </div>
+        )}
+        <div className="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <SaveButton busy={busy}>Save</SaveButton>
         </div>
       </form>
     </div>
