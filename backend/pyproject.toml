@@ -5,6 +5,8 @@ description = "OpalPOS backend API"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.115",
+    # 1.46.0 breaks FastAPI's built-in telemetry (get_logger TypeError on every request).
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.32",
     "gunicorn>=23; sys_platform != 'win32'",
     "sqlalchemy[asyncio]>=2.0.36",
