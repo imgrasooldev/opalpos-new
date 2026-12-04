@@ -57,6 +57,7 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | GET | `/api/v1/auth/me` | Current user (`admin_view` set when a SaaS admin opened the shop) |
 | GET | `/api/v1/subscription` | Shop's plan, trial days left, usage vs limits (works after the trial ended) |
 | GET | `/api/v1/subscription/plans` | Plans a shop can choose |
+| GET | `/api/v1/notifications` | Shop user's bell (latest 30 + unread count); `POST .../{id}/read`, `POST .../read-all` |
 | GET / PATCH | `/api/v1/business` | Own business profile (edit: owner) |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
 | PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
@@ -71,6 +72,8 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | GET / POST | `/api/v1/admin/plans` | Plans with shop counts; add a plan (super / billing admin) |
 | PATCH | `/api/v1/admin/plans/{id}` | Edit price, limits, hide or close a plan |
 | PATCH | `/api/v1/admin/businesses/{id}/subscription` | Change plan, extend trial, set status |
+| GET | `/api/v1/admin/notifications` | Admin's bell; `POST .../{id}/read`, `POST .../read-all` |
+| GET / POST | `/api/v1/admin/announcements` | Sent announcements; send one to shops (support / super admin) |
 | GET | `/api/v1/admin/monitoring` | Health checks, last hour of traffic, background jobs, shop activity |
 | GET | `/api/v1/admin/monitoring/errors` | Server errors grouped by cause (support / super admin) |
 | GET | `/api/v1/admin/monitoring/errors/{fingerprint}` | Traceback and recent times of one error |
@@ -107,6 +110,21 @@ Admin roles: **super admin** (everything, incl. the admin team and deleting busi
   `trial_ended` on everything except `/auth/me` and `/subscription*`, and the web app shows a "choose a plan" screen.
   An admin can extend the trial or set the shop to *Paying* on the business page. Online payment (Stripe) comes later.
 - Shops made before plans existed are *Paying* with no plan, which means no limits.
+
+### Notifications
+
+The bell in the header (shop app and admin) checks every minute. `app.modules.notifications.service` has
+`notify_users`, `notify_owners` and `notify_admins`; pass `key=` to send something only once per person, and
+`email=True` with an `Outbox` to email too (sent after the commit). Sent today:
+
+| Who | When | Email |
+|---|---|---|
+| Shop owners | trial ends in 3 days or less, trial ended, plan changed by an admin, announcements | trial ones yes; announcements if chosen |
+| All admins | new shop signed up | no |
+| Super + billing admins | a trial ended | no |
+| Super + support admins | a new kind of server error (once a day each) | no |
+
+Read notifications are deleted after 90 days.
 
 ### Monitoring
 

@@ -12,6 +12,7 @@ from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, SubscriptionUpdate
 from app.modules.billing.service import as_utc, ensure_default_plans
 from app.modules.business.models import Business
+from app.modules.notifications.service import notify_owners
 
 STATUS_LABELS = {
     "trialing": "Trial",
@@ -92,6 +93,14 @@ async def update_subscription(
         business.subscription_status = status
         notes.append(f"status {STATUS_LABELS[status]}")
     if notes:
+        await notify_owners(
+            session,
+            business.id,
+            kind="plan_changed",
+            title="Your OpalPOS plan was updated",
+            body="The OpalPOS team changed your plan: " + "; ".join(notes) + ".",
+            link="/settings/plan",
+        )
         session.add(
             AdminAction(
                 admin_id=admin.id,

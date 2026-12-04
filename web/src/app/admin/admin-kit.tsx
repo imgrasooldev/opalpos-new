@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { AppShell, type NavSection } from "@/components/app-shell";
+import { NotificationBell } from "@/components/notification-bell";
 import type { useFeedback } from "@/components/feedback";
 
 type Feedback = ReturnType<typeof useFeedback>;
@@ -208,6 +209,7 @@ function navFor(admin: Admin | null): NavSection[] {
       items: [
         { label: "Businesses", icon: "store", href: "/admin/businesses" },
         { label: "Plans", icon: "layers", href: "/admin/plans" },
+        { label: "Announcements", icon: "bell", href: "/admin/announcements" },
         { label: "Billing", icon: "card", soon: true },
         { label: "Reports", icon: "chart", soon: true },
       ],
@@ -309,6 +311,7 @@ export function AdminShell({
 }) {
   return (
     <AppShell
+      headerTools={<NotificationBell base="/api/admin" />}
       badge="Admin"
       nav={navFor(admin)}
       active={active}

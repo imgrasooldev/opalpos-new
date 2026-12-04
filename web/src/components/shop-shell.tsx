@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { AppShell, type NavSection } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
+import { NotificationBell } from "@/components/notification-bell";
 
 export type Me = {
   id: string;
@@ -163,6 +164,7 @@ export function ShopShell({
       subtitle={subtitle}
       breadcrumb={breadcrumb}
       actions={actions}
+      headerTools={<NotificationBell base="/api/shop" />}
       notice={
         me?.admin_view ? (
           <AdminViewBanner view={me.admin_view} />

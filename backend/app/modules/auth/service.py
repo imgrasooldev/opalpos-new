@@ -17,11 +17,13 @@ from app.core.security import (
     new_refresh_token,
     verify_password,
 )
+from app.modules.admin.models import AdminRole
 from app.modules.auth.deps import ensure_business_active
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
 from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
+from app.modules.notifications.service import notify_admins
 
 RESET_MAX_ATTEMPTS = 5
 INVALID_CODE = AppError(400, "invalid_code", "This code is wrong or has expired. Ask for a new one.")
@@ -57,6 +59,14 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
     )
     session.add(user)
     await session.flush()
+    await notify_admins(
+        session,
+        list(AdminRole),
+        kind="new_shop",
+        title=f"New shop: {business.name}",
+        body=f"{data.owner_name} signed up and started a free trial.",
+        link=f"/admin/businesses/{business.id}",
+    )
     tokens = await _issue_tokens(session, user, data.device_name)
     await session.commit()
     return tokens

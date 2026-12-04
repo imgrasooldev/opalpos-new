@@ -48,3 +48,13 @@ def delete_old_errors() -> str:
 def expire_trials() -> str:
     """Trials whose time is up become "expired": the shop is blocked until it has a plan."""
     return asyncio.run(jobs.run_recorded("expire_trials", jobs.expire_trials))
+
+
+@celery_app.task
+def remind_trials_ending() -> str:
+    return asyncio.run(jobs.run_recorded("remind_trials_ending", jobs.remind_trials_ending))
+
+
+@celery_app.task
+def delete_old_notifications() -> str:
+    return asyncio.run(jobs.run_recorded("delete_old_notifications", jobs.delete_old_notifications))

@@ -9,6 +9,9 @@ const ALLOWED = [
   /^branches\/[0-9a-f-]{36}$/,
   /^subscription$/,
   /^subscription\/plans$/,
+  /^notifications$/,
+  /^notifications\/read-all$/,
+  /^notifications\/[0-9a-f-]{36}\/read$/,
 ];
 
 async function forward(

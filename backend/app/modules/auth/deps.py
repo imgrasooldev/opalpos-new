@@ -56,7 +56,13 @@ async def get_current_user(
 
 
 # Still reachable when the trial ended, so the shop can see why and pick a plan.
-OPEN_WHEN_BLOCKED = {"/api/v1/auth/me", "/api/v1/subscription", "/api/v1/subscription/plans"}
+OPEN_WHEN_BLOCKED = {
+    "/api/v1/auth/me",
+    "/api/v1/subscription",
+    "/api/v1/subscription/plans",
+    "/api/v1/notifications",
+    "/api/v1/notifications/read-all",
+}
 
 
 async def _check_subscription(request: Request, session: AsyncSession, user: User) -> None:

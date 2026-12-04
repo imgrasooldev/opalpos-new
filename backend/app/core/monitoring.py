@@ -10,9 +10,15 @@ import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.modules.monitoring.models import ErrorEvent
 
 logger = logging.getLogger("opalpos.errors")
 
@@ -90,11 +96,29 @@ async def record_error(request: Request, exc: BaseException) -> str | None:
                 admin_id=getattr(state, "admin_id", None),
             )
             session.add(event)
+            await _tell_admins(session, event)
             await session.commit()
             return str(event.id)
     except Exception:  # noqa: BLE001 - monitoring must not break the response
         logger.exception("Could not save the error")
         return None
+
+
+async def _tell_admins(session: AsyncSession, event: ErrorEvent) -> None:
+    """Once a day per kind of error, so a broken page doesn't flood the bell."""
+    from app.modules.admin.models import AdminRole
+    from app.modules.notifications.service import notify_admins
+
+    await notify_admins(
+        session,
+        [AdminRole.SuperAdmin, AdminRole.Support],
+        kind="server_error",
+        level="warning",
+        title=f"Server error: {event.error_type}",
+        body=f"{event.method} {event.route}: {event.message[:200]}",
+        link="/admin/monitoring",
+        key=f"error:{event.fingerprint}:{datetime.now(UTC):%Y%m%d}",
+    )
 
 
 def install_monitoring(app: FastAPI) -> None:

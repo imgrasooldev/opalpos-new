@@ -15,6 +15,8 @@ JOBS: dict[str, tuple[str, int]] = {
     "delete_admin_temp_data": ("Delete admin test data", 600),
     "delete_old_errors": ("Delete old error reports", 86400),
     "expire_trials": ("End finished free trials", 3600),
+    "remind_trials_ending": ("Remind shops their trial ends soon", 21600),
+    "delete_old_notifications": ("Delete old read notifications", 86400),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -90,3 +92,15 @@ async def expire_trials(session: AsyncSession) -> str:
     from app.modules.billing.service import expire_trials as expire
 
     return f"Ended {await expire(session)} trials"
+
+
+async def remind_trials_ending(session: AsyncSession) -> str:
+    from app.modules.billing.service import remind_trials_ending as remind
+
+    return f"Sent {await remind(session)} reminders"
+
+
+async def delete_old_notifications(session: AsyncSession) -> str:
+    from app.modules.notifications.service import delete_old
+
+    return f"Deleted {await delete_old(session)} read notifications"

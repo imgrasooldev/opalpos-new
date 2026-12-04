@@ -48,6 +48,7 @@ export function AppShell({
   breadcrumb,
   actions,
   notice,
+  headerTools,
   children,
 }: {
   badge?: string;
@@ -61,6 +62,8 @@ export function AppShell({
   actions?: ReactNode;
   /** Full-width strip above the header, e.g. "a SaaS admin is viewing this shop". */
   notice?: ReactNode;
+  /** Buttons left of the user menu, e.g. the notification bell. */
+  headerTools?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -203,7 +206,8 @@ export function AppShell({
               Soon
             </span>
           </div>
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-2">
+            {headerTools}
             <UserMenu user={user} initials={initials} onLogout={onLogout} />
           </div>
         </header>

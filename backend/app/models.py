@@ -6,15 +6,18 @@ from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.billing.models import Plan
 from app.modules.business.models import Branch, Business
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
+from app.modules.notifications.models import Announcement, Notification
 
 __all__ = [
     "AdminAction",
+    "Announcement",
     "Base",
     "Branch",
     "Business",
     "ErrorEvent",
     "ErrorFix",
     "JobRun",
+    "Notification",
     "PasswordResetCode",
     "Plan",
     "PlatformAdmin",

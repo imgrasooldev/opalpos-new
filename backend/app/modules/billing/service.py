@@ -8,9 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.modules.admin.models import AdminRole
 from app.modules.auth.models import User
 from app.modules.billing.models import BLOCKED_STATUSES, Plan, SubscriptionStatus
 from app.modules.business.models import Branch, Business
+from app.modules.notifications.service import Outbox, notify_admins, notify_owners
 
 # Made the first time plans are needed (fresh database). Admins can edit them afterwards.
 DEFAULT_PLANS: list[dict[str, object]] = [
@@ -97,8 +99,37 @@ def trial_is_over(business: Business, now: datetime | None = None) -> bool:
 async def refresh_status(session: AsyncSession, business: Business) -> None:
     """Turn an ended trial into expired straight away (the hourly job does the same for all)."""
     if trial_is_over(business):
-        business.subscription_status = SubscriptionStatus.Expired
+        outbox = Outbox()
+        await _end_trial(session, business, outbox)
         await session.commit()
+        await outbox.send()
+
+
+async def _end_trial(session: AsyncSession, business: Business, outbox: Outbox) -> None:
+    business.subscription_status = SubscriptionStatus.Expired
+    ends = as_utc(business.trial_ends_at)
+    day = f"{ends:%Y%m%d}" if ends else "none"
+    await notify_owners(
+        session,
+        business.id,
+        kind="trial_ended",
+        level="warning",
+        title="Your free trial has ended",
+        body="Choose a plan to keep using OpalPOS. Your data is safe.",
+        link="/settings/plan",
+        key=f"trial_ended:{day}",
+        email=True,
+        outbox=outbox,
+    )
+    await notify_admins(
+        session,
+        [AdminRole.SuperAdmin, AdminRole.Billing],
+        kind="trial_ended",
+        title=f"Trial ended: {business.name}",
+        body="The shop is blocked until it has a plan.",
+        link=f"/admin/businesses/{business.id}",
+        key=f"trial_ended:{business.id}:{day}",
+    )
 
 
 def is_blocked(business: Business) -> bool:
@@ -107,19 +138,58 @@ def is_blocked(business: Business) -> bool:
 
 async def expire_trials(session: AsyncSession) -> int:
     now = datetime.now(UTC)
-    businesses = await session.scalars(
-        select(Business).where(
-            Business.subscription_status == SubscriptionStatus.Trialing,
-            Business.trial_ends_at.is_not(None),
-            Business.trial_ends_at <= now,
+    businesses = list(
+        await session.scalars(
+            select(Business).where(
+                Business.subscription_status == SubscriptionStatus.Trialing,
+                Business.trial_ends_at.is_not(None),
+                Business.trial_ends_at <= now,
+            )
         )
     )
-    count = 0
+    outbox = Outbox()
     for business in businesses:
-        business.subscription_status = SubscriptionStatus.Expired
-        count += 1
+        await _end_trial(session, business, outbox)
     await session.commit()
-    return count
+    await outbox.send()
+    return len(businesses)
+
+
+REMIND_DAYS = 3
+
+
+async def remind_trials_ending(session: AsyncSession) -> int:
+    """Tell owners their trial ends within REMIND_DAYS days (once per trial end date)."""
+    now = datetime.now(UTC)
+    businesses = await session.scalars(
+        select(Business).where(
+            Business.is_active,
+            Business.subscription_status == SubscriptionStatus.Trialing,
+            Business.trial_ends_at > now,
+            Business.trial_ends_at <= now + timedelta(days=REMIND_DAYS),
+        )
+    )
+    outbox = Outbox()
+    sent = 0
+    for business in businesses:
+        ends = as_utc(business.trial_ends_at)
+        assert ends is not None
+        days = max(1, -(-int((ends - now).total_seconds()) // 86400))
+        sent += await notify_owners(
+            session,
+            business.id,
+            kind="trial_ending",
+            level="warning",
+            title=f"Your free trial ends in {days} day{'s' if days > 1 else ''}",
+            body=f"It ends on {ends:%B %d}. Choose a plan so your shop keeps running.",
+            link="/settings/plan",
+            key=f"trial_ending:{ends:%Y%m%d}",
+            email=True,
+            outbox=outbox,
+        )
+    await session.commit()
+    await outbox.send()
+    return sent
 
 
 async def usage(session: AsyncSession, business_id: object) -> dict[Resource, int]:
