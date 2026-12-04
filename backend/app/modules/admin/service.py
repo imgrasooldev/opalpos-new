@@ -29,6 +29,7 @@ from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.service import as_utc
+from app.modules.business import stores
 from app.modules.business.models import Branch, Business
 
 
@@ -114,6 +115,7 @@ async def list_businesses(
         query = query.where(
             or_(
                 func.lower(Business.name).like(term),
+                Business.slug.like(term),
                 func.lower(Business.email).like(term),
                 Business.phone.like(term),
                 Business.id.in_(owners),
@@ -170,8 +172,11 @@ async def update_business(
         changes["email"] = changes["email"].lower()
     if "is_active" in changes and changes["is_active"] is None:
         del changes["is_active"]
-    if "name" in changes and changes["name"] is None:
-        del changes["name"]
+    for key in ("name", "slug"):
+        if key in changes and changes[key] is None:
+            del changes[key]
+    if "slug" in changes:
+        changes["slug"] = await stores.check_new_slug(session, changes["slug"], business)
 
     before = await history.snapshot(session, business)
     if "is_active" in changes and changes["is_active"] != business.is_active:
@@ -387,6 +392,8 @@ async def rows(session: AsyncSession, businesses: list[Business]) -> list[Busine
         BusinessRow(
             id=b.id,
             name=b.name,
+            slug=b.slug,
+            store_url=stores.store_url(b.slug),
             email=b.email,
             phone=b.phone,
             owner_name=owners[b.id].name if b.id in owners else None,

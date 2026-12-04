@@ -2,10 +2,17 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 
-import { AuthCard, ErrorMessage, Field, SubmitButton } from "@/components/auth-card";
+import {
+  AuthCard,
+  ErrorMessage,
+  Field,
+  SubmitButton,
+} from "@/components/auth-card";
 import { postForm } from "@/lib/form";
+
+type Store = { slug: string; name: string };
 
 export default function LoginPage() {
   return (
@@ -21,6 +28,28 @@ function LoginView() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // undefined: still checking; null: the main app address; "missing": no store at this address.
+  const [store, setStore] = useState<Store | null | "missing" | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/store")
+      .then(async (response) => {
+        if (!active) return;
+        if (response.status === 404) {
+          setStore("missing");
+          return;
+        }
+        const data = (await response.json()) as { store: Store | null };
+        setStore(data.store);
+      })
+      .catch(() => active && setStore(null));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,11 +69,28 @@ function LoginView() {
     router.replace("/dashboard");
   }
 
+  if (store === "missing") {
+    return (
+      <AuthCard
+        title="Store not found"
+        subtitle="There is no store at this address. Check the link, or ask the shop owner for the right one."
+      >
+        <p className="text-sm text-muted">
+          The address may have changed, or the store is closed.
+        </p>
+      </AuthCard>
+    );
+  }
+
   return (
     <AuthCard
-      title="Welcome back"
-      subtitle="Log in with your username, email or phone number."
-      tab="login"
+      title={store ? store.name : "Welcome back"}
+      subtitle={
+        store
+          ? "Staff log in. Use your username, email or phone number."
+          : "Log in with your username, email or phone number."
+      }
+      tab={store === null ? "login" : undefined}
     >
       <form onSubmit={onSubmit} className="space-y-5">
         {justReset && !error && (
@@ -71,7 +117,10 @@ function LoginView() {
           placeholder="Your password"
         />
         <div className="-mt-2 text-right">
-          <Link href="/forgot-password" className="text-sm font-semibold text-accent hover:underline">
+          <Link
+            href="/forgot-password"
+            className="text-sm font-semibold text-accent hover:underline"
+          >
             Forgot password?
           </Link>
         </div>

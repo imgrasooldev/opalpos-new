@@ -189,7 +189,7 @@ function BusinessDetailView() {
               </p>
             )}
             <BusinessForm
-              key={`b-${business.name}-${business.email}-${business.phone}-${business.timezone}`}
+              key={`b-${business.name}-${business.slug}-${business.email}-${business.phone}-${business.timezone}`}
               business={business}
               onSaved={reload}
             />
@@ -489,6 +489,9 @@ function BusinessForm({
       `businesses/${business.id}`,
       {
         name: text("name"),
+        ...(text("slug").toLowerCase() !== business.slug
+          ? { slug: text("slug").toLowerCase() }
+          : {}),
         email: text("email") || null,
         phone: text("phone") || null,
         timezone: text("timezone"),
@@ -516,6 +519,28 @@ function BusinessForm({
           required
           className="sm:col-span-2"
         />
+        <div className="sm:col-span-2">
+          <Input
+            label="Store address"
+            name="slug"
+            defaultValue={business.slug}
+            required
+            minLength={3}
+            maxLength={40}
+            pattern="[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]"
+            hint="Small letters, numbers and dashes. Changing it breaks the old link."
+          />
+          {business.store_url && (
+            <a
+              href={business.store_url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-block text-xs font-semibold text-accent hover:underline"
+            >
+              {business.store_url.replace(/^https?:\/\//, "")}
+            </a>
+          )}
+        </div>
         <Input
           label="Email"
           name="email"

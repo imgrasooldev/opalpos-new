@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
+
+from app.modules.business import stores
 
 
 class BusinessOut(BaseModel):
@@ -9,11 +11,22 @@ class BusinessOut(BaseModel):
 
     id: uuid.UUID
     name: str
+    slug: str
     email: str | None
     phone: str | None
     currency: str
     timezone: str
     created_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def store_url(self) -> str | None:
+        return stores.store_url(self.slug)
+
+
+class StoreOut(BaseModel):
+    slug: str
+    name: str
 
 
 class BusinessUpdate(BaseModel):

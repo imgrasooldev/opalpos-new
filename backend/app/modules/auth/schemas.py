@@ -37,6 +37,8 @@ class LoginRequest(BaseModel):
     login: str = Field(min_length=3, max_length=255, description="Username, email or phone number")
     password: str = Field(min_length=1, max_length=128)
     device_name: str | None = Field(default=None, max_length=100)
+    # Set when logging in on a store's own address: the account must belong to that store.
+    store: str | None = Field(default=None, max_length=40)
 
 
 class ForgotPasswordRequest(BaseModel):

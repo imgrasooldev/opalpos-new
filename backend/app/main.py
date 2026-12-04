@@ -8,6 +8,7 @@ from app.core.monitoring import install_monitoring
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.billing.router import router as billing_router
+from app.modules.business.public import router as stores_router
 from app.modules.business.router import router as business_router
 from app.modules.health.router import router as health_router
 from app.modules.monitoring.router import router as monitoring_router
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     api_v1 = APIRouter(prefix="/api/v1")
     api_v1.include_router(auth_router)
     api_v1.include_router(business_router)
+    api_v1.include_router(stores_router)
     api_v1.include_router(billing_router)
     api_v1.include_router(admin_router)
     api_v1.include_router(monitoring_router)

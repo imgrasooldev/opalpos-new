@@ -13,6 +13,8 @@ class Business(IdMixin, TimestampMixin, Base):
     __tablename__ = "businesses"
 
     name: Mapped[str] = mapped_column(String(150))
+    # Web address of the shop: <slug>.<store domain>. Made from the name at sign-up.
+    slug: Mapped[str] = mapped_column(String(40), unique=True)
     phone: Mapped[str | None] = mapped_column(String(30))
     email: Mapped[str | None] = mapped_column(String(255))
     currency: Mapped[str] = mapped_column(String(3), default="USD")

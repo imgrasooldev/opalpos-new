@@ -117,6 +117,8 @@ class PlatformStats(BaseModel):
 class BusinessRow(BaseModel):
     id: uuid.UUID
     name: str
+    slug: str
+    store_url: str | None = None
     email: str | None
     phone: str | None
     owner_name: str | None
@@ -143,6 +145,7 @@ class BusinessUpdate(BaseModel):
 
     is_active: bool | None = None
     name: str | None = Field(default=None, min_length=2, max_length=150)
+    slug: str | None = Field(default=None, max_length=40, description="Store web address")
     email: EmailStr | None = None
     phone: str | None = Field(default=None, min_length=7, max_length=30)
     timezone: str | None = Field(default=None, min_length=3, max_length=64)

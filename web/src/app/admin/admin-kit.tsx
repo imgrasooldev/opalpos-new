@@ -26,6 +26,8 @@ export type Stats = {
 export type BusinessRow = {
   id: string;
   name: string;
+  slug: string;
+  store_url: string | null;
   email: string | null;
   phone: string | null;
   owner_name: string | null;
@@ -212,7 +214,15 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
         { label: "Billing", icon: "card", soon: true },
-        ...(canBill(admin) ? [{ label: "Reports", icon: "chart" as const, href: "/admin/reports" }] : []),
+        ...(canBill(admin)
+          ? [
+              {
+                label: "Reports",
+                icon: "chart" as const,
+                href: "/admin/reports",
+              },
+            ]
+          : []),
       ],
     },
     { title: "System", items: system },

@@ -23,6 +23,7 @@ from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
 from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
+from app.modules.business.stores import find_store, unique_slug
 from app.modules.notifications.service import notify_admins
 
 RESET_MAX_ATTEMPTS = 5
@@ -43,7 +44,12 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
     if await session.scalar(select(User.id).where(or_(*matches)).limit(1)):
         raise AppError(409, "account_exists", "An account with this email or phone already exists.")
 
-    business = Business(name=data.business_name, email=email, phone=data.phone)
+    business = Business(
+        name=data.business_name,
+        slug=await unique_slug(session, data.business_name),
+        email=email,
+        phone=data.phone,
+    )
     session.add(business)
     await start_trial(session, business)
     await session.flush()
@@ -88,6 +94,10 @@ async def login(session: AsyncSession, data: LoginRequest) -> TokenResponse:
     valid, new_hash = verify_password(data.password, user.password_hash)
     if not valid:
         raise INVALID_LOGIN
+    if data.store:
+        store = await find_store(session, data.store)
+        if store is None or store.id != user.business_id:
+            raise INVALID_LOGIN  # an account of another store: same answer as a wrong password
     await ensure_business_active(session, user)
     if new_hash:
         user.password_hash = new_hash

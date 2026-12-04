@@ -66,7 +66,7 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | --- | --- | --- |
 | GET | `/health` | API + database check |
 | POST | `/api/v1/auth/register` | New business, main branch, owner; returns tokens |
-| POST | `/api/v1/auth/login` | Username, email or phone + password |
+| POST | `/api/v1/auth/login` | Username, email or phone + password; `store` (slug) limits it to that store's accounts |
 | POST | `/api/v1/auth/refresh` | Rotates the refresh token |
 | POST | `/api/v1/auth/logout` | Revokes the refresh token |
 | POST | `/api/v1/auth/password/forgot` | Email a 6-digit reset code (same answer for unknown accounts) |
@@ -77,7 +77,9 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | GET | `/api/v1/notifications` | Shop user's bell (latest 30 + unread count); `POST .../{id}/read`, `POST .../read-all` |
 | GET / POST | `/api/v1/support/tickets` | Shop's support tickets; open one (works after the trial ended) |
 | GET | `/api/v1/support/tickets/{id}` | One ticket with its conversation; `POST .../messages` to reply, `POST .../close` |
-| GET / PATCH | `/api/v1/business` | Own business profile (edit: owner) |
+| GET / PATCH | `/api/v1/business` | Own business profile with `slug` and `store_url` (edit: owner) |
+| GET | `/api/v1/stores/{slug}` | Public: store name for its login page; 404 if no open store |
+| GET | `/api/v1/stores/tls-check?domain=` | For Caddy: 200 only for a real, open store's address |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
 | PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
@@ -160,6 +162,24 @@ Shops open tickets under *Help & support* (also after the trial ended); admins a
 tickets*. Status: **open** = needs an admin reply, **waiting** = admin replied, **closed**. A shop reply opens the
 ticket again; the first admin to reply gets it assigned. Internal notes are never shown to the shop. Numbers start
 at #1001.
+
+### Store addresses
+
+Every shop gets its own address, made from its name when it signs up: *Cloud Nine Smoke Shop* →
+`https://cloud-nine-smoke-shop.opalpossystems.com` (a number is added if the name is taken; names like `app`, `api`,
+`www`, `mail` are never used). Nothing to do by hand:
+
+- DNS: one wildcard A record `*` → server IP (plus `app` and `api`).
+- Caddy gets an HTTPS certificate the first time a store address is opened, after `/stores/tls-check` says the store
+  exists and is not suspended.
+- On a store address the web app shows that store's login, and only its accounts can log in; `/`, `/register` and
+  `/admin` go to the store login.
+- Super admins can change the address under *Admin → Businesses → shop* (the old link stops working). Owners see
+  theirs under *Settings → Business*.
+- Settings: `STORE_DOMAIN` (API, web and Caddy). Locally `STORE_DOMAIN=localhost` and
+  `STORE_URL_FORMAT=http://{slug}.localhost:3000` make `http://<slug>.localhost:3000` work in Chrome.
+- Let's Encrypt gives at most 50 new certificates a week per domain; past that, switch to one wildcard certificate (DNS
+  challenge).
 
 ### Reports
 

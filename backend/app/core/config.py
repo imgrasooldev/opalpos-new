@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     trial_days: int = 14
     trial_plan_code: str = "growth"
 
+    # Shop web addresses: <slug>.<store_domain> (e.g. opalpossystems.com). Empty: no store addresses.
+    # store_url_format overrides the link shown to people, e.g. "http://{slug}.localhost:3000" locally.
+    store_domain: str = ""
+    store_url_format: str = ""
+
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None
 

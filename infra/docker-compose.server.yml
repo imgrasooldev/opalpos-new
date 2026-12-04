@@ -36,6 +36,7 @@ services:
     environment:
       APP_DOMAIN: ${APP_DOMAIN}
       API_DOMAIN: ${API_DOMAIN}
+      STORE_DOMAIN: ${STORE_DOMAIN}
     volumes:
       - ./caddy:/etc/caddy:ro
       - caddy_data:/data
@@ -111,6 +112,7 @@ services:
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:8000
+      STORE_DOMAIN: ${STORE_DOMAIN}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

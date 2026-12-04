@@ -16,6 +16,8 @@ type Business = {
   currency: string;
   timezone: string;
   created_at: string;
+  slug: string;
+  store_url: string | null;
 };
 
 export default function BusinessSettingsPage() {
@@ -59,7 +61,11 @@ export default function BusinessSettingsPage() {
       breadcrumb={["Home", "Settings", "Business"]}
     >
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Business details" subtitle="Shown on receipts and reports" className="lg:col-span-2">
+        <Card
+          title="Business details"
+          subtitle="Shown on receipts and reports"
+          className="lg:col-span-2"
+        >
           {!business ? (
             <div className="h-56 animate-pulse rounded-xl bg-slate-100" />
           ) : (
@@ -77,33 +83,81 @@ export default function BusinessSettingsPage() {
                 disabled={!canEdit}
                 className="sm:col-span-2"
               />
-              <TextInput label="Email" name="email" type="email" defaultValue={business.email ?? ""} disabled={!canEdit} />
-              <TextInput label="Phone" name="phone" type="tel" defaultValue={business.phone ?? ""} disabled={!canEdit} />
+              <TextInput
+                label="Email"
+                name="email"
+                type="email"
+                defaultValue={business.email ?? ""}
+                disabled={!canEdit}
+              />
+              <TextInput
+                label="Phone"
+                name="phone"
+                type="tel"
+                defaultValue={business.phone ?? ""}
+                disabled={!canEdit}
+              />
               <TimezoneSelect value={business.timezone} disabled={!canEdit} />
-              <TextInput label="Currency" name="currency" defaultValue={business.currency} disabled hint="US dollars" />
+              <TextInput
+                label="Currency"
+                name="currency"
+                defaultValue={business.currency}
+                disabled
+                hint="US dollars"
+              />
               <div className="flex items-center justify-end gap-3 sm:col-span-2">
                 {canEdit ? (
                   <SaveButton busy={busy} />
                 ) : (
-                  <p className="text-xs text-muted">Only the owner can change these details.</p>
+                  <p className="text-xs text-muted">
+                    Only the owner can change these details.
+                  </p>
                 )}
               </div>
             </form>
           )}
         </Card>
 
-        <Card title="Coming next" subtitle="More settings arrive with sales">
-          <ul className="space-y-3 text-sm">
-            {["Sales tax", "Receipt header and footer", "Printers", "Payment types"].map((item) => (
-              <li key={item} className="flex items-center gap-3 text-muted">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
-                  <Icon name="clock" className="h-4 w-4" />
-                </span>
-                {item}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className="space-y-6">
+          {business?.store_url && (
+            <Card title="Your store address" subtitle="Your staff log in here">
+              <a
+                href={business.store_url}
+                target="_blank"
+                rel="noreferrer"
+                className="block break-all rounded-xl bg-accent/5 px-4 py-3 text-sm font-semibold text-accent ring-1 ring-accent/20 hover:bg-accent/10"
+              >
+                {business.store_url.replace(/^https?:\/\//, "")}
+              </a>
+              <button
+                type="button"
+                onClick={() =>
+                  navigator.clipboard.writeText(business.store_url ?? "")
+                }
+                className="mt-3 text-sm font-semibold text-navy hover:text-accent"
+              >
+                Copy link
+              </button>
+            </Card>
+          )}
+          <Card title="Coming next" subtitle="More settings arrive with sales">
+            <ul className="space-y-3 text-sm">
+              {[
+                "Sales tax",
+                "Receipt header and footer",
+                "Printers",
+                "Payment types",
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-3 text-muted">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-400">
+                    <Icon name="clock" className="h-4 w-4" />
+                  </span>
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </div>
       </div>
     </ShopShell>
   );
