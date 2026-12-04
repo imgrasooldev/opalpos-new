@@ -7,6 +7,7 @@ from app.modules.billing.models import Plan
 from app.modules.business.models import Branch, Business
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
+from app.modules.support.models import Ticket, TicketMessage
 
 __all__ = [
     "AdminAction",
@@ -22,6 +23,8 @@ __all__ = [
     "Plan",
     "PlatformAdmin",
     "RefreshToken",
+    "Ticket",
+    "TicketMessage",
     "Role",
     "User",
 ]

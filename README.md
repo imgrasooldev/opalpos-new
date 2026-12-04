@@ -58,6 +58,8 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | GET | `/api/v1/subscription` | Shop's plan, trial days left, usage vs limits (works after the trial ended) |
 | GET | `/api/v1/subscription/plans` | Plans a shop can choose |
 | GET | `/api/v1/notifications` | Shop user's bell (latest 30 + unread count); `POST .../{id}/read`, `POST .../read-all` |
+| GET / POST | `/api/v1/support/tickets` | Shop's support tickets; open one (works after the trial ended) |
+| GET | `/api/v1/support/tickets/{id}` | One ticket with its conversation; `POST .../messages` to reply, `POST .../close` |
 | GET / PATCH | `/api/v1/business` | Own business profile (edit: owner) |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
 | PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
@@ -74,6 +76,10 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | PATCH | `/api/v1/admin/businesses/{id}/subscription` | Change plan, extend trial, set status |
 | GET | `/api/v1/admin/notifications` | Admin's bell; `POST .../{id}/read`, `POST .../read-all` |
 | GET / POST | `/api/v1/admin/announcements` | Sent announcements; send one to shops (support / super admin) |
+| GET | `/api/v1/admin/tickets` | Tickets inbox: `status`, `mine`, `unassigned`, `search` (#number, subject, shop), counts per status |
+| GET / PATCH | `/api/v1/admin/tickets/{id}` | Ticket with internal notes; change status, priority, assignee (support / super admin) |
+| POST | `/api/v1/admin/tickets/{id}/messages` | Reply to the shop, or `internal: true` for a note only admins see |
+| GET | `/api/v1/admin/tickets/assignees` | Admins a ticket can be given to |
 | GET | `/api/v1/admin/monitoring` | Health checks, last hour of traffic, background jobs, shop activity |
 | GET | `/api/v1/admin/monitoring/errors` | Server errors grouped by cause (support / super admin) |
 | GET | `/api/v1/admin/monitoring/errors/{fingerprint}` | Traceback and recent times of one error |
@@ -123,8 +129,18 @@ The bell in the header (shop app and admin) checks every minute. `app.modules.no
 | All admins | new shop signed up | no |
 | Super + billing admins | a trial ended | no |
 | Super + support admins | a new kind of server error (once a day each) | no |
+| Shop user who opened a ticket | admin replied, ticket closed by an admin | reply yes |
+| Super + support admins (or the assignee) | new ticket, shop replied | no |
+| An admin | a ticket was assigned to them | no |
 
 Read notifications are deleted after 90 days.
+
+### Support tickets
+
+Shops open tickets under *Help & support* (also after the trial ended); admins answer under *Admin → Support
+tickets*. Status: **open** = needs an admin reply, **waiting** = admin replied, **closed**. A shop reply opens the
+ticket again; the first admin to reply gets it assigned. Internal notes are never shown to the shop. Numbers start
+at #1001.
 
 ### Monitoring
 

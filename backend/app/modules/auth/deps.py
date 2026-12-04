@@ -55,7 +55,7 @@ async def get_current_user(
     return user
 
 
-# Still reachable when the trial ended, so the shop can see why and pick a plan.
+# Still reachable when the trial ended, so the shop can see why, pick a plan and ask support.
 OPEN_WHEN_BLOCKED = {
     "/api/v1/auth/me",
     "/api/v1/subscription",
@@ -70,7 +70,8 @@ async def _check_subscription(request: Request, session: AsyncSession, user: Use
     if business is None:
         return
     await refresh_status(session, business)
-    if is_blocked(business) and request.url.path not in OPEN_WHEN_BLOCKED:
+    path = request.url.path
+    if is_blocked(business) and path not in OPEN_WHEN_BLOCKED and not path.startswith("/api/v1/support/"):
         if business.subscription_status == SubscriptionStatus.Expired:
             raise AppError(
                 402, "trial_ended", "Your free trial has ended. Choose a plan to keep using OpalPOS."

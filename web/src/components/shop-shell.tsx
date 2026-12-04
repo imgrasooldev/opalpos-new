@@ -54,6 +54,7 @@ const NAV: NavSection[] = [
       { label: "Reports", icon: "chart", soon: true },
       { label: "Branches", icon: "store", href: "/settings/branches" },
       { label: "Plan & billing", icon: "card", href: PLAN_PAGE },
+      { label: "Help & support", icon: "mail", href: "/support" },
       { label: "Settings", icon: "settings", href: "/settings/business" },
     ],
   },
@@ -175,7 +176,10 @@ export function ShopShell({
         )
       }
     >
-      {me?.subscription?.blocked && !me.admin_view && active !== PLAN_PAGE ? (
+      {me?.subscription?.blocked &&
+      !me.admin_view &&
+      active !== PLAN_PAGE &&
+      !active.startsWith("/support") ? (
         <PlanEnded subscription={me.subscription} />
       ) : (
         children
@@ -306,6 +310,15 @@ function PlanEnded({ subscription }: { subscription: Subscription }) {
       >
         See plans
       </Link>
+      <p className="mt-4 text-sm text-muted">
+        Questions?{" "}
+        <Link
+          href="/support"
+          className="font-semibold text-accent hover:underline"
+        >
+          Contact support
+        </Link>
+      </p>
     </div>
   );
 }

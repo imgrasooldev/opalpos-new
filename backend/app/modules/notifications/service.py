@@ -110,6 +110,25 @@ async def notify_admins(
     return count
 
 
+async def notify_admin_ids(
+    session: AsyncSession,
+    admin_ids: Iterable[uuid.UUID],
+    *,
+    kind: str,
+    title: str,
+    body: str | None = None,
+    link: str | None = None,
+    level: str = "info",
+) -> int:
+    count = 0
+    for admin_id in admin_ids:
+        session.add(
+            Notification(admin_id=admin_id, kind=kind, level=level, title=title, body=body, link=link)
+        )
+        count += 1
+    return count
+
+
 # ----- inbox -----
 
 

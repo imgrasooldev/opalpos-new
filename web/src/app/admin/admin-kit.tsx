@@ -209,6 +209,7 @@ function navFor(admin: Admin | null): NavSection[] {
       items: [
         { label: "Businesses", icon: "store", href: "/admin/businesses" },
         { label: "Plans", icon: "layers", href: "/admin/plans" },
+        { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
         { label: "Billing", icon: "card", soon: true },
         { label: "Reports", icon: "chart", soon: true },

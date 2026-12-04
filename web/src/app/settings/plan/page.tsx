@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
@@ -176,8 +177,14 @@ export default function PlanPage() {
         <div>
           <h2 className="text-base font-bold text-navy">Plans</h2>
           <p className="mt-0.5 text-sm text-muted">
-            Online payment is coming soon. To start or change a plan now,
-            contact OpalPOS support.
+            Online payment is coming soon. To start or change a plan now,{" "}
+            <Link
+              href="/support"
+              className="font-semibold text-accent hover:underline"
+            >
+              contact OpalPOS support
+            </Link>
+            .
           </p>
         </div>
         <div className="grid gap-6 md:grid-cols-3">
