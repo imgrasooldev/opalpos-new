@@ -66,6 +66,10 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | GET / POST | `/api/v1/admin/admins` | Admin team (super admin only) |
 | PATCH | `/api/v1/admin/admins/{id}` | Change role or turn an admin off |
 | POST | `/api/v1/admin/admins/{id}/reset-2fa` | Reset two-step login for a lost phone |
+| GET | `/api/v1/admin/monitoring` | Health checks, last hour of traffic, background jobs, shop activity |
+| GET | `/api/v1/admin/monitoring/errors` | Server errors grouped by cause (support / super admin) |
+| GET | `/api/v1/admin/monitoring/errors/{fingerprint}` | Traceback and recent times of one error |
+| POST | `/api/v1/admin/monitoring/errors/{fingerprint}/fixed` | Hide an error until it happens again |
 | GET | `/api/v1/admin/stats` | Platform totals and 14-day sign-ups |
 | GET | `/api/v1/admin/businesses` | Search, status filter, pages |
 | GET / PATCH / DELETE | `/api/v1/admin/businesses/{id}` | Details; edit or suspend/activate; delete |
@@ -86,3 +90,15 @@ Every new table of shop data (products, sales, customers…) must use `AdminTemp
 SaaS admin creates while "opened as owner" are removed by the clean-up job.
 
 Admin roles: **super admin** (everything, incl. the admin team and deleting businesses), **support** (edit shops, reset passwords, open as owner), **billing** (view only for now). Every admin should turn on two-step login under *My account*.
+
+### Monitoring
+
+*Admin → Monitoring* refreshes every 30 s and shows:
+
+- **Checks:** database, Redis, background worker (from its 5-minute heartbeat), server disk, email and Sentry set-up.
+- **API traffic:** requests, error rate, average and slowest-5% time for the last hour. Kept in memory, per API process.
+- **Background jobs:** every Celery job records its last run in `job_runs`. Add new jobs to `JOBS` in
+  `app/modules/monitoring/jobs.py` and run them through `run_recorded`.
+- **Server errors:** any unhandled error returns `{"error": {"code": "server_error", "id": ...}}` and is saved in
+  `error_events` with the shop it happened in. Errors are grouped by cause and deleted after 30 days.
+- **Shop activity:** shops and staff active today / this week, and shops quiet for 14+ days.

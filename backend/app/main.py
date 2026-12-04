@@ -4,10 +4,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
+from app.core.monitoring import install_monitoring
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.business.router import router as business_router
 from app.modules.health.router import router as health_router
+from app.modules.monitoring.router import router as monitoring_router
 
 
 def create_app() -> FastAPI:
@@ -25,6 +27,8 @@ def create_app() -> FastAPI:
         docs_url=None if settings.is_production else "/docs",
         redoc_url=None,
     )
+    # Added before CORS so error responses from it still get CORS headers.
+    install_monitoring(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -38,6 +42,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(auth_router)
     api_v1.include_router(business_router)
     api_v1.include_router(admin_router)
+    api_v1.include_router(monitoring_router)
     app.include_router(health_router)
     app.include_router(api_v1)
     return app

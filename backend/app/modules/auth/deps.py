@@ -42,6 +42,9 @@ async def get_current_user(
     if user is None or not user.is_active:
         raise AppError(401, "invalid_token", "Please log in.")
     await ensure_business_active(session, user)
+    # For error reports on the Monitoring page.
+    request.state.business_id = user.business_id
+    request.state.user_id = user.id
     request.state.admin_view = None
     if "imp" in payload:
         await _start_admin_view(request, session, payload)

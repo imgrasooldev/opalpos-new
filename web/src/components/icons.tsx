@@ -60,7 +60,9 @@ const paths: Record<string, ReactNode> = {
     </>
   ),
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
-  logout: <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" />,
+  logout: (
+    <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3" />
+  ),
   trend: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
   check: <path d="M20 6 9 17l-5-5" />,
   pause: <path d="M9 5v14M15 5v14" />,
@@ -77,7 +79,9 @@ const paths: Record<string, ReactNode> = {
       <path d="m9 12 2 2 4-4" />
     </>
   ),
-  phone: <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />,
+  phone: (
+    <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />
+  ),
   bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />,
   plus: <path d="M12 5v14M5 12h14" />,
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
@@ -149,6 +153,7 @@ const paths: Record<string, ReactNode> = {
       <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
     </>
   ),
+  pulse: <path d="M3 12h4l3-8 4 16 3-8h4" />,
   history: (
     <>
       <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
@@ -159,7 +164,13 @@ const paths: Record<string, ReactNode> = {
 
 export type IconName = keyof typeof paths;
 
-export function Icon({ name, className = "h-5 w-5" }: { name: IconName; className?: string }) {
+export function Icon({
+  name,
+  className = "h-5 w-5",
+}: {
+  name: IconName;
+  className?: string;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"

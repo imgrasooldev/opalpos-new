@@ -31,7 +31,12 @@ export type BusinessRow = {
   created_at: string;
 };
 
-export type BusinessPage = { items: BusinessRow[]; total: number; page: number; page_size: number };
+export type BusinessPage = {
+  items: BusinessRow[];
+  total: number;
+  page: number;
+  page_size: number;
+};
 
 export type BusinessUser = {
   id: string;
@@ -49,7 +54,12 @@ export type BusinessDetail = BusinessRow & {
   timezone: string;
   owner: BusinessUser | null;
   users: BusinessUser[];
-  branches: { id: string; name: string; address: string | null; is_active: boolean }[];
+  branches: {
+    id: string;
+    name: string;
+    address: string | null;
+    is_active: boolean;
+  }[];
 };
 
 export type AdminAction = {
@@ -76,22 +86,32 @@ export async function sendAdmin<T>(
       window.location.assign(new URL("/admin/login", window.location.origin));
       return { data: null, error: "Please log in." };
     }
-    const json = response.status === 204 ? null : await response.json().catch(() => null);
+    const json =
+      response.status === 204 ? null : await response.json().catch(() => null);
     if (response.ok) {
       return { data: json as T, error: null };
     }
     const detail = json?.error?.details?.[0];
     return {
       data: null,
-      error: detail?.message ?? json?.error?.message ?? "Could not save. Please try again.",
+      error:
+        detail?.message ??
+        json?.error?.message ??
+        "Could not save. Please try again.",
     };
   } catch {
-    return { data: null, error: "Cannot reach the server. Check your connection." };
+    return {
+      data: null,
+      error: "Cannot reach the server. Check your connection.",
+    };
   }
 }
 
 /** Ask, then open the shop as its owner in a new tab (short session, admin data is temporary). */
-export async function openAsOwner(business: BusinessRow, feedback: Feedback): Promise<void> {
+export async function openAsOwner(
+  business: BusinessRow,
+  feedback: Feedback,
+): Promise<void> {
   const ok = await feedback.confirm({
     title: `Open ${business.name} as owner?`,
     message:
@@ -102,7 +122,9 @@ export async function openAsOwner(business: BusinessRow, feedback: Feedback): Pr
     return;
   }
   const tab = window.open("", "_blank");
-  const response = await fetch(`/api/admin/open-as-owner/${business.id}`, { method: "POST" });
+  const response = await fetch(`/api/admin/open-as-owner/${business.id}`, {
+    method: "POST",
+  });
   if (!response.ok) {
     tab?.close();
     const json = await response.json().catch(() => null);
@@ -153,9 +175,16 @@ export function canManageShops(admin: Admin | null) {
 }
 
 function navFor(admin: Admin | null): NavSection[] {
-  const system: NavSection["items"] = [{ label: "My account", icon: "user", href: "/admin/account" }];
+  const system: NavSection["items"] = [
+    { label: "Monitoring", icon: "pulse", href: "/admin/monitoring" },
+    { label: "My account", icon: "user", href: "/admin/account" },
+  ];
   if (admin?.role === "super_admin") {
-    system.unshift({ label: "Admin team", icon: "shield", href: "/admin/team" });
+    system.splice(1, 0, {
+      label: "Admin team",
+      icon: "shield",
+      href: "/admin/team",
+    });
   }
   system.push({ label: "Settings", icon: "settings", soon: true });
   return [
@@ -199,16 +228,24 @@ export function useAdmin() {
     router.replace("/admin/login");
   }, [router]);
 
-  const refreshAdmin = useCallback(() => getJson<Admin>("auth/me").then(setAdmin), [getJson]);
+  const refreshAdmin = useCallback(
+    () => getJson<Admin>("auth/me").then(setAdmin),
+    [getJson],
+  );
 
   return { admin, getJson, logout, refreshAdmin };
 }
 
 /** Suspend or activate after our confirm dialog. Returns the updated row, or null if cancelled or failed. */
-export async function toggleBusiness(business: BusinessRow, feedback: Feedback): Promise<BusinessRow | null> {
+export async function toggleBusiness(
+  business: BusinessRow,
+  feedback: Feedback,
+): Promise<BusinessRow | null> {
   const suspending = business.is_active;
   const ok = await feedback.confirm({
-    title: suspending ? `Suspend ${business.name}?` : `Activate ${business.name}?`,
+    title: suspending
+      ? `Suspend ${business.name}?`
+      : `Activate ${business.name}?`,
     message: suspending
       ? "Everyone in this shop will be logged out and won't be able to log in until you activate it again."
       : "Staff of this shop will be able to log in again.",
@@ -218,14 +255,22 @@ export async function toggleBusiness(business: BusinessRow, feedback: Feedback):
   if (!ok) {
     return null;
   }
-  const { data, error } = await sendAdmin<BusinessRow>("PATCH", `businesses/${business.id}`, {
-    is_active: !business.is_active,
-  });
+  const { data, error } = await sendAdmin<BusinessRow>(
+    "PATCH",
+    `businesses/${business.id}`,
+    {
+      is_active: !business.is_active,
+    },
+  );
   if (!data) {
     feedback.toast(error ?? "Could not save. Please try again.", "error");
     return null;
   }
-  feedback.toast(suspending ? `${business.name} suspended` : `${business.name} is active again`);
+  feedback.toast(
+    suspending
+      ? `${business.name} suspended`
+      : `${business.name} is active again`,
+  );
   return data;
 }
 
@@ -253,7 +298,14 @@ export function AdminShell({
       badge="Admin"
       nav={navFor(admin)}
       active={active}
-      user={admin ? { name: admin.name, detail: `${ROLE_LABELS[admin.role]} · ${admin.email}` } : null}
+      user={
+        admin
+          ? {
+              name: admin.name,
+              detail: `${ROLE_LABELS[admin.role]} · ${admin.email}`,
+            }
+          : null
+      }
       onLogout={onLogout}
       title={title}
       subtitle={subtitle}
@@ -265,7 +317,13 @@ export function AdminShell({
   );
 }
 
-export function BusinessAvatar({ name, size = "md" }: { name: string; size?: "md" | "lg" }) {
+export function BusinessAvatar({
+  name,
+  size = "md",
+}: {
+  name: string;
+  size?: "md" | "lg";
+}) {
   return (
     <span
       className={`flex shrink-0 items-center justify-center rounded-xl bg-accent/10 font-bold text-accent ${
@@ -284,7 +342,9 @@ export function StatusPill({ active }: { active: boolean }) {
         active ? "bg-teal/10 text-teal" : "bg-rose-50 text-rose-600"
       }`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${active ? "bg-teal" : "bg-rose-500"}`} />
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${active ? "bg-teal" : "bg-rose-500"}`}
+      />
       {active ? "Active" : "Suspended"}
     </span>
   );
@@ -294,7 +354,9 @@ export function StatusPill({ active }: { active: boolean }) {
 export function formatPhone(phone: string | null) {
   if (!phone) return null;
   const digits = phone.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
-  return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : phone;
+  return digits.length === 10
+    ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
+    : phone;
 }
 
 /** API times are UTC; add the Z when a database (SQLite in tests) drops it. */
@@ -303,7 +365,11 @@ function parseUtc(iso: string) {
 }
 
 export function formatDate(iso: string) {
-  return parseUtc(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return parseUtc(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export function timeAgo(iso: string) {

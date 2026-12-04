@@ -1,11 +1,15 @@
-"""Celery app for background and scheduled jobs (reports, notifications, clean-up)."""
+"""Celery app for background and scheduled jobs (reports, notifications, clean-up).
+
+Every job runs through app.modules.monitoring.jobs.run_recorded, so the SaaS admin Monitoring page
+can show when it last ran and whether it worked.
+"""
 
 import asyncio
-from datetime import UTC, datetime
 
 from celery import Celery
 
 from app.core.config import get_settings
+from app.modules.monitoring import jobs
 
 settings = get_settings()
 
@@ -17,34 +21,24 @@ celery_app.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     beat_schedule={
-        "heartbeat-every-5-minutes": {"task": "app.worker.heartbeat", "schedule": 300.0},
-        "admin-temp-data-every-10-minutes": {"task": "app.worker.delete_admin_temp_data", "schedule": 600.0},
+        name: {"task": f"app.worker.{name}", "schedule": float(every)}
+        for name, (_label, every) in jobs.JOBS.items()
     },
 )
 
 
 @celery_app.task
 def heartbeat() -> str:
-    """Placeholder scheduled job: proves worker and beat are running."""
-    return datetime.now(UTC).isoformat()
+    """Proves worker and beat are running."""
+    return asyncio.run(jobs.run_recorded("heartbeat", jobs.heartbeat))
 
 
 @celery_app.task
-def delete_admin_temp_data() -> int:
+def delete_admin_temp_data() -> str:
     """Delete rows a SaaS admin made while "opened as owner", once their time is up."""
-    return asyncio.run(_delete_admin_temp_data())
+    return asyncio.run(jobs.run_recorded("delete_admin_temp_data", jobs.delete_admin_temp_data))
 
 
-async def _delete_admin_temp_data() -> int:
-    # Imported here so every model is registered and a fresh engine is used in this event loop.
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-    import app.models  # noqa: F401
-    from app.core.admin_temp import delete_expired_admin_rows
-
-    engine = create_async_engine(settings.database_url)
-    try:
-        async with async_sessionmaker(engine)() as session:
-            return await delete_expired_admin_rows(session)
-    finally:
-        await engine.dispose()
+@celery_app.task
+def delete_old_errors() -> str:
+    return asyncio.run(jobs.run_recorded("delete_old_errors", jobs.delete_old_errors))

@@ -1,0 +1,85 @@
+"""Run a background job and record how it went in job_runs (shown on the Monitoring page)."""
+
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.core.config import get_settings
+from app.modules.monitoring.models import ErrorEvent, JobRun
+
+# name -> (label, how often beat runs it, in seconds). Keep in step with app.worker beat_schedule.
+JOBS: dict[str, tuple[str, int]] = {
+    "heartbeat": ("Worker heartbeat", 300),
+    "delete_admin_temp_data": ("Delete admin test data", 600),
+    "delete_old_errors": ("Delete old error reports", 86400),
+}
+ERROR_KEEP_DAYS = 30
+
+
+async def _row(session: AsyncSession, name: str) -> JobRun:
+    row = await session.get(JobRun, name)
+    if row is None:
+        row = JobRun(name=name, runs=0, failures=0)
+        session.add(row)
+    return row
+
+
+async def run_recorded[T](
+    name: str,
+    work: Callable[[AsyncSession], Awaitable[T]],
+    maker: async_sessionmaker[AsyncSession] | None = None,
+) -> T:
+    engine = None
+    if maker is None:
+        # A fresh engine for this event loop (Celery runs each task with asyncio.run).
+        import app.models  # noqa: F401
+
+        engine = create_async_engine(get_settings().database_url)
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with maker() as session:
+            row = await _row(session, name)
+            row.last_started_at = datetime.now(UTC)
+            await session.commit()
+        try:
+            async with maker() as session:
+                result = await work(session)
+        except Exception as exc:
+            await _finish(maker, name, ok=False, detail=f"{type(exc).__name__}: {exc}")
+            raise
+        await _finish(maker, name, ok=True, detail="" if result is None else str(result))
+        return result
+    finally:
+        if engine is not None:
+            await engine.dispose()
+
+
+async def _finish(maker: async_sessionmaker[AsyncSession], name: str, *, ok: bool, detail: str) -> None:
+    async with maker() as session:
+        row = await _row(session, name)
+        row.last_finished_at = datetime.now(UTC)
+        row.last_ok = ok
+        row.last_detail = detail[:500]
+        row.runs = (row.runs or 0) + 1
+        if not ok:
+            row.failures = (row.failures or 0) + 1
+        await session.commit()
+
+
+async def heartbeat(_: AsyncSession) -> str:
+    return "Worker is running"
+
+
+async def delete_admin_temp_data(session: AsyncSession) -> str:
+    from app.core.admin_temp import delete_expired_admin_rows
+
+    return f"Deleted {await delete_expired_admin_rows(session)} rows"
+
+
+async def delete_old_errors(session: AsyncSession) -> str:
+    cutoff = datetime.now(UTC) - timedelta(days=ERROR_KEEP_DAYS)
+    result = await session.execute(delete(ErrorEvent).where(ErrorEvent.created_at < cutoff))
+    await session.commit()
+    return f"Deleted {result.rowcount or 0} error reports older than {ERROR_KEEP_DAYS} days"  # type: ignore[attr-defined]

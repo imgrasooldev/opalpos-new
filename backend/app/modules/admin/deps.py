@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 import jwt
-from fastapi import Depends
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.errors import AppError
@@ -15,6 +15,7 @@ bearer = HTTPBearer(auto_error=False)
 
 
 async def get_current_admin(
+    request: Request,
     session: SessionDep,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> PlatformAdmin:
@@ -30,6 +31,7 @@ async def get_current_admin(
     admin = await session.get(PlatformAdmin, admin_id)
     if admin is None or not admin.is_active or payload.get("ver", 0) != admin.token_version:
         raise AppError(401, "invalid_token", "Please log in.")
+    request.state.admin_id = admin.id
     return admin
 
 
