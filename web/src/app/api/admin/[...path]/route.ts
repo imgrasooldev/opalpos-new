@@ -10,6 +10,9 @@ const ALLOWED = [
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
   new RegExp(`^businesses/${ID}/(owner|owner/password|sign-out|activity)$`),
+  /^auth\/2fa\/(setup|enable|disable|recovery-codes)$/,
+  /^admins$/,
+  new RegExp(`^admins/${ID}(/reset-2fa)?$`),
 ];
 
 async function forward(request: Request, { params }: Context): Promise<Response> {

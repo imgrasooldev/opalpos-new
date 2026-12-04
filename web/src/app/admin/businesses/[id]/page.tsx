@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
@@ -13,6 +20,7 @@ import {
   BusinessAvatar,
   StatusPill,
   actionLabel,
+  canManageShops,
   formatDate,
   formatPhone,
   openAsOwner,
@@ -95,7 +103,10 @@ function BusinessDetailView() {
       danger: true,
     });
     if (!ok) return;
-    const { data, error } = await sendAdmin<{ sessions: number }>("POST", `businesses/${id}/sign-out`);
+    const { data, error } = await sendAdmin<{ sessions: number }>(
+      "POST",
+      `businesses/${id}/sign-out`,
+    );
     if (error) {
       feedback.toast(error, "error");
       return;
@@ -104,6 +115,7 @@ function BusinessDetailView() {
     await reload();
   }
 
+  const canManage = canManageShops(admin);
   const title = business?.name ?? (missing ? "Business not found" : "Business");
 
   return (
@@ -112,14 +124,21 @@ function BusinessDetailView() {
       onLogout={logout}
       active="/admin/businesses"
       title={title}
-      subtitle={business ? `Joined ${formatDate(business.created_at)} · ${business.timezone}` : undefined}
+      subtitle={
+        business
+          ? `Joined ${formatDate(business.created_at)} · ${business.timezone}`
+          : undefined
+      }
       breadcrumb={["Admin", "Businesses", business?.name ?? "…"]}
       actions={
-        business && (
+        business &&
+        canManage && (
           <button
             onClick={() => openAsOwner(business, feedback).then(reload)}
             disabled={!business.is_active}
-            title={business.is_active ? undefined : "Activate the business first"}
+            title={
+              business.is_active ? undefined : "Activate the business first"
+            }
             className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 transition hover:bg-accent/90 disabled:opacity-50"
           >
             <Icon name="external" className="h-4 w-4" />
@@ -131,8 +150,13 @@ function BusinessDetailView() {
       {missing ? (
         <Card>
           <div className="py-10 text-center">
-            <p className="font-semibold text-navy">This business does not exist (or was deleted).</p>
-            <Link href="/admin/businesses" className="mt-3 inline-block text-sm font-semibold text-accent">
+            <p className="font-semibold text-navy">
+              This business does not exist (or was deleted).
+            </p>
+            <Link
+              href="/admin/businesses"
+              className="mt-3 inline-block text-sm font-semibold text-accent"
+            >
               Back to businesses
             </Link>
           </div>
@@ -140,39 +164,76 @@ function BusinessDetailView() {
       ) : !business ? (
         <div className="grid gap-6 lg:grid-cols-3">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-64 animate-pulse rounded-2xl bg-white/70" />
+            <div
+              key={i}
+              className="h-64 animate-pulse rounded-2xl bg-white/70"
+            />
           ))}
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
-            <BusinessForm key={`b-${business.name}-${business.email}-${business.phone}-${business.timezone}`} business={business} onSaved={reload} />
-            <OwnerForm key={`o-${business.owner?.username}-${business.owner?.name}-${business.owner?.email}-${business.owner?.phone}`} business={business} onSaved={reload} />
+          <fieldset
+            disabled={!canManage}
+            className="min-w-0 space-y-6 lg:col-span-2"
+          >
+            {!canManage && (
+              <p className="rounded-xl bg-white px-4 py-3 text-sm text-muted ring-1 ring-slate-200">
+                Your admin role can view this business but not change it.
+              </p>
+            )}
+            <BusinessForm
+              key={`b-${business.name}-${business.email}-${business.phone}-${business.timezone}`}
+              business={business}
+              onSaved={reload}
+            />
+            <OwnerForm
+              key={`o-${business.owner?.username}-${business.owner?.name}-${business.owner?.email}-${business.owner?.phone}`}
+              business={business}
+              onSaved={reload}
+            />
             <PasswordForm business={business} onSaved={reload} />
             <UsersCard business={business} />
-          </div>
+          </fieldset>
 
           <div className="space-y-6">
             <SummaryCard business={business} />
             <ActivityCard activity={activity} />
-            <Card title="Danger zone" subtitle="Take care: these affect the whole shop">
-              <div className="space-y-3">
-                <DangerButton
-                  icon="pause"
-                  label={business.is_active ? "Suspend business" : "Activate business"}
-                  hint={business.is_active ? "Nobody in this shop can log in" : "Staff can log in again"}
-                  onClick={toggle}
-                  tone={business.is_active ? "danger" : "accent"}
-                />
-                <DangerButton
-                  icon="logout"
-                  label="Sign everyone out"
-                  hint="Ends every login on every device"
-                  onClick={signOutEveryone}
-                />
-                <DeleteBusiness business={business} onDeleted={() => router.replace("/admin/businesses")} />
-              </div>
-            </Card>
+            {canManage && (
+              <Card
+                title="Danger zone"
+                subtitle="Take care: these affect the whole shop"
+              >
+                <div className="space-y-3">
+                  <DangerButton
+                    icon="pause"
+                    label={
+                      business.is_active
+                        ? "Suspend business"
+                        : "Activate business"
+                    }
+                    hint={
+                      business.is_active
+                        ? "Nobody in this shop can log in"
+                        : "Staff can log in again"
+                    }
+                    onClick={toggle}
+                    tone={business.is_active ? "danger" : "accent"}
+                  />
+                  <DangerButton
+                    icon="logout"
+                    label="Sign everyone out"
+                    hint="Ends every login on every device"
+                    onClick={signOutEveryone}
+                  />
+                  {admin?.role === "super_admin" && (
+                    <DeleteBusiness
+                      business={business}
+                      onDeleted={() => router.replace("/admin/businesses")}
+                    />
+                  )}
+                </div>
+              </Card>
+            )}
           </div>
         </div>
       )}
@@ -186,7 +247,9 @@ function SummaryCard({ business }: { business: BusinessDetail }) {
       <div className="flex items-center gap-4">
         <BusinessAvatar name={business.name} size="lg" />
         <div className="min-w-0">
-          <p className="truncate text-lg font-bold text-navy">{business.name}</p>
+          <p className="truncate text-lg font-bold text-navy">
+            {business.name}
+          </p>
           <div className="mt-1.5">
             <StatusPill active={business.is_active} />
           </div>
@@ -195,11 +258,15 @@ function SummaryCard({ business }: { business: BusinessDetail }) {
       <div className="mt-5 grid grid-cols-2 gap-3">
         <div className="rounded-xl bg-slate-50 px-4 py-3">
           <p className="text-xs text-muted">Users</p>
-          <p className="mt-1 text-2xl font-bold text-navy">{business.users_count}</p>
+          <p className="mt-1 text-2xl font-bold text-navy">
+            {business.users_count}
+          </p>
         </div>
         <div className="rounded-xl bg-slate-50 px-4 py-3">
           <p className="text-xs text-muted">Branches</p>
-          <p className="mt-1 text-2xl font-bold text-navy">{business.branches_count}</p>
+          <p className="mt-1 text-2xl font-bold text-navy">
+            {business.branches_count}
+          </p>
         </div>
       </div>
       <ul className="mt-4 space-y-1.5 text-sm">
@@ -211,12 +278,20 @@ function SummaryCard({ business }: { business: BusinessDetail }) {
         ))}
       </ul>
       <p className="mt-5 text-xs text-muted">Business ID</p>
-      <p className="mt-1 break-all font-mono text-xs text-navy">{business.id}</p>
+      <p className="mt-1 break-all font-mono text-xs text-navy">
+        {business.id}
+      </p>
     </Card>
   );
 }
 
-function BusinessForm({ business, onSaved }: { business: BusinessDetail; onSaved: () => Promise<void> }) {
+function BusinessForm({
+  business,
+  onSaved,
+}: {
+  business: BusinessDetail;
+  onSaved: () => Promise<void>;
+}) {
   const feedback = useFeedback();
   const [busy, setBusy] = useState(false);
 
@@ -225,12 +300,16 @@ function BusinessForm({ business, onSaved }: { business: BusinessDetail; onSaved
     const form = new FormData(event.currentTarget);
     const text = (name: string) => (form.get(name) as string).trim();
     setBusy(true);
-    const { error } = await sendAdmin<BusinessRow>("PATCH", `businesses/${business.id}`, {
-      name: text("name"),
-      email: text("email") || null,
-      phone: text("phone") || null,
-      timezone: text("timezone"),
-    });
+    const { error } = await sendAdmin<BusinessRow>(
+      "PATCH",
+      `businesses/${business.id}`,
+      {
+        name: text("name"),
+        email: text("email") || null,
+        phone: text("phone") || null,
+        timezone: text("timezone"),
+      },
+    );
     setBusy(false);
     if (error) {
       feedback.toast(error, "error");
@@ -241,11 +320,30 @@ function BusinessForm({ business, onSaved }: { business: BusinessDetail; onSaved
   }
 
   return (
-    <Card title="Business details" subtitle="Name and contact shown to the shop">
+    <Card
+      title="Business details"
+      subtitle="Name and contact shown to the shop"
+    >
       <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-        <Input label="Business name" name="name" defaultValue={business.name} required className="sm:col-span-2" />
-        <Input label="Email" name="email" type="email" defaultValue={business.email ?? ""} />
-        <Input label="Phone" name="phone" type="tel" defaultValue={business.phone ?? ""} />
+        <Input
+          label="Business name"
+          name="name"
+          defaultValue={business.name}
+          required
+          className="sm:col-span-2"
+        />
+        <Input
+          label="Email"
+          name="email"
+          type="email"
+          defaultValue={business.email ?? ""}
+        />
+        <Input
+          label="Phone"
+          name="phone"
+          type="tel"
+          defaultValue={business.phone ?? ""}
+        />
         <label className="block">
           <span className="text-xs font-semibold text-muted">Time zone</span>
           <select
@@ -263,14 +361,25 @@ function BusinessForm({ business, onSaved }: { business: BusinessDetail; onSaved
             ))}
           </select>
         </label>
-        <Input label="Currency" name="currency" defaultValue={business.currency} disabled />
+        <Input
+          label="Currency"
+          name="currency"
+          defaultValue={business.currency}
+          disabled
+        />
         <FormFooter busy={busy} />
       </form>
     </Card>
   );
 }
 
-function OwnerForm({ business, onSaved }: { business: BusinessDetail; onSaved: () => Promise<void> }) {
+function OwnerForm({
+  business,
+  onSaved,
+}: {
+  business: BusinessDetail;
+  onSaved: () => Promise<void>;
+}) {
   const feedback = useFeedback();
   const [busy, setBusy] = useState(false);
   const owner = business.owner;
@@ -278,7 +387,9 @@ function OwnerForm({ business, onSaved }: { business: BusinessDetail; onSaved: (
   if (!owner) {
     return (
       <Card title="Owner">
-        <p className="text-sm text-muted">This business has no owner account.</p>
+        <p className="text-sm text-muted">
+          This business has no owner account.
+        </p>
       </Card>
     );
   }
@@ -288,12 +399,16 @@ function OwnerForm({ business, onSaved }: { business: BusinessDetail; onSaved: (
     const form = new FormData(event.currentTarget);
     const text = (name: string) => (form.get(name) as string).trim();
     setBusy(true);
-    const { error } = await sendAdmin<BusinessDetail>("PATCH", `businesses/${business.id}/owner`, {
-      name: text("name"),
-      username: text("username").toLowerCase(),
-      email: text("email") || null,
-      phone: text("phone") || null,
-    });
+    const { error } = await sendAdmin<BusinessDetail>(
+      "PATCH",
+      `businesses/${business.id}/owner`,
+      {
+        name: text("name"),
+        username: text("username").toLowerCase(),
+        email: text("email") || null,
+        phone: text("phone") || null,
+      },
+    );
     setBusy(false);
     if (error) {
       feedback.toast(error, "error");
@@ -306,20 +421,51 @@ function OwnerForm({ business, onSaved }: { business: BusinessDetail; onSaved: (
   return (
     <Card
       title="Owner"
-      subtitle={owner.last_login_at ? `Last login ${timeAgo(owner.last_login_at)}` : "Has not logged in yet"}
+      subtitle={
+        owner.last_login_at
+          ? `Last login ${timeAgo(owner.last_login_at)}`
+          : "Has not logged in yet"
+      }
     >
       <form onSubmit={save} className="grid gap-4 sm:grid-cols-2">
-        <Input label="Full name" name="name" defaultValue={owner.name} required />
-        <Input label="Username" name="username" defaultValue={owner.username} required hint="Used to log in" />
-        <Input label="Email" name="email" type="email" defaultValue={owner.email ?? ""} />
-        <Input label="Phone" name="phone" type="tel" defaultValue={owner.phone ?? ""} />
+        <Input
+          label="Full name"
+          name="name"
+          defaultValue={owner.name}
+          required
+        />
+        <Input
+          label="Username"
+          name="username"
+          defaultValue={owner.username}
+          required
+          hint="Used to log in"
+        />
+        <Input
+          label="Email"
+          name="email"
+          type="email"
+          defaultValue={owner.email ?? ""}
+        />
+        <Input
+          label="Phone"
+          name="phone"
+          type="tel"
+          defaultValue={owner.phone ?? ""}
+        />
         <FormFooter busy={busy} />
       </form>
     </Card>
   );
 }
 
-function PasswordForm({ business, onSaved }: { business: BusinessDetail; onSaved: () => Promise<void> }) {
+function PasswordForm({
+  business,
+  onSaved,
+}: {
+  business: BusinessDetail;
+  onSaved: () => Promise<void>;
+}) {
   const feedback = useFeedback();
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -340,12 +486,17 @@ function PasswordForm({ business, onSaved }: { business: BusinessDetail; onSaved
     event.preventDefault();
     const ok = await feedback.confirm({
       title: "Set a new owner password?",
-      message: "The owner will be signed out on every device and must use the new password.",
+      message:
+        "The owner will be signed out on every device and must use the new password.",
       confirmLabel: "Set password",
     });
     if (!ok) return;
     setBusy(true);
-    const { error } = await sendAdmin("POST", `businesses/${business.id}/owner/password`, { password });
+    const { error } = await sendAdmin(
+      "POST",
+      `businesses/${business.id}/owner/password`,
+      { password },
+    );
     setBusy(false);
     if (error) {
       feedback.toast(error, "error");
@@ -358,8 +509,14 @@ function PasswordForm({ business, onSaved }: { business: BusinessDetail; onSaved
   }
 
   return (
-    <Card title="Reset owner password" subtitle={`For @${business.owner.username}`}>
-      <form onSubmit={save} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+    <Card
+      title="Reset owner password"
+      subtitle={`For @${business.owner.username}`}
+    >
+      <form
+        onSubmit={save}
+        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+      >
         <label className="block flex-1">
           <span className="text-xs font-semibold text-muted">New password</span>
           <span className="relative mt-1.5 block">
@@ -418,7 +575,9 @@ function UsersCard({ business }: { business: BusinessDetail }) {
                 .toUpperCase()}
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-navy">{user.name}</p>
+              <p className="truncate text-sm font-semibold text-navy">
+                {user.name}
+              </p>
               <p className="truncate text-xs text-muted">
                 @{user.username}
                 {user.email && ` · ${user.email}`}
@@ -426,7 +585,9 @@ function UsersCard({ business }: { business: BusinessDetail }) {
               </p>
             </div>
             <span className="hidden text-xs text-muted sm:block">
-              {user.last_login_at ? timeAgo(user.last_login_at) : "Never logged in"}
+              {user.last_login_at
+                ? timeAgo(user.last_login_at)
+                : "Never logged in"}
             </span>
             <span className="rounded-md bg-accent/10 px-2 py-0.5 text-xs font-semibold capitalize text-accent">
               {user.role}
@@ -453,11 +614,15 @@ function ActivityCard({ activity }: { activity: AdminAction[] | null }) {
                 <Icon name="history" className="h-3.5 w-3.5" />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-medium text-navy">{actionLabel(item.action)}</p>
+                <p className="text-sm font-medium text-navy">
+                  {actionLabel(item.action)}
+                </p>
                 <p className="text-xs text-muted">
                   {item.admin_name} · {timeAgo(item.created_at)}
                 </p>
-                {item.detail && <p className="mt-0.5 text-xs text-slate-400">{item.detail}</p>}
+                {item.detail && (
+                  <p className="mt-0.5 text-xs text-slate-400">{item.detail}</p>
+                )}
               </div>
             </li>
           ))}
@@ -487,7 +652,9 @@ function DangerButton({
     >
       <span
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-          tone === "danger" ? "bg-rose-50 text-rose-500" : "bg-accent/10 text-accent"
+          tone === "danger"
+            ? "bg-rose-50 text-rose-500"
+            : "bg-accent/10 text-accent"
         }`}
       >
         <Icon name={icon} className="h-4 w-4" />
@@ -501,7 +668,13 @@ function DangerButton({
 }
 
 /** Delete needs the business name typed in, so it can't happen by a slip of the mouse. */
-function DeleteBusiness({ business, onDeleted }: { business: BusinessDetail; onDeleted: () => void }) {
+function DeleteBusiness({
+  business,
+  onDeleted,
+}: {
+  business: BusinessDetail;
+  onDeleted: () => void;
+}) {
   const feedback = useFeedback();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
@@ -509,7 +682,8 @@ function DeleteBusiness({ business, onDeleted }: { business: BusinessDetail; onD
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const onKey = (event: KeyboardEvent) =>
+      event.key === "Escape" && setOpen(false);
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
@@ -538,16 +712,26 @@ function DeleteBusiness({ business, onDeleted }: { business: BusinessDetail; onD
         }}
       />
       {open && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" role="alertdialog" aria-modal="true">
-          <div className="absolute inset-0 bg-navy/40 backdrop-blur-sm" onClick={() => setOpen(false)} />
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+        >
+          <div
+            className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+            onClick={() => setOpen(false)}
+          />
           <div className="dialog-in relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-500">
               <Icon name="trash" />
             </span>
-            <h2 className="mt-4 text-lg font-bold text-navy">Delete {business.name}?</h2>
+            <h2 className="mt-4 text-lg font-bold text-navy">
+              Delete {business.name}?
+            </h2>
             <p className="mt-1.5 text-sm text-muted">
-              This can&apos;t be undone. Type <span className="font-semibold text-navy">{business.name}</span> to
-              confirm.
+              This can&apos;t be undone. Type{" "}
+              <span className="font-semibold text-navy">{business.name}</span>{" "}
+              to confirm.
             </p>
             <input
               value={typed}
@@ -582,7 +766,11 @@ function Input({
   hint,
   className = "",
   ...props
-}: { label: string; hint?: string; className?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+}: {
+  label: string;
+  hint?: string;
+  className?: string;
+} & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className={`block ${className}`}>
       <span className="text-xs font-semibold text-muted">{label}</span>
@@ -590,12 +778,20 @@ function Input({
         {...props}
         className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none transition hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10 disabled:bg-slate-50 disabled:text-muted"
       />
-      {hint && <span className="mt-1 block text-xs text-slate-400">{hint}</span>}
+      {hint && (
+        <span className="mt-1 block text-xs text-slate-400">{hint}</span>
+      )}
     </label>
   );
 }
 
-function FormFooter({ busy, children }: { busy: boolean; children?: ReactNode }) {
+function FormFooter({
+  busy,
+  children,
+}: {
+  busy: boolean;
+  children?: ReactNode;
+}) {
   return (
     <div className="flex items-center justify-end gap-3 sm:col-span-2">
       {children}

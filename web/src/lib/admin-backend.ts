@@ -15,6 +15,26 @@ export async function saveAdminToken(token: string, expiresIn: number): Promise<
   });
 }
 
+/** Short ticket between the password step and the 2FA code step (httpOnly, 5 minutes). */
+export const ADMIN_MFA_COOKIE = "opalpos_admin_mfa";
+
+export async function saveMfaTicket(token: string): Promise<void> {
+  (await cookies()).set(ADMIN_MFA_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/api/admin",
+    maxAge: 5 * 60,
+  });
+}
+
+export type AdminLoginResult = {
+  access_token: string | null;
+  expires_in: number | null;
+  mfa_required: boolean;
+  mfa_token: string | null;
+};
+
 export async function clearAdminToken(): Promise<void> {
   (await cookies()).delete(ADMIN_COOKIE);
 }

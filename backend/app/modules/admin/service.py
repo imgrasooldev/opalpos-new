@@ -10,12 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.security import create_access_token, create_admin_token, hash_password, verify_password
+from app.core.security import create_access_token, hash_password
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.admin.schemas import (
     ActionOut,
-    AdminLoginRequest,
-    AdminTokenResponse,
     BranchOut,
     BusinessDetail,
     BusinessPage,
@@ -31,28 +29,13 @@ from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.business.models import Branch, Business
 
 
-async def login(session: AsyncSession, data: AdminLoginRequest) -> AdminTokenResponse:
-    admin = await session.scalar(select(PlatformAdmin).where(PlatformAdmin.email == data.email.lower()))
-    if admin is None or not admin.is_active:
-        raise AppError(401, "invalid_credentials", "Wrong email or password.")
-    valid, new_hash = verify_password(data.password, admin.password_hash)
-    if not valid:
-        raise AppError(401, "invalid_credentials", "Wrong email or password.")
-    if new_hash:
-        admin.password_hash = new_hash
-    admin.last_login_at = datetime.now(UTC)
-    await session.commit()
-    return AdminTokenResponse(
-        access_token=create_admin_token(admin.id),
-        expires_in=get_settings().admin_token_minutes * 60,
-    )
-
-
-async def create_admin(session: AsyncSession, name: str, email: str, password: str) -> PlatformAdmin:
+async def create_admin(
+    session: AsyncSession, name: str, email: str, password: str, role: str = "super_admin"
+) -> PlatformAdmin:
     email = email.strip().lower()
     if await session.scalar(select(PlatformAdmin.id).where(PlatformAdmin.email == email)):
         raise AppError(409, "admin_exists", "An admin with this email already exists.")
-    admin = PlatformAdmin(name=name, email=email, password_hash=hash_password(password))
+    admin = PlatformAdmin(name=name, email=email, role=role, password_hash=hash_password(password))
     session.add(admin)
     await session.commit()
     return admin

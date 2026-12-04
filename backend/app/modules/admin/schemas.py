@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -12,10 +13,22 @@ class AdminLoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class AdminTokenResponse(BaseModel):
-    access_token: str
+class AdminLoginResponse(BaseModel):
+    """Either a token, or mfa_required with a short ticket for the 2FA code step."""
+
+    access_token: str | None = None
     token_type: str = "bearer"
-    expires_in: int
+    expires_in: int | None = None
+    mfa_required: bool = False
+    mfa_token: str | None = None
+
+
+class AdminMfaRequest(BaseModel):
+    mfa_token: str = Field(min_length=20)
+    code: str = Field(min_length=6, max_length=20, description="6-digit app code or a recovery code")
+
+
+AdminRoleName = Literal["super_admin", "support", "billing"]
 
 
 class AdminOut(BaseModel):
@@ -24,6 +37,59 @@ class AdminOut(BaseModel):
     id: uuid.UUID
     name: str
     email: str
+    role: AdminRoleName
+    totp_enabled: bool
+    recovery_codes_left: int = 0
+
+
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class TotpSetupOut(BaseModel):
+    secret: str
+    otpauth_uri: str
+    qr_svg: str
+
+
+class CodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class TotpDisable(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class RecoveryCodesOut(BaseModel):
+    codes: list[str]
+
+
+class AdminMember(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    email: str
+    role: AdminRoleName
+    is_active: bool
+    totp_enabled: bool
+    last_login_at: datetime | None
+    created_at: datetime
+
+
+class AdminCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=150)
+    email: EmailStr
+    role: AdminRoleName
+    password: str = Field(min_length=10, max_length=128)
+
+
+class AdminMemberUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=150)
+    role: AdminRoleName | None = None
+    is_active: bool | None = None
 
 
 class DayCount(BaseModel):

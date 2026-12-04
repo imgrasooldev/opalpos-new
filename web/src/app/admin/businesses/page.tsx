@@ -10,6 +10,7 @@ import { Icon } from "@/components/icons";
 import {
   AdminShell,
   BusinessAvatar,
+  canManageShops,
   StatusPill,
   formatDate,
   formatPhone,
@@ -53,7 +54,10 @@ function BusinessesView() {
   }, [getJson]);
 
   useEffect(() => {
-    const query = new URLSearchParams({ page: String(pageNumber), page_size: String(PAGE_SIZE) });
+    const query = new URLSearchParams({
+      page: String(pageNumber),
+      page_size: String(PAGE_SIZE),
+    });
     if (search.trim()) {
       query.set("search", search.trim());
     }
@@ -74,7 +78,14 @@ function BusinessesView() {
       return;
     }
     setPage((current) =>
-      current ? { ...current, items: current.items.map((b) => (b.id === updated.id ? updated : b)) } : current,
+      current
+        ? {
+            ...current,
+            items: current.items.map((b) =>
+              b.id === updated.id ? updated : b,
+            ),
+          }
+        : current,
     );
     getJson<Stats>("stats").then(setStats);
   }
@@ -83,7 +94,11 @@ function BusinessesView() {
   const tabs: { key: Status; label: string; count?: number }[] = [
     { key: "", label: "All", count: stats?.businesses_total },
     { key: "active", label: "Active", count: stats?.businesses_active },
-    { key: "suspended", label: "Suspended", count: stats?.businesses_suspended },
+    {
+      key: "suspended",
+      label: "Suspended",
+      count: stats?.businesses_suspended,
+    },
   ];
 
   return (
@@ -106,13 +121,17 @@ function BusinessesView() {
                   setPageNumber(1);
                 }}
                 className={`-mb-px flex items-center gap-2 border-b-2 pb-4 text-sm font-semibold transition ${
-                  status === tab.key ? "border-accent text-accent" : "border-transparent text-muted hover:text-navy"
+                  status === tab.key
+                    ? "border-accent text-accent"
+                    : "border-transparent text-muted hover:text-navy"
                 }`}
               >
                 {tab.label}
                 <span
                   className={`rounded-full px-2 py-0.5 text-xs ${
-                    status === tab.key ? "bg-accent/10 text-accent" : "bg-slate-100 text-muted"
+                    status === tab.key
+                      ? "bg-accent/10 text-accent"
+                      : "bg-slate-100 text-muted"
                   }`}
                 >
                   {tab.count ?? "–"}
@@ -144,54 +163,88 @@ function BusinessesView() {
                 <th className="py-3 pl-4 pr-2 sm:px-6">Business</th>
                 <th className="hidden px-6 py-3 sm:table-cell">Owner</th>
                 <th className="hidden px-6 py-3 xl:table-cell">Contact</th>
-                <th className="hidden px-6 py-3 text-center md:table-cell">Users</th>
-                <th className="hidden px-6 py-3 text-center xl:table-cell">Branches</th>
+                <th className="hidden px-6 py-3 text-center md:table-cell">
+                  Users
+                </th>
+                <th className="hidden px-6 py-3 text-center xl:table-cell">
+                  Branches
+                </th>
                 <th className="hidden px-6 py-3 lg:table-cell">Joined</th>
                 <th className="py-3 pr-4 sm:px-6">Status</th>
-                <th className="hidden px-6 py-3 text-right sm:table-cell">Action</th>
+                <th className="hidden px-6 py-3 text-right sm:table-cell">
+                  Action
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {page?.items.map((b) => (
-                <tr key={b.id} onClick={() => router.push(`/admin/businesses/${b.id}`)} className="cursor-pointer transition hover:bg-accent/[0.03]">
+                <tr
+                  key={b.id}
+                  onClick={() => router.push(`/admin/businesses/${b.id}`)}
+                  className="cursor-pointer transition hover:bg-accent/[0.03]"
+                >
                   <td className="py-4 pl-4 pr-2 sm:px-6">
                     <div className="flex items-center gap-3">
                       <BusinessAvatar name={b.name} />
                       <div className="min-w-0">
-                        <p className="max-w-36 truncate sm:max-w-48 font-semibold text-navy">{b.name}</p>
-                        <p className="text-xs text-muted">{timeAgo(b.created_at)}</p>
+                        <p className="max-w-36 truncate sm:max-w-48 font-semibold text-navy">
+                          {b.name}
+                        </p>
+                        <p className="text-xs text-muted">
+                          {timeAgo(b.created_at)}
+                        </p>
                       </div>
                     </div>
                   </td>
                   <td className="hidden px-6 py-4 sm:table-cell">
-                    <span className="font-medium text-navy">{b.owner_name}</span>
-                    {b.owner_username && <div className="text-xs text-muted">@{b.owner_username}</div>}
+                    <span className="font-medium text-navy">
+                      {b.owner_name}
+                    </span>
+                    {b.owner_username && (
+                      <div className="text-xs text-muted">
+                        @{b.owner_username}
+                      </div>
+                    )}
                   </td>
                   <td className="hidden px-6 py-4 text-navy xl:table-cell">
                     {b.email ?? "–"}
-                    {b.phone && <div className="text-xs text-muted">{formatPhone(b.phone)}</div>}
+                    {b.phone && (
+                      <div className="text-xs text-muted">
+                        {formatPhone(b.phone)}
+                      </div>
+                    )}
                   </td>
-                  <td className="hidden px-6 py-4 text-center font-semibold text-navy md:table-cell">{b.users_count}</td>
-                  <td className="hidden px-6 py-4 text-center font-semibold text-navy xl:table-cell">{b.branches_count}</td>
-                  <td className="hidden px-6 py-4 text-muted lg:table-cell">{formatDate(b.created_at)}</td>
+                  <td className="hidden px-6 py-4 text-center font-semibold text-navy md:table-cell">
+                    {b.users_count}
+                  </td>
+                  <td className="hidden px-6 py-4 text-center font-semibold text-navy xl:table-cell">
+                    {b.branches_count}
+                  </td>
+                  <td className="hidden px-6 py-4 text-muted lg:table-cell">
+                    {formatDate(b.created_at)}
+                  </td>
                   <td className="whitespace-nowrap py-4 pr-4 sm:px-6">
                     <StatusPill active={b.is_active} />
                   </td>
                   <td className="hidden px-6 py-4 text-right sm:table-cell">
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        toggle(b);
-                      }}
-                      disabled={savingId === b.id}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition disabled:opacity-50 ${
-                        b.is_active
-                          ? "text-slate-600 ring-slate-200 hover:bg-slate-50"
-                          : "text-accent ring-accent/30 hover:bg-accent/5"
-                      }`}
-                    >
-                      {b.is_active ? "Suspend" : "Activate"}
-                    </button>
+                    {canManageShops(admin) ? (
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggle(b);
+                        }}
+                        disabled={savingId === b.id}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition disabled:opacity-50 ${
+                          b.is_active
+                            ? "text-slate-600 ring-slate-200 hover:bg-slate-50"
+                            : "text-accent ring-accent/30 hover:bg-accent/5"
+                        }`}
+                      >
+                        {b.is_active ? "Suspend" : "Activate"}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted">View</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -209,8 +262,12 @@ function BusinessesView() {
                     <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
                       <Icon name="store" />
                     </span>
-                    <p className="mt-3 text-sm font-semibold text-navy">No businesses found</p>
-                    <p className="mt-1 text-xs text-muted">Try another search or tab.</p>
+                    <p className="mt-3 text-sm font-semibold text-navy">
+                      No businesses found
+                    </p>
+                    <p className="mt-1 text-xs text-muted">
+                      Try another search or tab.
+                    </p>
                   </td>
                 </tr>
               )}
@@ -229,15 +286,26 @@ function BusinessesView() {
           <Pager page={pageNumber} pages={pages} onChange={setPageNumber} />
         </div>
       </Card>
-
     </AdminShell>
   );
 }
 
-function Pager({ page, pages, onChange }: { page: number; pages: number; onChange: (page: number) => void }) {
+function Pager({
+  page,
+  pages,
+  onChange,
+}: {
+  page: number;
+  pages: number;
+  onChange: (page: number) => void;
+}) {
   const start = Math.max(1, Math.min(page - 2, pages - 4));
-  const numbers = Array.from({ length: Math.min(5, pages) }, (_, i) => start + i);
-  const base = "flex h-9 min-w-9 items-center justify-center rounded-lg px-2 font-medium transition";
+  const numbers = Array.from(
+    { length: Math.min(5, pages) },
+    (_, i) => start + i,
+  );
+  const base =
+    "flex h-9 min-w-9 items-center justify-center rounded-lg px-2 font-medium transition";
   return (
     <div className="flex items-center gap-1">
       <button

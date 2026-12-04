@@ -130,24 +130,53 @@ export function actionLabel(action: string) {
   return ACTION_LABELS[action] ?? action.replaceAll("_", " ");
 }
 
-const NAV: NavSection[] = [
-  { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
-  {
-    title: "Platform",
-    items: [
-      { label: "Businesses", icon: "store", href: "/admin/businesses" },
-      { label: "Plans", icon: "layers", soon: true },
-      { label: "Billing", icon: "card", soon: true },
-      { label: "Reports", icon: "chart", soon: true },
-    ],
-  },
-  { title: "System", items: [{ label: "Settings", icon: "settings", soon: true }] },
-];
+export type AdminRole = "super_admin" | "support" | "billing";
+
+export type Admin = {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  totp_enabled: boolean;
+  recovery_codes_left: number;
+};
+
+export const ROLE_LABELS: Record<AdminRole, string> = {
+  super_admin: "Super admin",
+  support: "Support",
+  billing: "Billing",
+};
+
+/** Support and super admins can change shops; billing admins only look (for now). */
+export function canManageShops(admin: Admin | null) {
+  return admin?.role === "super_admin" || admin?.role === "support";
+}
+
+function navFor(admin: Admin | null): NavSection[] {
+  const system: NavSection["items"] = [{ label: "My account", icon: "user", href: "/admin/account" }];
+  if (admin?.role === "super_admin") {
+    system.unshift({ label: "Admin team", icon: "shield", href: "/admin/team" });
+  }
+  system.push({ label: "Settings", icon: "settings", soon: true });
+  return [
+    { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
+    {
+      title: "Platform",
+      items: [
+        { label: "Businesses", icon: "store", href: "/admin/businesses" },
+        { label: "Plans", icon: "layers", soon: true },
+        { label: "Billing", icon: "card", soon: true },
+        { label: "Reports", icon: "chart", soon: true },
+      ],
+    },
+    { title: "System", items: system },
+  ];
+}
 
 /** Signed-in admin plus a JSON getter that sends the admin back to the login page on 401. */
 export function useAdmin() {
   const router = useRouter();
-  const [admin, setAdmin] = useState<{ name: string; email: string } | null>(null);
+  const [admin, setAdmin] = useState<Admin | null>(null);
 
   const getJson = useCallback(
     async <T,>(path: string): Promise<T | null> => {
@@ -162,7 +191,7 @@ export function useAdmin() {
   );
 
   useEffect(() => {
-    getJson<{ name: string; email: string }>("auth/me").then(setAdmin);
+    getJson<Admin>("auth/me").then(setAdmin);
   }, [getJson]);
 
   const logout = useCallback(async () => {
@@ -170,7 +199,9 @@ export function useAdmin() {
     router.replace("/admin/login");
   }, [router]);
 
-  return { admin, getJson, logout };
+  const refreshAdmin = useCallback(() => getJson<Admin>("auth/me").then(setAdmin), [getJson]);
+
+  return { admin, getJson, logout, refreshAdmin };
 }
 
 /** Suspend or activate after our confirm dialog. Returns the updated row, or null if cancelled or failed. */
@@ -208,7 +239,7 @@ export function AdminShell({
   actions,
   children,
 }: {
-  admin: { name: string; email: string } | null;
+  admin: Admin | null;
   onLogout: () => void;
   active: string;
   title: string;
@@ -220,9 +251,9 @@ export function AdminShell({
   return (
     <AppShell
       badge="Admin"
-      nav={NAV}
+      nav={navFor(admin)}
       active={active}
-      user={admin ? { name: admin.name, detail: admin.email } : null}
+      user={admin ? { name: admin.name, detail: `${ROLE_LABELS[admin.role]} · ${admin.email}` } : null}
       onLogout={onLogout}
       title={title}
       subtitle={subtitle}

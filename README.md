@@ -30,7 +30,7 @@ docker compose exec api pytest                                # backend tests
 docker compose exec api alembic revision --autogenerate -m "…" # new migration
 docker compose exec api alembic upgrade head                   # apply migrations
 docker compose exec web npm run lint                           # web lint
-docker compose exec api python -m app.cli create-admin --name "Admin" --email you@example.com  # SaaS admin
+docker compose exec api python -m app.cli create-admin --name "Admin" --email you@example.com --role super_admin  # SaaS admin (roles: super_admin, support, billing)
 ```
 
 Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/login` and `/admin`.
@@ -58,8 +58,14 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | GET / PATCH | `/api/v1/business` | Own business profile (edit: owner) |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
 | PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
-| POST | `/api/v1/admin/auth/login` | SaaS admin login |
+| POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
 | GET | `/api/v1/admin/auth/me` | Current admin |
+| POST | `/api/v1/admin/auth/mfa` | Second step: 6-digit app code or a recovery code |
+| POST | `/api/v1/admin/auth/password` | Change own password (signs out other sessions) |
+| POST | `/api/v1/admin/auth/2fa/{setup,enable,disable,recovery-codes}` | Two-step login (authenticator app) |
+| GET / POST | `/api/v1/admin/admins` | Admin team (super admin only) |
+| PATCH | `/api/v1/admin/admins/{id}` | Change role or turn an admin off |
+| POST | `/api/v1/admin/admins/{id}/reset-2fa` | Reset two-step login for a lost phone |
 | GET | `/api/v1/admin/stats` | Platform totals and 14-day sign-ups |
 | GET | `/api/v1/admin/businesses` | Search, status filter, pages |
 | GET / PATCH / DELETE | `/api/v1/admin/businesses/{id}` | Details; edit or suspend/activate; delete |
@@ -78,3 +84,5 @@ Password reset codes are sent by SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `S
 
 Every new table of shop data (products, sales, customers…) must use `AdminTempMixin`, so rows a
 SaaS admin creates while "opened as owner" are removed by the clean-up job.
+
+Admin roles: **super admin** (everything, incl. the admin team and deleting businesses), **support** (edit shops, reset passwords, open as owner), **billing** (view only for now). Every admin should turn on two-step login under *My account*.

@@ -3,36 +3,107 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
-from app.modules.admin import service
-from app.modules.admin.deps import CurrentAdmin
+from app.modules.admin import account, service, team
+from app.modules.admin.deps import CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
     ActionOut,
+    AdminCreate,
     AdminLoginRequest,
+    AdminLoginResponse,
+    AdminMember,
+    AdminMemberUpdate,
+    AdminMfaRequest,
     AdminOut,
-    AdminTokenResponse,
     BusinessDetail,
     BusinessPage,
     BusinessRow,
     BusinessUpdate,
+    CodeRequest,
     OwnerSession,
     OwnerUpdate,
+    PasswordChange,
     PasswordReset,
     PlatformStats,
+    RecoveryCodesOut,
     SignedOut,
+    TotpDisable,
+    TotpSetupOut,
 )
 from app.modules.auth.deps import SessionDep
 
 router = APIRouter(prefix="/admin", tags=["saas admin"])
 
 
-@router.post("/auth/login", response_model=AdminTokenResponse)
-async def login(data: AdminLoginRequest, session: SessionDep) -> AdminTokenResponse:
-    return await service.login(session, data)
+@router.post("/auth/login", response_model=AdminLoginResponse)
+async def login(data: AdminLoginRequest, session: SessionDep) -> AdminLoginResponse:
+    """Password step. With two-step login on, returns mfa_required and a 5-minute mfa_token."""
+    return await account.login(session, data.email, data.password)
+
+
+@router.post("/auth/mfa", response_model=AdminLoginResponse)
+async def login_with_code(data: AdminMfaRequest, session: SessionDep) -> AdminLoginResponse:
+    """Code step: 6-digit code from the authenticator app, or a recovery code."""
+    return await account.login_with_code(session, data.mfa_token, data.code)
 
 
 @router.get("/auth/me", response_model=AdminOut)
 async def me(admin: CurrentAdmin) -> AdminOut:
-    return AdminOut.model_validate(admin)
+    out = AdminOut.model_validate(admin)
+    out.recovery_codes_left = account.recovery_codes_left(admin)
+    return out
+
+
+@router.post("/auth/password", response_model=AdminLoginResponse)
+async def change_password(
+    data: PasswordChange, admin: CurrentAdmin, session: SessionDep
+) -> AdminLoginResponse:
+    """Other sessions are signed out; this one gets a new token."""
+    return await account.change_password(session, admin, data.current_password, data.new_password)
+
+
+@router.post("/auth/2fa/setup", response_model=TotpSetupOut)
+async def start_two_step(admin: CurrentAdmin, session: SessionDep) -> TotpSetupOut:
+    return await account.start_totp(session, admin)
+
+
+@router.post("/auth/2fa/enable", response_model=RecoveryCodesOut)
+async def enable_two_step(data: CodeRequest, admin: CurrentAdmin, session: SessionDep) -> RecoveryCodesOut:
+    """Turn on after a good code. The recovery codes are shown only this once."""
+    return RecoveryCodesOut(codes=await account.enable_totp(session, admin, data.code))
+
+
+@router.post("/auth/2fa/disable", status_code=status.HTTP_204_NO_CONTENT)
+async def disable_two_step(data: TotpDisable, admin: CurrentAdmin, session: SessionDep) -> None:
+    await account.disable_totp(session, admin, data.password, data.code)
+
+
+@router.post("/auth/2fa/recovery-codes", response_model=RecoveryCodesOut)
+async def new_recovery_codes(data: CodeRequest, admin: CurrentAdmin, session: SessionDep) -> RecoveryCodesOut:
+    return RecoveryCodesOut(codes=await account.regenerate_recovery_codes(session, admin, data.code))
+
+
+@router.get("/admins", response_model=list[AdminMember])
+async def list_admins(_: SuperAdmin, session: SessionDep) -> list[AdminMember]:
+    return [AdminMember.model_validate(a) for a in await team.list_admins(session)]
+
+
+@router.post("/admins", response_model=AdminMember, status_code=status.HTTP_201_CREATED)
+async def add_admin(data: AdminCreate, _: SuperAdmin, session: SessionDep) -> AdminMember:
+    return AdminMember.model_validate(await team.add_admin(session, data))
+
+
+@router.patch("/admins/{admin_id}", response_model=AdminMember)
+async def update_admin(
+    admin_id: uuid.UUID, data: AdminMemberUpdate, me: SuperAdmin, session: SessionDep
+) -> AdminMember:
+    """Rename, change role, or turn off. Keeps at least one active super admin."""
+    return AdminMember.model_validate(await team.update_admin(session, me, admin_id, data))
+
+
+@router.post("/admins/{admin_id}/reset-2fa", response_model=AdminMember)
+async def reset_admin_two_step(admin_id: uuid.UUID, me: SuperAdmin, session: SessionDep) -> AdminMember:
+    """For an admin who lost their phone and recovery codes."""
+    return AdminMember.model_validate(await team.reset_admin_2fa(session, me, admin_id))
 
 
 @router.get("/stats", response_model=PlatformStats)
@@ -59,39 +130,39 @@ async def business_detail(business_id: uuid.UUID, _: CurrentAdmin, session: Sess
 
 @router.patch("/businesses/{business_id}", response_model=BusinessRow)
 async def update_business(
-    business_id: uuid.UUID, data: BusinessUpdate, admin: CurrentAdmin, session: SessionDep
+    business_id: uuid.UUID, data: BusinessUpdate, admin: SupportAdmin, session: SessionDep
 ) -> BusinessRow:
     """Edit details, or suspend (is_active=false) / re-activate. Suspended users cannot log in."""
     return await service.update_business(session, admin, business_id, data)
 
 
 @router.delete("/businesses/{business_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_business(business_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> None:
+async def delete_business(business_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> None:
     await service.delete_business(session, admin, business_id)
 
 
 @router.patch("/businesses/{business_id}/owner", response_model=BusinessDetail)
 async def update_owner(
-    business_id: uuid.UUID, data: OwnerUpdate, admin: CurrentAdmin, session: SessionDep
+    business_id: uuid.UUID, data: OwnerUpdate, admin: SupportAdmin, session: SessionDep
 ) -> BusinessDetail:
     return await service.update_owner(session, admin, business_id, data)
 
 
 @router.post("/businesses/{business_id}/owner/password", status_code=status.HTTP_204_NO_CONTENT)
 async def reset_owner_password(
-    business_id: uuid.UUID, data: PasswordReset, admin: CurrentAdmin, session: SessionDep
+    business_id: uuid.UUID, data: PasswordReset, admin: SupportAdmin, session: SessionDep
 ) -> None:
     """Set a new owner password; the owner is signed out everywhere."""
     await service.reset_owner_password(session, admin, business_id, data.password)
 
 
 @router.post("/businesses/{business_id}/sign-out", response_model=SignedOut)
-async def sign_out_everyone(business_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> SignedOut:
+async def sign_out_everyone(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> SignedOut:
     return SignedOut(sessions=await service.sign_out_everyone(session, admin, business_id))
 
 
 @router.post("/businesses/{business_id}/open-as-owner", response_model=OwnerSession)
-async def open_as_owner(business_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> OwnerSession:
+async def open_as_owner(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> OwnerSession:
     """Short shop session as the owner. Rows created in it are deleted after admin_temp_data_hours."""
     return await service.open_as_owner(session, admin, business_id)
 

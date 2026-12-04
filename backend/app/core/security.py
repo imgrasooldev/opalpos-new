@@ -63,24 +63,30 @@ def decode_access_token(token: str) -> dict[str, Any]:
     return payload
 
 
-def create_admin_token(admin_id: uuid.UUID) -> str:
-    """Platform (SaaS) admin token. A different type, so it never works on shop routes."""
+def create_admin_token(
+    admin_id: uuid.UUID, version: int = 0, *, kind: str = "admin", minutes: int | None = None
+) -> str:
+    """Platform (SaaS) admin token. A different type, so it never works on shop routes.
+
+    kind="admin_mfa" is the short ticket between the password step and the 2FA code step.
+    """
     settings = get_settings()
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
         "sub": str(admin_id),
-        "type": "admin",
+        "type": kind,
+        "ver": version,
         "iat": now,
-        "exp": now + timedelta(minutes=settings.admin_token_minutes),
+        "exp": now + timedelta(minutes=minutes or settings.admin_token_minutes),
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def decode_admin_token(token: str) -> dict[str, Any]:
+def decode_admin_token(token: str, kind: str = "admin") -> dict[str, Any]:
     settings = get_settings()
     payload: dict[str, Any] = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-    if payload.get("type") != "admin":
-        raise jwt.InvalidTokenError("Not an admin token")
+    if payload.get("type") != kind:
+        raise jwt.InvalidTokenError("Wrong token type")
     return payload
 
 

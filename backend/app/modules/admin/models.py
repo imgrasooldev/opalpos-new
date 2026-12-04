@@ -1,12 +1,19 @@
 """Platform (SaaS) admins: our own team. They are not users of any business."""
 
+import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, TimestampMixin
+
+
+class AdminRole(enum.StrEnum):
+    SuperAdmin = "super_admin"  # everything, including the admin team and deleting businesses
+    Support = "support"  # look after shops: edit, reset passwords, open as owner
+    Billing = "billing"  # view only for now; plans and payments later
 
 
 class PlatformAdmin(IdMixin, TimestampMixin, Base):
@@ -15,8 +22,21 @@ class PlatformAdmin(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(150))
     email: Mapped[str] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(20), default=AdminRole.SuperAdmin, server_default="super_admin")
     is_active: Mapped[bool] = mapped_column(default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # Wrong passwords / codes in a row, and the lock that follows too many of them.
+    failed_logins: Mapped[int] = mapped_column(default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Bumped on password change, deactivation, 2FA change: every older token stops working.
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+
+    # Two-step login with an authenticator app. The secret is set first, enabled after a good code.
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    totp_enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # sha256 hashes of unused one-time recovery codes, one per line.
+    recovery_codes: Mapped[str | None] = mapped_column(Text)
 
 
 class AdminAction(IdMixin, TimestampMixin, Base):

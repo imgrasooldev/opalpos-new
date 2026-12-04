@@ -20,6 +20,8 @@ dependencies = [
     "celery[redis]>=5.4",
     "flower>=2.0",
     "sentry-sdk[fastapi]>=2.18",
+    "pyotp>=2.9",
+    "segno>=1.6",
 ]
 
 [project.optional-dependencies]

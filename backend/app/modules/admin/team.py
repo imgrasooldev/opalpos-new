@@ -1,0 +1,80 @@
+"""The SaaS admin team (super admins only)."""
+
+import uuid
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.security import hash_password
+from app.modules.admin.account import reset_totp_by_super_admin
+from app.modules.admin.models import AdminRole, PlatformAdmin
+from app.modules.admin.schemas import AdminCreate, AdminMemberUpdate
+
+
+async def list_admins(session: AsyncSession) -> list[PlatformAdmin]:
+    return list(await session.scalars(select(PlatformAdmin).order_by(PlatformAdmin.created_at)))
+
+
+async def add_admin(session: AsyncSession, data: AdminCreate) -> PlatformAdmin:
+    email = data.email.strip().lower()
+    if await session.scalar(select(PlatformAdmin.id).where(PlatformAdmin.email == email)):
+        raise AppError(409, "admin_exists", "An admin with this email already exists.")
+    admin = PlatformAdmin(
+        name=data.name.strip(), email=email, role=data.role, password_hash=hash_password(data.password)
+    )
+    session.add(admin)
+    await session.commit()
+    return admin
+
+
+async def update_admin(
+    session: AsyncSession, me: PlatformAdmin, admin_id: uuid.UUID, data: AdminMemberUpdate
+) -> PlatformAdmin:
+    admin = await _get(session, admin_id)
+    changes = {k: v for k, v in data.model_dump(exclude_unset=True).items() if v is not None}
+    if admin.id == me.id and ("role" in changes or changes.get("is_active") is False):
+        raise AppError(409, "self_change", "You can't change your own role or turn yourself off.")
+    losing_super = (
+        admin.role == AdminRole.SuperAdmin
+        and admin.is_active
+        and (
+            changes.get("role", AdminRole.SuperAdmin) != AdminRole.SuperAdmin
+            or changes.get("is_active") is False
+        )
+    )
+    if losing_super and await _active_super_admins(session) <= 1:
+        raise AppError(409, "last_super_admin", "There must always be one active super admin.")
+    if changes.get("is_active") is False or ("role" in changes and changes["role"] != admin.role):
+        admin.token_version += 1  # signs them out so the new rights apply now
+    for key, value in changes.items():
+        setattr(admin, key, value.strip() if isinstance(value, str) and key == "name" else value)
+    await session.commit()
+    return admin
+
+
+async def reset_admin_2fa(session: AsyncSession, me: PlatformAdmin, admin_id: uuid.UUID) -> PlatformAdmin:
+    admin = await _get(session, admin_id)
+    if admin.id == me.id:
+        raise AppError(409, "self_change", "Use My account to change your own two-step login.")
+    reset_totp_by_super_admin(admin)
+    await session.commit()
+    return admin
+
+
+async def _get(session: AsyncSession, admin_id: uuid.UUID) -> PlatformAdmin:
+    admin = await session.get(PlatformAdmin, admin_id)
+    if admin is None:
+        raise AppError(404, "not_found", "Admin not found.")
+    return admin
+
+
+async def _active_super_admins(session: AsyncSession) -> int:
+    return (
+        await session.scalar(
+            select(func.count(PlatformAdmin.id)).where(
+                PlatformAdmin.role == AdminRole.SuperAdmin, PlatformAdmin.is_active
+            )
+        )
+        or 0
+    )
