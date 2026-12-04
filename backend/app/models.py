@@ -3,7 +3,7 @@
 from app.core.database import Base
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
-from app.modules.billing.models import Plan
+from app.modules.billing.models import Plan, SubscriptionEvent
 from app.modules.business.models import Branch, Business
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
@@ -23,6 +23,7 @@ __all__ = [
     "Plan",
     "PlatformAdmin",
     "RefreshToken",
+    "SubscriptionEvent",
     "Ticket",
     "TicketMessage",
     "Role",

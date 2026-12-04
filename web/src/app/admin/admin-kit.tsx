@@ -212,7 +212,7 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
         { label: "Billing", icon: "card", soon: true },
-        { label: "Reports", icon: "chart", soon: true },
+        ...(canBill(admin) ? [{ label: "Reports", icon: "chart" as const, href: "/admin/reports" }] : []),
       ],
     },
     { title: "System", items: system },

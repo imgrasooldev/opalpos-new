@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.modules.admin.models import AdminRole
 from app.modules.auth.models import User
+from app.modules.billing import history
 from app.modules.billing.models import BLOCKED_STATUSES, Plan, SubscriptionStatus
 from app.modules.business.models import Branch, Business
 from app.modules.notifications.service import Outbox, notify_admins, notify_owners
@@ -85,6 +86,7 @@ async def start_trial(session: AsyncSession, business: Business) -> None:
     business.plan_id = plan.id if plan else None
     business.subscription_status = SubscriptionStatus.Trialing
     business.trial_ends_at = datetime.now(UTC) + timedelta(days=get_settings().trial_days)
+    await history.record(session, business, None)
 
 
 def trial_is_over(business: Business, now: datetime | None = None) -> bool:
@@ -106,7 +108,9 @@ async def refresh_status(session: AsyncSession, business: Business) -> None:
 
 
 async def _end_trial(session: AsyncSession, business: Business, outbox: Outbox) -> None:
+    before = await history.snapshot(session, business)
     business.subscription_status = SubscriptionStatus.Expired
+    await history.record(session, business, before)
     ends = as_utc(business.trial_ends_at)
     day = f"{ends:%Y%m%d}" if ends else "none"
     await notify_owners(

@@ -1,7 +1,8 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.modules.admin import account, service, team
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
@@ -31,7 +32,8 @@ from app.modules.admin.schemas import (
 )
 from app.modules.auth.deps import SessionDep
 from app.modules.billing import admin as billing_admin
-from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, SubscriptionUpdate
+from app.modules.billing import reports
+from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, ReportOut, SubscriptionUpdate
 
 router = APIRouter(prefix="/admin", tags=["saas admin"])
 
@@ -201,3 +203,31 @@ async def update_subscription(
     """Change plan, extend the trial, or set the status (e.g. active after a manual payment)."""
     business = await billing_admin.update_subscription(session, admin, business_id, data)
     return (await service.rows(session, [business]))[0]
+
+
+@router.get("/reports", response_model=ReportOut)
+async def report(
+    _: BillingAdmin, session: SessionDep, months: Annotated[int, Query(ge=2, le=36)] = 12
+) -> ReportOut:
+    """MRR, churn and trial conversion for the last `months` calendar months (UTC), plus MRR by plan."""
+    return await reports.build_report(session, months)
+
+
+@router.get("/reports/export")
+async def export_report(
+    _: BillingAdmin,
+    session: SessionDep,
+    kind: Literal["months", "shops"] = "months",
+    months: Annotated[int, Query(ge=2, le=36)] = 12,
+) -> Response:
+    """CSV download: the monthly report, or every shop with its plan, status and MRR."""
+    if kind == "months":
+        body = reports.months_csv(await reports.build_report(session, months))
+    else:
+        body = await reports.shops_csv(session)
+    name = f"opalpos-{kind}-{datetime.now(UTC):%Y-%m-%d}.csv"
+    return Response(
+        content=body,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )

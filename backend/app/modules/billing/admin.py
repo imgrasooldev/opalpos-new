@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.modules.admin.models import AdminAction, PlatformAdmin
+from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, SubscriptionUpdate
 from app.modules.billing.service import as_utc, ensure_default_plans
@@ -67,6 +68,7 @@ async def update_subscription(
     business = await session.get(Business, business_id)
     if business is None:
         raise AppError(404, "not_found", "Business not found.")
+    before = await history.snapshot(session, business)
     changes = data.model_dump(exclude_unset=True)
     notes = []
     if changes.get("plan_id") is not None:
@@ -93,6 +95,7 @@ async def update_subscription(
         business.subscription_status = status
         notes.append(f"status {STATUS_LABELS[status]}")
     if notes:
+        await history.record(session, business, before)
         await notify_owners(
             session,
             business.id,

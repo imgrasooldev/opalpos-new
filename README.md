@@ -97,6 +97,8 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | GET / PATCH | `/api/v1/admin/tickets/{id}` | Ticket with internal notes; change status, priority, assignee (support / super admin) |
 | POST | `/api/v1/admin/tickets/{id}/messages` | Reply to the shop, or `internal: true` for a note only admins see |
 | GET | `/api/v1/admin/tickets/assignees` | Admins a ticket can be given to |
+| GET | `/api/v1/admin/reports` | MRR, ARR, churn and trial conversion by month (`months` 2-36), MRR per plan (billing / super admin) |
+| GET | `/api/v1/admin/reports/export` | CSV download: `kind=months` (the month table) or `kind=shops` (every shop with plan and MRR) |
 | GET | `/api/v1/admin/monitoring` | Health checks, last hour of traffic, background jobs, shop activity |
 | GET | `/api/v1/admin/monitoring/errors` | Server errors grouped by cause (support / super admin) |
 | GET | `/api/v1/admin/monitoring/errors/{fingerprint}` | Traceback and recent times of one error |
@@ -158,6 +160,15 @@ Shops open tickets under *Help & support* (also after the trial ended); admins a
 tickets*. Status: **open** = needs an admin reply, **waiting** = admin replied, **closed**. A shop reply opens the
 ticket again; the first admin to reply gets it assigned. Internal notes are never shown to the shop. Numbers start
 at #1001.
+
+### Reports
+
+*Admin → Reports* (billing and super admins). Every change to a shop's subscription (trial, plan, status,
+suspend, delete) writes a row to `subscription_events` with the shop's MRR before and after. The report replays
+those rows month by month (UTC): new, expansion, contraction, churned and reactivation MRR, sign-ups, trial
+conversion (converted / (converted + trials that ended unpaid)) and churn (shops that stopped paying / paying shops
+at the start of the month). A shop's MRR is its plan price while it is active or past due and not suspended.
+Migration 0011 adds one starting row per existing shop. Both tables download as CSV.
 
 ### Monitoring
 

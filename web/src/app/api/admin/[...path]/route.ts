@@ -23,6 +23,8 @@ const ALLOWED = [
   /^tickets\/assignees$/,
   new RegExp(`^tickets/${ID}(/messages)?$`),
   /^monitoring$/,
+  /^reports$/,
+  /^reports\/export$/,
   /^monitoring\/errors$/,
   /^monitoring\/errors\/[0-9a-f]{16}(\/fixed)?$/,
   new RegExp(`^admins/${ID}(/reset-2fa)?$`),
@@ -48,10 +50,13 @@ async function forward(
   if (response.status === 204) {
     return new Response(null, { status: 204 });
   }
-  return new Response(response.body, {
-    status: response.status,
-    headers: { "Content-Type": "application/json" },
-  });
+  // CSV downloads keep their type and file name; everything else is JSON.
+  const headers: Record<string, string> = {
+    "Content-Type": response.headers.get("content-type") ?? "application/json",
+  };
+  const disposition = response.headers.get("content-disposition");
+  if (disposition) headers["Content-Disposition"] = disposition;
+  return new Response(response.body, { status: response.status, headers });
 }
 
 export const GET = forward;

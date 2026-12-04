@@ -78,3 +78,50 @@ class SubscriptionUpdate(BaseModel):
     plan_id: uuid.UUID | None = None
     status: StatusName | None = None
     trial_ends_at: datetime | None = None
+
+
+class ReportMonth(BaseModel):
+    """One calendar month (UTC). Money in cents; rates are 0..1, None when there is nothing to divide by."""
+
+    month: str  # "2026-12"
+    mrr_start_cents: int
+    mrr_end_cents: int
+    new_cents: int  # new paying shops and trials that started paying
+    expansion_cents: int  # upgrades
+    contraction_cents: int  # downgrades
+    churned_cents: int  # paying shops that stopped (canceled, suspended, deleted)
+    reactivation_cents: int  # stopped shops that pay again
+    signups: int
+    conversions: int
+    trials_ended: int  # trials that ended without paying
+    churned_shops: int
+    paying_start: int
+    paying_end: int
+    churn_rate: float | None
+    conversion_rate: float | None
+
+
+class ReportSummary(BaseModel):
+    mrr_cents: int
+    arr_cents: int
+    paying_shops: int
+    trialing_shops: int
+    arpa_cents: int  # average revenue per paying shop
+    last_month: str | None
+    churn_rate_last_month: float | None
+    conversion_rate_last_month: float | None
+
+
+class PlanShare(BaseModel):
+    plan_id: uuid.UUID
+    name: str
+    price_monthly_cents: int
+    paying_shops: int
+    mrr_cents: int
+
+
+class ReportOut(BaseModel):
+    generated_at: datetime
+    summary: ReportSummary
+    months: list[ReportMonth]
+    plans: list[PlanShare]

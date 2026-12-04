@@ -26,6 +26,7 @@ from app.modules.admin.schemas import (
     PlatformStats,
 )
 from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.service import as_utc
 from app.modules.business.models import Branch, Business
@@ -172,6 +173,7 @@ async def update_business(
     if "name" in changes and changes["name"] is None:
         del changes["name"]
 
+    before = await history.snapshot(session, business)
     if "is_active" in changes and changes["is_active"] != business.is_active:
         _log(session, admin, business, "activated" if changes["is_active"] else "suspended")
     edited = [key for key in changes if key != "is_active" and getattr(business, key) != changes[key]]
@@ -179,6 +181,7 @@ async def update_business(
         _log(session, admin, business, "edited_business", ", ".join(edited))
     for key, value in changes.items():
         setattr(business, key, value)
+    await history.record(session, business, before)
     await session.commit()
     return (await rows(session, [business]))[0]
 
@@ -264,6 +267,7 @@ async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id
 async def delete_business(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> None:
     """Delete a business with its users, branches and tokens. The activity log keeps its name."""
     business = await _get_business(session, business_id)
+    history.record_deleted(session, business, await history.snapshot(session, business))
     user_ids = list(await session.scalars(select(User.id).where(User.business_id == business.id)))
     if user_ids:
         await session.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(user_ids)))
