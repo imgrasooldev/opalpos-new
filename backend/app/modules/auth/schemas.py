@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.modules.auth.models import Role
+from app.modules.billing.schemas import SubscriptionBrief
 
 USERNAME_PATTERN = r"^[a-z0-9._]{3,30}$"
 
@@ -82,3 +83,4 @@ class UserOut(BaseModel):
     phone: str | None
     role: Role
     admin_view: AdminView | None = None
+    subscription: SubscriptionBrief | None = None

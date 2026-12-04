@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     password_reset_minutes: int = 15
 
+    # Free trial for new sign-ups: how long, and which plan's limits apply meanwhile.
+    trial_days: int = 14
+    trial_plan_code: str = "growth"
+
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None
 

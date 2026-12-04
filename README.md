@@ -55,6 +55,8 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | POST | `/api/v1/auth/password/forgot` | Email a 6-digit reset code (same answer for unknown accounts) |
 | POST | `/api/v1/auth/password/reset` | New password with the code; signs out every device |
 | GET | `/api/v1/auth/me` | Current user (`admin_view` set when a SaaS admin opened the shop) |
+| GET | `/api/v1/subscription` | Shop's plan, trial days left, usage vs limits (works after the trial ended) |
+| GET | `/api/v1/subscription/plans` | Plans a shop can choose |
 | GET / PATCH | `/api/v1/business` | Own business profile (edit: owner) |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
 | PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
@@ -66,6 +68,9 @@ Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/logi
 | GET / POST | `/api/v1/admin/admins` | Admin team (super admin only) |
 | PATCH | `/api/v1/admin/admins/{id}` | Change role or turn an admin off |
 | POST | `/api/v1/admin/admins/{id}/reset-2fa` | Reset two-step login for a lost phone |
+| GET / POST | `/api/v1/admin/plans` | Plans with shop counts; add a plan (super / billing admin) |
+| PATCH | `/api/v1/admin/plans/{id}` | Edit price, limits, hide or close a plan |
+| PATCH | `/api/v1/admin/businesses/{id}/subscription` | Change plan, extend trial, set status |
 | GET | `/api/v1/admin/monitoring` | Health checks, last hour of traffic, background jobs, shop activity |
 | GET | `/api/v1/admin/monitoring/errors` | Server errors grouped by cause (support / super admin) |
 | GET | `/api/v1/admin/monitoring/errors/{fingerprint}` | Traceback and recent times of one error |
@@ -90,6 +95,18 @@ Every new table of shop data (products, sales, customers…) must use `AdminTemp
 SaaS admin creates while "opened as owner" are removed by the clean-up job.
 
 Admin roles: **super admin** (everything, incl. the admin team and deleting businesses), **support** (edit shops, reset passwords, open as owner), **billing** (view only for now). Every admin should turn on two-step login under *My account*.
+
+### Plans and free trial
+
+- New sign-ups get a **14-day free trial** on the **Growth** plan (`TRIAL_DAYS`, `TRIAL_PLAN_CODE`).
+- Default plans (Starter $29, Growth $59, Pro $99) are created the first time plans are needed; edit them under
+  *Admin → Plans*. A limit left empty means unlimited.
+- Limits are checked with `billing.service.check_limit(session, business_id, "branches" | "users" | "products")`.
+  Call it before creating any limited thing (products in milestone 3, staff accounts later).
+- When a trial ends (hourly `expire_trials` job, or straight away on the next request) the shop gets HTTP 402
+  `trial_ended` on everything except `/auth/me` and `/subscription*`, and the web app shows a "choose a plan" screen.
+  An admin can extend the trial or set the shop to *Paying* on the business page. Online payment (Stripe) comes later.
+- Shops made before plans existed are *Paying* with no plan, which means no limits.
 
 ### Monitoring
 

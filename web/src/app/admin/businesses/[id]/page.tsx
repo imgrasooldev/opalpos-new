@@ -20,7 +20,10 @@ import {
   BusinessAvatar,
   StatusPill,
   actionLabel,
+  canBill,
   canManageShops,
+  daysLeft,
+  formatMoney,
   formatDate,
   formatPhone,
   openAsOwner,
@@ -31,6 +34,10 @@ import {
   type AdminAction,
   type BusinessDetail,
   type BusinessRow,
+  type Plan,
+  type SubscriptionStatus,
+  SUBSCRIPTION_LABELS,
+  SubscriptionPill,
 } from "../../admin-kit";
 
 const TIMEZONES = [
@@ -197,6 +204,11 @@ function BusinessDetailView() {
 
           <div className="space-y-6">
             <SummaryCard business={business} />
+            <SubscriptionCard
+              business={business}
+              canEdit={canBill(admin)}
+              onSaved={reload}
+            />
             <ActivityCard activity={activity} />
             {canManage && (
               <Card
@@ -238,6 +250,178 @@ function BusinessDetailView() {
         </div>
       )}
     </AdminShell>
+  );
+}
+
+/** Trial end `days` after today, or after the current end if that is later. */
+function trialEndAfter(current: string | null, days: number) {
+  const now = Date.now();
+  const from = current ? Math.max(now, new Date(current).getTime()) : now;
+  return new Date(from + days * 86400000);
+}
+
+function SubscriptionCard({
+  business,
+  canEdit,
+  onSaved,
+}: {
+  business: BusinessDetail;
+  canEdit: boolean;
+  onSaved: () => Promise<void>;
+}) {
+  const { getJson } = useAdmin();
+  const feedback = useFeedback();
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getJson<Plan[]>("plans").then((list) => active && setPlans(list ?? []));
+    return () => {
+      active = false;
+    };
+  }, [getJson]);
+
+  async function change(body: Record<string, unknown>, message: string) {
+    setBusy(true);
+    const { error } = await sendAdmin(
+      "PATCH",
+      `businesses/${business.id}/subscription`,
+      body,
+    );
+    setBusy(false);
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast(message);
+    await onSaved();
+  }
+
+  async function extend(days: number) {
+    const ends = trialEndAfter(business.trial_ends_at, days);
+    await change(
+      {
+        trial_ends_at: ends.toISOString(),
+        ...(business.subscription_status === "trialing" ||
+        business.subscription_status === "expired"
+          ? {}
+          : { status: "trialing" }),
+      },
+      `Trial now ends ${ends.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`,
+    );
+  }
+
+  const plan = plans?.find((p) => p.id === business.plan_id);
+  const left =
+    business.subscription_status === "trialing"
+      ? daysLeft(business.trial_ends_at)
+      : null;
+
+  return (
+    <Card title="Plan" subtitle="Plan, trial and what the shop pays">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-lg font-bold text-navy">
+            {business.plan_name ?? "No plan (no limits)"}
+          </p>
+          {plan && (
+            <p className="text-xs text-muted">
+              {formatMoney(plan.price_monthly_cents)} / month
+            </p>
+          )}
+        </div>
+        <SubscriptionPill
+          status={business.subscription_status}
+          trialEndsAt={business.trial_ends_at}
+        />
+      </div>
+      {business.trial_ends_at &&
+        (business.subscription_status === "trialing" ||
+          business.subscription_status === "expired") && (
+          <p
+            className={`mt-3 rounded-xl px-3 py-2 text-xs ${
+              left ? "bg-accent/5 text-accent" : "bg-rose-50 text-rose-600"
+            }`}
+          >
+            {left
+              ? `Trial ends ${formatDate(business.trial_ends_at)} (${left} day${left === 1 ? "" : "s"} left)`
+              : `Trial ended ${formatDate(business.trial_ends_at)}. The shop is blocked until it has a plan.`}
+          </p>
+        )}
+
+      {canEdit ? (
+        <fieldset disabled={busy} className="mt-5 space-y-4">
+          <label className="block">
+            <span className="text-xs font-semibold text-muted">Plan</span>
+            <select
+              value={business.plan_id ?? ""}
+              onChange={(e) =>
+                change(
+                  { plan_id: e.target.value },
+                  `Plan changed to ${plans?.find((p) => p.id === e.target.value)?.name}`,
+                )
+              }
+              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+            >
+              {!business.plan_id && <option value="">No plan</option>}
+              {plans?.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} · {formatMoney(p.price_monthly_cents)}/mo
+                  {p.is_active ? "" : " (closed)"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-xs font-semibold text-muted">Status</span>
+            <select
+              value={business.subscription_status}
+              onChange={(e) =>
+                change(
+                  { status: e.target.value },
+                  `Status set to ${SUBSCRIPTION_LABELS[e.target.value as SubscriptionStatus]}`,
+                )
+              }
+              className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+            >
+              {(Object.keys(SUBSCRIPTION_LABELS) as SubscriptionStatus[]).map(
+                (s) => (
+                  <option key={s} value={s}>
+                    {SUBSCRIPTION_LABELS[s]}
+                  </option>
+                ),
+              )}
+            </select>
+            <span className="mt-1 block text-xs text-slate-400">
+              &quot;Paying&quot; until online payments are live; &quot;Trial
+              ended&quot; and &quot;Canceled&quot; block the shop.
+            </span>
+          </label>
+          <div>
+            <span className="text-xs font-semibold text-muted">
+              Extend the trial
+            </span>
+            <div className="mt-1.5 flex gap-2">
+              {[7, 14, 30].map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  onClick={() => extend(days)}
+                  className="h-9 flex-1 rounded-lg text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent/5"
+                >
+                  +{days} days
+                </button>
+              ))}
+            </div>
+          </div>
+        </fieldset>
+      ) : (
+        <p className="mt-4 text-xs text-muted">
+          Super and billing admins can change the plan.
+        </p>
+      )}
+    </Card>
   );
 }
 

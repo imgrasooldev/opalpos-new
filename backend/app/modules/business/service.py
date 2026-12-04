@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.modules.auth.models import User
+from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch, Business
 from app.modules.business.schemas import BranchCreate, BranchUpdate, BusinessUpdate
 
@@ -45,6 +46,7 @@ async def list_branches(session: AsyncSession, user: User) -> list[Branch]:
 
 async def create_branch(session: AsyncSession, user: User, data: BranchCreate) -> Branch:
     await _check_name_free(session, user, data.name)
+    await check_limit(session, user.business_id, "branches")
     branch = Branch(business_id=user.business_id, name=data.name.strip(), address=data.address)
     session.add(branch)
     await session.commit()
@@ -66,6 +68,8 @@ async def update_branch(
             await _check_name_free(session, user, changes["name"])
     if changes.get("is_active") is None:
         changes.pop("is_active", None)
+    elif changes["is_active"] is True and not branch.is_active:
+        await check_limit(session, user.business_id, "branches")
     elif changes["is_active"] is False and branch.is_active:
         active = await session.scalar(
             select(func.count(Branch.id)).where(Branch.business_id == user.business_id, Branch.is_active)

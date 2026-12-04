@@ -17,6 +17,8 @@ from app.core.errors import AppError
 from app.core.security import decode_access_token
 from app.modules.admin.models import PlatformAdmin
 from app.modules.auth.models import Role, User
+from app.modules.billing.models import SubscriptionStatus
+from app.modules.billing.service import is_blocked, refresh_status
 from app.modules.business.models import Business
 
 bearer = HTTPBearer(auto_error=False)
@@ -48,7 +50,28 @@ async def get_current_user(
     request.state.admin_view = None
     if "imp" in payload:
         await _start_admin_view(request, session, payload)
+    else:
+        await _check_subscription(request, session, user)
     return user
+
+
+# Still reachable when the trial ended, so the shop can see why and pick a plan.
+OPEN_WHEN_BLOCKED = {"/api/v1/auth/me", "/api/v1/subscription", "/api/v1/subscription/plans"}
+
+
+async def _check_subscription(request: Request, session: AsyncSession, user: User) -> None:
+    business = await session.get(Business, user.business_id)
+    if business is None:
+        return
+    await refresh_status(session, business)
+    if is_blocked(business) and request.url.path not in OPEN_WHEN_BLOCKED:
+        if business.subscription_status == SubscriptionStatus.Expired:
+            raise AppError(
+                402, "trial_ended", "Your free trial has ended. Choose a plan to keep using OpalPOS."
+            )
+        raise AppError(
+            402, "subscription_ended", "Your OpalPOS plan has ended. Choose a plan to start again."
+        )
 
 
 async def _start_admin_view(request: Request, session: AsyncSession, payload: dict[str, object]) -> None:

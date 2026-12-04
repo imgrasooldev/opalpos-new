@@ -12,6 +12,7 @@ import {
   BusinessAvatar,
   canManageShops,
   StatusPill,
+  SubscriptionPill,
   formatDate,
   formatPhone,
   timeAgo,
@@ -22,7 +23,9 @@ import {
   type Stats,
 } from "../admin-kit";
 
-type Status = "" | "active" | "suspended";
+type Status = "" | "active" | "suspended" | "trialing" | "expired";
+
+const STATUSES: Status[] = ["active", "suspended", "trialing", "expired"];
 
 const PAGE_SIZE = 15;
 
@@ -44,7 +47,7 @@ function BusinessesView() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<Status>(() => {
     const value = params.get("status");
-    return value === "active" || value === "suspended" ? value : "";
+    return STATUSES.includes(value as Status) ? (value as Status) : "";
   });
   const [pageNumber, setPageNumber] = useState(1);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -61,7 +64,9 @@ function BusinessesView() {
     if (search.trim()) {
       query.set("search", search.trim());
     }
-    if (status) {
+    if (status === "trialing" || status === "expired") {
+      query.set("plan_status", status);
+    } else if (status) {
       query.set("status", status);
     }
     const timer = setTimeout(() => {
@@ -99,6 +104,8 @@ function BusinessesView() {
       label: "Suspended",
       count: stats?.businesses_suspended,
     },
+    { key: "trialing", label: "On trial", count: stats?.businesses_trialing },
+    { key: "expired", label: "Trial ended", count: stats?.businesses_expired },
   ];
 
   return (
@@ -112,7 +119,7 @@ function BusinessesView() {
     >
       <Card flush>
         <div className="flex flex-col gap-4 border-b border-slate-100 px-6 pt-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="flex gap-6">
+          <div className="flex gap-6 overflow-x-auto">
             {tabs.map((tab) => (
               <button
                 key={tab.label}
@@ -120,7 +127,7 @@ function BusinessesView() {
                   setStatus(tab.key);
                   setPageNumber(1);
                 }}
-                className={`-mb-px flex items-center gap-2 border-b-2 pb-4 text-sm font-semibold transition ${
+                className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 pb-4 text-sm font-semibold transition ${
                   status === tab.key
                     ? "border-accent text-accent"
                     : "border-transparent text-muted hover:text-navy"
@@ -169,7 +176,8 @@ function BusinessesView() {
                 <th className="hidden px-6 py-3 text-center xl:table-cell">
                   Branches
                 </th>
-                <th className="hidden px-6 py-3 lg:table-cell">Joined</th>
+                <th className="hidden px-6 py-3 md:table-cell">Plan</th>
+                <th className="hidden px-6 py-3 2xl:table-cell">Joined</th>
                 <th className="py-3 pr-4 sm:px-6">Status</th>
                 <th className="hidden px-6 py-3 text-right sm:table-cell">
                   Action
@@ -220,7 +228,16 @@ function BusinessesView() {
                   <td className="hidden px-6 py-4 text-center font-semibold text-navy xl:table-cell">
                     {b.branches_count}
                   </td>
-                  <td className="hidden px-6 py-4 text-muted lg:table-cell">
+                  <td className="hidden px-6 py-4 md:table-cell">
+                    <p className="mb-1 text-xs font-semibold text-navy">
+                      {b.plan_name ?? "No plan"}
+                    </p>
+                    <SubscriptionPill
+                      status={b.subscription_status}
+                      trialEndsAt={b.trial_ends_at}
+                    />
+                  </td>
+                  <td className="hidden px-6 py-4 text-muted 2xl:table-cell">
                     {formatDate(b.created_at)}
                   </td>
                   <td className="whitespace-nowrap py-4 pr-4 sm:px-6">

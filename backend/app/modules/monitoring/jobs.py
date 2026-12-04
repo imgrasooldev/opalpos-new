@@ -14,6 +14,7 @@ JOBS: dict[str, tuple[str, int]] = {
     "heartbeat": ("Worker heartbeat", 300),
     "delete_admin_temp_data": ("Delete admin test data", 600),
     "delete_old_errors": ("Delete old error reports", 86400),
+    "expire_trials": ("End finished free trials", 3600),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -83,3 +84,9 @@ async def delete_old_errors(session: AsyncSession) -> str:
     result = await session.execute(delete(ErrorEvent).where(ErrorEvent.created_at < cutoff))
     await session.commit()
     return f"Deleted {result.rowcount or 0} error reports older than {ERROR_KEEP_DAYS} days"  # type: ignore[attr-defined]
+
+
+async def expire_trials(session: AsyncSession) -> str:
+    from app.modules.billing.service import expire_trials as expire
+
+    return f"Ended {await expire(session)} trials"

@@ -42,3 +42,9 @@ def delete_admin_temp_data() -> str:
 @celery_app.task
 def delete_old_errors() -> str:
     return asyncio.run(jobs.run_recorded("delete_old_errors", jobs.delete_old_errors))
+
+
+@celery_app.task
+def expire_trials() -> str:
+    """Trials whose time is up become "expired": the shop is blocked until it has a plan."""
+    return asyncio.run(jobs.run_recorded("expire_trials", jobs.expire_trials))

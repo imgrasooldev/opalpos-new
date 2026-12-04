@@ -1,0 +1,332 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+
+import { Card } from "@/components/app-shell";
+import { useFeedback } from "@/components/feedback";
+import { SaveButton, TextInput } from "@/components/form-bits";
+import { Icon } from "@/components/icons";
+
+import {
+  AdminShell,
+  canBill,
+  formatMoney,
+  sendAdmin,
+  useAdmin,
+  type Plan,
+} from "../admin-kit";
+
+const LIMITS: {
+  key: "max_branches" | "max_users" | "max_products";
+  label: string;
+}[] = [
+  { key: "max_branches", label: "Branches" },
+  { key: "max_users", label: "Users" },
+  { key: "max_products", label: "Products" },
+];
+
+export default function PlansPage() {
+  const { admin, getJson, logout } = useAdmin();
+  const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [editing, setEditing] = useState<Plan | "new" | null>(null);
+  const canEdit = canBill(admin);
+
+  useEffect(() => {
+    let active = true;
+    getJson<Plan[]>("plans").then((list) => active && setPlans(list ?? []));
+    return () => {
+      active = false;
+    };
+  }, [getJson]);
+
+  async function reload() {
+    setPlans((await getJson<Plan[]>("plans")) ?? []);
+  }
+
+  return (
+    <AdminShell
+      admin={admin}
+      onLogout={logout}
+      active="/admin/plans"
+      title="Plans"
+      subtitle="What shops pay each month and what each plan allows. New shops get a 14-day free trial on Growth."
+      breadcrumb={["Admin", "Platform", "Plans"]}
+      actions={
+        canEdit && (
+          <button
+            onClick={() => setEditing("new")}
+            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+          >
+            <Icon name="plus" className="h-4 w-4" />
+            Add plan
+          </button>
+        )
+      }
+    >
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+        {!plans &&
+          [0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-72 animate-pulse rounded-2xl bg-white/70"
+            />
+          ))}
+        {plans?.map((plan) => (
+          <Card key={plan.id} className={plan.is_active ? "" : "opacity-70"}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-lg font-bold text-navy">{plan.name}</p>
+                <p className="font-mono text-xs text-slate-400">{plan.code}</p>
+              </div>
+              <div className="flex flex-wrap justify-end gap-1.5">
+                {!plan.is_public && (
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-muted">
+                    Hidden
+                  </span>
+                )}
+                {!plan.is_active && (
+                  <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-600">
+                    Closed
+                  </span>
+                )}
+              </div>
+            </div>
+            <p className="mt-4">
+              <span className="text-3xl font-bold text-navy">
+                {formatMoney(plan.price_monthly_cents)}
+              </span>
+              <span className="text-sm text-muted"> / month</span>
+            </p>
+            {plan.description && (
+              <p className="mt-1 text-sm text-muted">{plan.description}</p>
+            )}
+            <ul className="mt-5 space-y-2 text-sm">
+              {LIMITS.map((limit) => (
+                <li
+                  key={limit.key}
+                  className="flex items-center justify-between"
+                >
+                  <span className="text-muted">{limit.label}</span>
+                  <span className="font-semibold text-navy">
+                    {plan[limit.key] === null
+                      ? "Unlimited"
+                      : plan[limit.key]?.toLocaleString("en-US")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+              <span className="text-sm text-muted">
+                <span className="font-bold text-navy">{plan.shops}</span> shop
+                {plan.shops === 1 ? "" : "s"}
+              </span>
+              {canEdit && (
+                <button
+                  onClick={() => setEditing(plan)}
+                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent/5"
+                >
+                  Edit
+                </button>
+              )}
+            </div>
+          </Card>
+        ))}
+      </div>
+      {!canEdit && admin && (
+        <p className="mt-6 text-center text-xs text-muted">
+          Super and billing admins can edit plans.
+        </p>
+      )}
+      {editing && (
+        <PlanDialog
+          plan={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await reload();
+          }}
+        />
+      )}
+    </AdminShell>
+  );
+}
+
+function PlanDialog({
+  plan,
+  onClose,
+  onSaved,
+}: {
+  plan: Plan | null;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const feedback = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  function limit(value: FormDataEntryValue | null) {
+    const text = String(value ?? "").trim();
+    return text ? Number(text) : null;
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body: Record<string, unknown> = {
+      name: String(form.get("name")).trim(),
+      description: String(form.get("description") ?? "").trim() || null,
+      price_monthly_cents: Math.round(Number(form.get("price")) * 100),
+      max_branches: limit(form.get("max_branches")),
+      max_users: limit(form.get("max_users")),
+      max_products: limit(form.get("max_products")),
+      is_public: form.get("is_public") === "on",
+      sort_order: Number(form.get("sort_order") || 0),
+    };
+    if (plan) {
+      body.is_active = form.get("is_active") === "on";
+    } else {
+      body.code = String(form.get("code")).trim().toLowerCase();
+    }
+    setBusy(true);
+    setError(null);
+    const { error: failed } = plan
+      ? await sendAdmin("PATCH", `plans/${plan.id}`, body)
+      : await sendAdmin("POST", "plans", body);
+    setBusy(false);
+    if (failed) {
+      setError(failed);
+      return;
+    }
+    feedback.toast(plan ? `${body.name} saved` : `${body.name} added`);
+    await onSaved();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <form
+        onSubmit={submit}
+        className="dialog-in relative max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+      >
+        <h2 className="text-lg font-bold text-navy">
+          {plan ? `Edit ${plan.name}` : "Add plan"}
+        </h2>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput
+            label="Name"
+            name="name"
+            required
+            minLength={2}
+            defaultValue={plan?.name}
+            autoFocus
+          />
+          {plan ? (
+            <TextInput
+              label="Code"
+              name="code_view"
+              defaultValue={plan.code}
+              disabled
+            />
+          ) : (
+            <TextInput
+              label="Code"
+              name="code"
+              required
+              pattern="[a-z0-9-]{2,30}"
+              placeholder="e.g. enterprise"
+              hint="Lowercase, can't change later"
+            />
+          )}
+          <TextInput
+            label="Price per month (USD)"
+            name="price"
+            type="number"
+            required
+            min={0}
+            step="0.01"
+            defaultValue={
+              plan ? (plan.price_monthly_cents / 100).toString() : ""
+            }
+          />
+          <TextInput
+            label="Order on the plans page"
+            name="sort_order"
+            type="number"
+            defaultValue={String(plan?.sort_order ?? 0)}
+          />
+        </div>
+        <TextInput
+          label="Short description"
+          name="description"
+          defaultValue={plan?.description ?? ""}
+        />
+        <div>
+          <p className="text-xs font-semibold text-muted">
+            Limits (leave empty for unlimited)
+          </p>
+          <div className="mt-1.5 grid grid-cols-3 gap-3">
+            {LIMITS.map((l) => (
+              <TextInput
+                key={l.key}
+                label={l.label}
+                name={l.key}
+                type="number"
+                min={1}
+                placeholder="Unlimited"
+                defaultValue={plan?.[l.key]?.toString() ?? ""}
+              />
+            ))}
+          </div>
+        </div>
+        <label className="flex items-center gap-3 text-sm text-navy">
+          <input
+            type="checkbox"
+            name="is_public"
+            defaultChecked={plan?.is_public ?? true}
+            className="accent-accent"
+          />
+          Show on the shops&apos; plans page
+        </label>
+        {plan && (
+          <label className="flex items-center gap-3 text-sm text-navy">
+            <input
+              type="checkbox"
+              name="is_active"
+              defaultChecked={plan.is_active}
+              className="accent-accent"
+            />
+            Open for new shops (shops already on it keep it)
+          </label>
+        )}
+        <div className="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <SaveButton busy={busy}>{plan ? "Save plan" : "Add plan"}</SaveButton>
+        </div>
+      </form>
+    </div>
+  );
+}

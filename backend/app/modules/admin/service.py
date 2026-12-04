@@ -26,6 +26,8 @@ from app.modules.admin.schemas import (
     PlatformStats,
 )
 from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.billing.models import Plan, SubscriptionStatus
+from app.modules.billing.service import as_utc
 from app.modules.business.models import Branch, Business
 
 
@@ -60,7 +62,30 @@ async def stats(session: AsyncSession) -> PlatformStats:
     per_day = Counter(created.date() for created in recent)
     days = [start + timedelta(days=offset) for offset in range(14)]
 
+    trialing = await session.scalar(
+        select(func.count(Business.id)).where(Business.subscription_status == SubscriptionStatus.Trialing)
+    )
+    ending = await session.scalar(
+        select(func.count(Business.id)).where(
+            Business.subscription_status == SubscriptionStatus.Trialing,
+            Business.trial_ends_at <= now + timedelta(days=3),
+        )
+    )
+    expired = await session.scalar(
+        select(func.count(Business.id)).where(Business.subscription_status == SubscriptionStatus.Expired)
+    )
+    mrr = await session.scalar(
+        select(func.coalesce(func.sum(Plan.price_monthly_cents), 0))
+        .select_from(Business)
+        .join(Plan, Plan.id == Business.plan_id)
+        .where(Business.is_active, Business.subscription_status.in_(["active", "past_due"]))
+    )
+
     return PlatformStats(
+        businesses_trialing=trialing or 0,
+        trials_ending_3d=ending or 0,
+        businesses_expired=expired or 0,
+        mrr_cents=mrr or 0,
         businesses_total=total,
         businesses_active=active,
         businesses_suspended=total - active,
@@ -72,7 +97,12 @@ async def stats(session: AsyncSession) -> PlatformStats:
 
 
 async def list_businesses(
-    session: AsyncSession, search: str | None, status: str | None, page: int, page_size: int
+    session: AsyncSession,
+    search: str | None,
+    status: str | None,
+    page: int,
+    page_size: int,
+    plan_status: str | None = None,
 ) -> BusinessPage:
     query = select(Business)
     if search:
@@ -92,6 +122,8 @@ async def list_businesses(
         query = query.where(Business.is_active)
     elif status == "suspended":
         query = query.where(Business.is_active.is_(False))
+    if plan_status:
+        query = query.where(Business.subscription_status == plan_status)
 
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     businesses = (
@@ -100,13 +132,13 @@ async def list_businesses(
         )
     ).all()
     return BusinessPage(
-        items=await _rows(session, list(businesses)), total=total, page=page, page_size=page_size
+        items=await rows(session, list(businesses)), total=total, page=page, page_size=page_size
     )
 
 
 async def business_detail(session: AsyncSession, business_id: uuid.UUID) -> BusinessDetail:
     business = await _get_business(session, business_id)
-    row = (await _rows(session, [business]))[0]
+    row = (await rows(session, [business]))[0]
     users = (
         await session.scalars(select(User).where(User.business_id == business.id).order_by(User.created_at))
     ).all()
@@ -148,7 +180,7 @@ async def update_business(
     for key, value in changes.items():
         setattr(business, key, value)
     await session.commit()
-    return (await _rows(session, [business]))[0]
+    return (await rows(session, [business]))[0]
 
 
 async def update_owner(
@@ -315,7 +347,7 @@ def _check_timezone(name: str) -> None:
         raise AppError(422, "invalid_timezone", "Unknown time zone.") from exc
 
 
-async def _rows(session: AsyncSession, businesses: list[Business]) -> list[BusinessRow]:
+async def rows(session: AsyncSession, businesses: list[Business]) -> list[BusinessRow]:
     ids = [b.id for b in businesses]
     if not ids:
         return []
@@ -341,6 +373,12 @@ async def _rows(session: AsyncSession, businesses: list[Business]) -> list[Busin
             select(User).where(User.business_id.in_(ids), User.role == Role.Owner)
         )
     }
+    plan_ids = {b.plan_id for b in businesses if b.plan_id}
+    plans = (
+        {p.id: p for p in await session.scalars(select(Plan).where(Plan.id.in_(plan_ids)))}
+        if plan_ids
+        else {}
+    )
     return [
         BusinessRow(
             id=b.id,
@@ -353,6 +391,10 @@ async def _rows(session: AsyncSession, businesses: list[Business]) -> list[Busin
             branches_count=branches.get(b.id, 0),
             is_active=b.is_active,
             created_at=b.created_at,
+            plan_id=b.plan_id,
+            plan_name=plans[b.plan_id].name if b.plan_id in plans else None,
+            subscription_status=b.subscription_status,
+            trial_ends_at=as_utc(b.trial_ends_at),
         )
         for b in businesses
     ]

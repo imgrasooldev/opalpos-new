@@ -13,7 +13,7 @@ from app.core.database import Base, IdMixin, TimestampMixin
 class AdminRole(enum.StrEnum):
     SuperAdmin = "super_admin"  # everything, including the admin team and deleting businesses
     Support = "support"  # look after shops: edit, reset passwords, open as owner
-    Billing = "billing"  # view only for now; plans and payments later
+    Billing = "billing"  # plans, trials and subscriptions; view only for shops
 
 
 class PlatformAdmin(IdMixin, TimestampMixin, Base):

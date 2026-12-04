@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -14,8 +15,26 @@ export type Me = {
   email: string | null;
   phone: string | null;
   role: "owner" | "manager" | "cashier";
-  admin_view: { admin_name: string; ends_at: string; temp_data_hours: number } | null;
+  admin_view: {
+    admin_name: string;
+    ends_at: string;
+    temp_data_hours: number;
+  } | null;
+  subscription: Subscription | null;
 };
+
+export type SubscriptionStatus =
+  "trialing" | "active" | "past_due" | "expired" | "canceled";
+
+export type Subscription = {
+  status: SubscriptionStatus;
+  plan_name: string | null;
+  trial_ends_at: string | null;
+  days_left: number | null;
+  blocked: boolean;
+};
+
+const PLAN_PAGE = "/settings/plan";
 
 const NAV: NavSection[] = [
   { items: [{ label: "Dashboard", icon: "dashboard", href: "/dashboard" }] },
@@ -33,6 +52,7 @@ const NAV: NavSection[] = [
     items: [
       { label: "Reports", icon: "chart", soon: true },
       { label: "Branches", icon: "store", href: "/settings/branches" },
+      { label: "Plan & billing", icon: "card", href: PLAN_PAGE },
       { label: "Settings", icon: "settings", href: "/settings/business" },
     ],
   },
@@ -65,7 +85,11 @@ export function useShop() {
   }, [router]);
 
   const request = useCallback(
-    async <T,>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<Result<T>> => {
+    async <T,>(
+      method: "GET" | "POST" | "PATCH" | "DELETE",
+      path: string,
+      body?: unknown,
+    ): Promise<Result<T>> => {
       try {
         const response = await fetch(`/api/shop/${path}`, {
           method,
@@ -76,14 +100,24 @@ export function useShop() {
           router.replace("/login");
           return { data: null, error: "Please log in." };
         }
-        const json = response.status === 204 ? null : await response.json().catch(() => null);
+        const json =
+          response.status === 204
+            ? null
+            : await response.json().catch(() => null);
         if (response.ok) {
           return { data: json as T, error: null };
         }
         const detail = json?.error?.details?.[0];
-        return { data: null, error: detail?.message ?? json?.error?.message ?? "Something went wrong." };
+        return {
+          data: null,
+          error:
+            detail?.message ?? json?.error?.message ?? "Something went wrong.",
+        };
       } catch {
-        return { data: null, error: "Cannot reach the server. Check your connection." };
+        return {
+          data: null,
+          error: "Cannot reach the server. Check your connection.",
+        };
       }
     },
     [router],
@@ -121,15 +155,29 @@ export function ShopShell({
     <AppShell
       nav={NAV}
       active={active}
-      user={me ? { name: me.name, detail: `@${me.username} · ${me.role}` } : null}
+      user={
+        me ? { name: me.name, detail: `@${me.username} · ${me.role}` } : null
+      }
       onLogout={shop.logout}
       title={title}
       subtitle={subtitle}
       breadcrumb={breadcrumb}
       actions={actions}
-      notice={me?.admin_view && <AdminViewBanner view={me.admin_view} />}
+      notice={
+        me?.admin_view ? (
+          <AdminViewBanner view={me.admin_view} />
+        ) : (
+          me?.subscription && (
+            <PlanBanner subscription={me.subscription} active={active} />
+          )
+        )
+      }
     >
-      {children}
+      {me?.subscription?.blocked && !me.admin_view && active !== PLAN_PAGE ? (
+        <PlanEnded subscription={me.subscription} />
+      ) : (
+        children
+      )}
     </AppShell>
   );
 }
@@ -144,7 +192,10 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
     return () => clearInterval(timer);
   }, []);
 
-  const minutesLeft = Math.max(0, Math.ceil((new Date(view.ends_at).getTime() - now) / 60000));
+  const minutesLeft = Math.max(
+    0,
+    Math.ceil((new Date(view.ends_at).getTime() - now) / 60000),
+  );
 
   async function end() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -158,14 +209,101 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
         <Icon name="eye" className="h-4 w-4" />
       </span>
       <p className="min-w-0 flex-1">
-        <span className="font-semibold">{view.admin_name}</span> is viewing this shop as the owner.{" "}
+        <span className="font-semibold">{view.admin_name}</span> is viewing this
+        shop as the owner.{" "}
         <span className="text-white/70">
-          Anything added now is removed after {view.temp_data_hours} hours. Ends in {minutesLeft} min.
+          Anything added now is removed after {view.temp_data_hours} hours. Ends
+          in {minutesLeft} min.
         </span>
       </p>
-      <button onClick={end} className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20">
+      <button
+        onClick={end}
+        className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"
+      >
         End session
       </button>
+    </div>
+  );
+}
+
+/** Trial days left, or a payment problem. Nothing for a paying shop. */
+function PlanBanner({
+  subscription,
+  active,
+}: {
+  subscription: Subscription;
+  active: string;
+}) {
+  const { status, days_left: left, plan_name: plan } = subscription;
+  let text: string;
+  let urgent = false;
+  if (status === "trialing" && left !== null) {
+    urgent = left <= 3;
+    text =
+      left === 0
+        ? "Your free trial ends today."
+        : `Free trial: ${left} day${left === 1 ? "" : "s"} left${plan ? ` on ${plan}` : ""}.`;
+  } else if (status === "past_due") {
+    urgent = true;
+    text =
+      "Your last payment didn't go through. Please update your payment to keep using OpalPOS.";
+  } else if (status === "expired" || status === "canceled") {
+    urgent = true;
+    text =
+      status === "expired"
+        ? "Your free trial has ended."
+        : "Your OpalPOS plan has ended.";
+  } else {
+    return null;
+  }
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 text-sm sm:px-8 ${
+        urgent ? "bg-rose-50 text-rose-700" : "bg-accent/10 text-navy"
+      }`}
+    >
+      <Icon
+        name="clock"
+        className={`h-4 w-4 shrink-0 ${urgent ? "text-rose-500" : "text-accent"}`}
+      />
+      <p className="min-w-0 flex-1">{text}</p>
+      {active !== PLAN_PAGE && (
+        <Link
+          href={PLAN_PAGE}
+          className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+            urgent
+              ? "bg-rose-600 text-white hover:bg-rose-700"
+              : "bg-accent text-white hover:bg-accent/90"
+          }`}
+        >
+          See plans
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** Instead of the page, when the trial or plan has ended. */
+function PlanEnded({ subscription }: { subscription: Subscription }) {
+  const trial = subscription.status === "expired";
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl bg-white p-8 text-center shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70">
+      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+        <Icon name="card" className="h-7 w-7" />
+      </span>
+      <h2 className="mt-5 text-xl font-bold text-navy">
+        {trial ? "Your free trial has ended" : "Your plan has ended"}
+      </h2>
+      <p className="mt-2 text-sm text-muted">
+        Your data is safe. Choose a plan to keep selling with OpalPOS —
+        everything will be just as you left it.
+      </p>
+      <Link
+        href={PLAN_PAGE}
+        className="mt-6 inline-flex h-11 items-center rounded-xl bg-accent px-6 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+      >
+        See plans
+      </Link>
     </div>
   );
 }

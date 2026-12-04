@@ -3,20 +3,38 @@ import { callApiAsUser } from "@/lib/backend";
 type Context = { params: Promise<{ path: string[] }> };
 
 /** Only these shop API paths can be reached from the browser (with the user's cookie). */
-const ALLOWED = [/^business$/, /^branches$/, /^branches\/[0-9a-f-]{36}$/];
+const ALLOWED = [
+  /^business$/,
+  /^branches$/,
+  /^branches\/[0-9a-f-]{36}$/,
+  /^subscription$/,
+  /^subscription\/plans$/,
+];
 
-async function forward(request: Request, { params }: Context): Promise<Response> {
+async function forward(
+  request: Request,
+  { params }: Context,
+): Promise<Response> {
   const path = (await params).path.join("/");
   if (!ALLOWED.some((pattern) => pattern.test(path))) {
-    return Response.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 });
+    return Response.json(
+      { error: { code: "not_found", message: "Not found." } },
+      { status: 404 },
+    );
   }
   const search = new URL(request.url).search;
   const body = request.method === "GET" ? undefined : await request.text();
-  const response = await callApiAsUser(`/${path}${search}`, { method: request.method, body });
+  const response = await callApiAsUser(`/${path}${search}`, {
+    method: request.method,
+    body,
+  });
   if (response.status === 204) {
     return new Response(null, { status: 204 });
   }
-  return new Response(response.body, { status: response.status, headers: { "Content-Type": "application/json" } });
+  return new Response(response.body, {
+    status: response.status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 export const GET = forward;

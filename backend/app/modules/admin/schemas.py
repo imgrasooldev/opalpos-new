@@ -102,6 +102,10 @@ class PlatformStats(BaseModel):
     businesses_active: int
     businesses_suspended: int
     users_total: int
+    businesses_trialing: int = 0
+    trials_ending_3d: int = 0
+    businesses_expired: int = 0
+    mrr_cents: int = 0
     new_businesses_7d: int
     new_businesses_30d: int
     signups_last_14_days: list[DayCount]
@@ -118,6 +122,10 @@ class BusinessRow(BaseModel):
     branches_count: int
     is_active: bool
     created_at: datetime
+    plan_id: uuid.UUID | None = None
+    plan_name: str | None = None
+    subscription_status: str = "active"
+    trial_ends_at: datetime | None = None
 
 
 class BusinessPage(BaseModel):

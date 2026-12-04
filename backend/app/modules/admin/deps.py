@@ -48,4 +48,5 @@ def require_admin_roles(*roles: AdminRole) -> Callable[[PlatformAdmin], Awaitabl
 
 
 SupportAdmin = Annotated[PlatformAdmin, Depends(require_admin_roles(AdminRole.SuperAdmin, AdminRole.Support))]
+BillingAdmin = Annotated[PlatformAdmin, Depends(require_admin_roles(AdminRole.SuperAdmin, AdminRole.Billing))]
 SuperAdmin = Annotated[PlatformAdmin, Depends(require_admin_roles(AdminRole.SuperAdmin))]

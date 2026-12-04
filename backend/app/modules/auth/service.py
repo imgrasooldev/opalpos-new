@@ -20,6 +20,7 @@ from app.core.security import (
 from app.modules.auth.deps import ensure_business_active
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
+from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
 
 RESET_MAX_ATTEMPTS = 5
@@ -42,6 +43,7 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
 
     business = Business(name=data.business_name, email=email, phone=data.phone)
     session.add(business)
+    await start_trial(session, business)
     await session.flush()
     session.add(Branch(business_id=business.id, name="Main branch"))
     user = User(

@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, status
 
 from app.modules.admin import account, service, team
-from app.modules.admin.deps import CurrentAdmin, SuperAdmin, SupportAdmin
+from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
     ActionOut,
     AdminCreate,
@@ -30,6 +30,8 @@ from app.modules.admin.schemas import (
     TotpSetupOut,
 )
 from app.modules.auth.deps import SessionDep
+from app.modules.billing import admin as billing_admin
+from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, SubscriptionUpdate
 
 router = APIRouter(prefix="/admin", tags=["saas admin"])
 
@@ -117,10 +119,11 @@ async def businesses(
     session: SessionDep,
     search: Annotated[str | None, Query(max_length=100)] = None,
     status: Literal["active", "suspended"] | None = None,
+    plan_status: Literal["trialing", "active", "past_due", "expired", "canceled"] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> BusinessPage:
-    return await service.list_businesses(session, search, status, page, page_size)
+    return await service.list_businesses(session, search, status, page, page_size, plan_status)
 
 
 @router.get("/businesses/{business_id}", response_model=BusinessDetail)
@@ -170,3 +173,31 @@ async def open_as_owner(business_id: uuid.UUID, admin: SupportAdmin, session: Se
 @router.get("/businesses/{business_id}/activity", response_model=list[ActionOut])
 async def business_activity(business_id: uuid.UUID, _: CurrentAdmin, session: SessionDep) -> list[ActionOut]:
     return await service.business_activity(session, business_id)
+
+
+@router.get("/plans", response_model=list[AdminPlanOut])
+async def plans(_: CurrentAdmin, session: SessionDep) -> list[AdminPlanOut]:
+    """Every plan, with how many shops are on it."""
+    return await billing_admin.list_plans(session)
+
+
+@router.post("/plans", response_model=AdminPlanOut, status_code=status.HTTP_201_CREATED)
+async def create_plan(data: PlanCreate, _: BillingAdmin, session: SessionDep) -> AdminPlanOut:
+    return await billing_admin.create_plan(session, data)
+
+
+@router.patch("/plans/{plan_id}", response_model=AdminPlanOut)
+async def update_plan(
+    plan_id: uuid.UUID, data: PlanUpdate, _: BillingAdmin, session: SessionDep
+) -> AdminPlanOut:
+    """Edit price or limits, hide from shops, or stop new sign-ups on it (is_active=false)."""
+    return await billing_admin.update_plan(session, plan_id, data)
+
+
+@router.patch("/businesses/{business_id}/subscription", response_model=BusinessRow)
+async def update_subscription(
+    business_id: uuid.UUID, data: SubscriptionUpdate, admin: BillingAdmin, session: SessionDep
+) -> BusinessRow:
+    """Change plan, extend the trial, or set the status (e.g. active after a manual payment)."""
+    business = await billing_admin.update_subscription(session, admin, business_id, data)
+    return (await service.rows(session, [business]))[0]

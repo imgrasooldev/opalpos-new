@@ -13,6 +13,10 @@ export type Stats = {
   businesses_active: number;
   businesses_suspended: number;
   users_total: number;
+  businesses_trialing: number;
+  trials_ending_3d: number;
+  businesses_expired: number;
+  mrr_cents: number;
   new_businesses_7d: number;
   new_businesses_30d: number;
   signups_last_14_days: { day: string; count: number }[];
@@ -29,6 +33,10 @@ export type BusinessRow = {
   branches_count: number;
   is_active: boolean;
   created_at: string;
+  plan_id: string | null;
+  plan_name: string | null;
+  subscription_status: SubscriptionStatus;
+  trial_ends_at: string | null;
 };
 
 export type BusinessPage = {
@@ -145,6 +153,7 @@ const ACTION_LABELS: Record<string, string> = {
   edited_owner: "Edited owner details",
   reset_password: "Reset the owner's password",
   signed_out_everyone: "Signed everyone out",
+  changed_subscription: "Changed the plan",
   opened_as_owner: "Opened the shop as owner",
 };
 
@@ -168,6 +177,11 @@ export const ROLE_LABELS: Record<AdminRole, string> = {
   support: "Support",
   billing: "Billing",
 };
+
+/** Super and billing admins can change plans, trials and subscriptions. */
+export function canBill(admin: Admin | null) {
+  return admin?.role === "super_admin" || admin?.role === "billing";
+}
 
 /** Support and super admins can change shops; billing admins only look (for now). */
 export function canManageShops(admin: Admin | null) {
@@ -193,7 +207,7 @@ function navFor(admin: Admin | null): NavSection[] {
       title: "Platform",
       items: [
         { label: "Businesses", icon: "store", href: "/admin/businesses" },
-        { label: "Plans", icon: "layers", soon: true },
+        { label: "Plans", icon: "layers", href: "/admin/plans" },
         { label: "Billing", icon: "card", soon: true },
         { label: "Reports", icon: "chart", soon: true },
       ],
@@ -331,6 +345,73 @@ export function BusinessAvatar({
       }`}
     >
       {name[0]?.toUpperCase()}
+    </span>
+  );
+}
+
+export type SubscriptionStatus =
+  "trialing" | "active" | "past_due" | "expired" | "canceled";
+
+export type Plan = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  price_monthly_cents: number;
+  max_branches: number | null;
+  max_users: number | null;
+  max_products: number | null;
+  is_public: boolean;
+  is_active: boolean;
+  sort_order: number;
+  shops: number;
+};
+
+export const SUBSCRIPTION_LABELS: Record<SubscriptionStatus, string> = {
+  trialing: "Trial",
+  active: "Paying",
+  past_due: "Payment due",
+  expired: "Trial ended",
+  canceled: "Canceled",
+};
+
+export function formatMoney(cents: number) {
+  return (cents / 100).toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents % 100 ? 2 : 0,
+  });
+}
+
+export function daysLeft(iso: string | null) {
+  if (!iso) return null;
+  return Math.max(
+    0,
+    Math.ceil((parseUtc(iso).getTime() - Date.now()) / 86400000),
+  );
+}
+
+/** Plan status, calm colours: blue for trial, green paying, red when the shop is blocked or owes. */
+export function SubscriptionPill({
+  status,
+  trialEndsAt,
+}: {
+  status: SubscriptionStatus;
+  trialEndsAt?: string | null;
+}) {
+  const tone =
+    status === "active"
+      ? "bg-teal/10 text-teal"
+      : status === "trialing"
+        ? "bg-accent/10 text-accent"
+        : "bg-rose-50 text-rose-600";
+  const left = status === "trialing" ? daysLeft(trialEndsAt ?? null) : null;
+  return (
+    <span
+      className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}
+    >
+      {SUBSCRIPTION_LABELS[status]}
+      {left !== null && ` · ${left} d left`}
     </span>
   );
 }

@@ -30,7 +30,7 @@ type Member = {
 const ROLE_HELP: Record<AdminRole, string> = {
   super_admin: "Everything, including this team and deleting businesses",
   support: "Edit shops, reset passwords, open as owner",
-  billing: "View only for now; plans and payments later",
+  billing: "Plans, trials and subscriptions; view only for shops",
 };
 
 export default function AdminTeamPage() {

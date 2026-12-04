@@ -10,6 +10,7 @@ import {
   AdminShell,
   BusinessAvatar,
   StatusPill,
+  formatMoney,
   formatPhone,
   timeAgo,
   useAdmin,
@@ -46,7 +47,8 @@ export default function AdminDashboardPage() {
       actions={
         <div className="flex gap-3">
           <HeroStat label="New this week" value={stats?.new_businesses_7d} />
-          <HeroStat label="New this month" value={stats?.new_businesses_30d} />
+          <HeroStat label="On trial" value={stats?.businesses_trialing} />
+          <HeroStat label="Monthly revenue" value={stats ? formatMoney(stats.mrr_cents) : undefined} />
         </div>
       }
     >
@@ -184,7 +186,7 @@ export default function AdminDashboardPage() {
   );
 }
 
-function HeroStat({ label, value }: { label: string; value: number | undefined }) {
+function HeroStat({ label, value }: { label: string; value: number | string | undefined }) {
   return (
     <div className="rounded-xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10 backdrop-blur">
       <p className="text-[11px] text-[#a5acc9]">{label}</p>

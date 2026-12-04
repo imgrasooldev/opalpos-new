@@ -15,6 +15,8 @@ from app.modules.auth.schemas import (
     TokenResponse,
     UserOut,
 )
+from app.modules.billing import service as billing
+from app.modules.business.models import Business
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -66,8 +68,10 @@ async def reset_password(data: ResetPasswordRequest, session: SessionDep) -> Non
 
 
 @router.get("/me", response_model=UserOut)
-async def me(user: CurrentUser, request: Request) -> UserOut:
+async def me(user: CurrentUser, request: Request, session: SessionDep) -> UserOut:
     out = UserOut.model_validate(user)
+    business = await session.get(Business, user.business_id)
+    out.subscription = await billing.brief(session, business) if business else None
     view = getattr(request.state, "admin_view", None)
     out.admin_view = AdminView(**view) if view else None
     return out

@@ -3,6 +3,7 @@
 from app.core.database import Base
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
+from app.modules.billing.models import Plan
 from app.modules.business.models import Branch, Business
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 
@@ -15,6 +16,7 @@ __all__ = [
     "ErrorFix",
     "JobRun",
     "PasswordResetCode",
+    "Plan",
     "PlatformAdmin",
     "RefreshToken",
     "Role",
