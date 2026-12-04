@@ -12,6 +12,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.server.example
 
 # Node / Next.js
 node_modules/

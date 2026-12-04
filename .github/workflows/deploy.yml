@@ -1,0 +1,61 @@
+name: deploy
+
+# Production deploy to the OVH server (Docker Compose in /opt/opalpos).
+# - after the backend or web workflow builds new images on main
+# - when files in infra/ change on main
+# - by hand: Actions -> deploy -> Run workflow (choose "rollback" to go back one release)
+# Secrets of the "production" environment: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_HOST_FINGERPRINT
+on:
+  workflow_run:
+    workflows: [backend, web]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ["infra/**", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy the newest images, or go back to the previous release
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.opalpossystems.com
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: infra
+
+      - name: Copy server files
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          source: infra/docker-compose.server.yml,infra/caddy/Caddyfile,infra/deploy.sh,infra/backup.sh
+          target: /opt/opalpos
+          strip_components: 1
+
+      - name: Deploy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          command_timeout: 15m
+          script: bash /opt/opalpos/deploy.sh ${{ inputs.action || 'deploy' }}

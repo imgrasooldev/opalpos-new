@@ -1,0 +1,30 @@
+# Caddy in front of the app: HTTPS certificates (made and renewed on its own), compression, security headers.
+# Domains come from the server's .env (APP_DOMAIN, API_DOMAIN).
+#
+# Later, store subdomains (<store>.opalpossystems.com) and shops' own domains: add a site block
+# `https:// { tls { on_demand } ... }` plus a global `on_demand_tls { ask http://api:8000/... }`
+# endpoint that answers 200 only for real stores. DNS already sends *.domain to this server.
+
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$APP_DOMAIN} {
+	import common
+	reverse_proxy web:3000
+}
+
+{$API_DOMAIN} {
+	import common
+	reverse_proxy api:8000
+}

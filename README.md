@@ -35,13 +35,30 @@ docker compose exec api python -m app.cli create-admin --name "Admin" --email yo
 
 Web: shop owners use `/login` and `/dashboard`; the SaaS admin uses `/admin/login` and `/admin`.
 
-## Server (staging)
+## Server (production)
 
-1. Ubuntu 24.04 server connected to Ploi; install Docker.
-2. Copy `infra/docker-compose.server.yml`, `infra/deploy.sh` and a filled `.env`
-   (from `infra/.env.server.example`) to `/home/ploi/opalpos`.
-3. Ploi sites proxy `api.<domain>` → `127.0.0.1:8000` and `app.<domain>` → `127.0.0.1:3000`.
-4. Pushing to `main` runs CI, builds images and deploys with `deploy.sh`.
+OVH VPS (Ubuntu 24.04), everything in Docker Compose under `/opt/opalpos`. Caddy in front makes and renews the
+HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` → API.
+
+**First time**
+
+1. DNS: `A app`, `A api` and `A *` → the server IP (the `*` record is for store subdomains later).
+2. On the server: `sudo bash server-setup.sh "<admin public key>" "<GitHub deploy public key>"`. It installs
+   Docker, a firewall (22/80/443 only), fail2ban, automatic security updates, swap, a `deploy` user, keys-only SSH
+   and the nightly backup cron.
+3. Put a filled `.env` (from `infra/.env.server.example`) in `/opt/opalpos`, owner `deploy`, `chmod 600`.
+4. GitHub → Settings → Environments → `production`: secrets `DEPLOY_HOST`, `DEPLOY_USER` (`deploy`),
+   `DEPLOY_SSH_KEY` (private key), `DEPLOY_HOST_FINGERPRINT` (`ssh-keyscan host | ssh-keygen -lf -`).
+
+**Every day**
+
+- Push to `main` → CI (tests, lint, types, build) → images on GHCR → `deploy` workflow copies `infra/` files and
+  runs `deploy.sh`: pull, migrate, restart, health check. An unhealthy release goes back to the previous one by itself.
+- Go back by hand: Actions → deploy → Run workflow → `rollback` (or `./deploy.sh rollback` on the server).
+  Migrations are not undone, so a migration must keep working with the previous code.
+- Database backup every night at 03:30 UTC to `/opt/opalpos/backups` (14 days). Set up an rclone remote named
+  `backup` (OVH Object Storage) to also copy them off the server. Restore steps are at the top of `backup.sh`.
+- Releases are listed in `/opt/opalpos/releases.log`. Flower: `ssh -L 5555:127.0.0.1:5555 deploy@<server>`.
 
 ## API so far
 

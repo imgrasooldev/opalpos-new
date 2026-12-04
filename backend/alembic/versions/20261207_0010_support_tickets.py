@@ -41,7 +41,10 @@ def upgrade() -> None:
         sa.Column("closed_at", sa.DateTime(timezone=True), nullable=True),
         *_common(),
         sa.ForeignKeyConstraint(
-            ["business_id"], ["businesses.id"], name=op.f("fk_tickets_business_id_businesses"), ondelete="CASCADE"
+            ["business_id"],
+            ["businesses.id"],
+            name=op.f("fk_tickets_business_id_businesses"),
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["created_by_id"], ["users.id"], name=op.f("fk_tickets_created_by_id_users"), ondelete="SET NULL"
@@ -71,7 +74,10 @@ def upgrade() -> None:
         sa.Column("internal", sa.Boolean(), nullable=False),
         *_common(),
         sa.ForeignKeyConstraint(
-            ["ticket_id"], ["tickets.id"], name=op.f("fk_ticket_messages_ticket_id_tickets"), ondelete="CASCADE"
+            ["ticket_id"],
+            ["tickets.id"],
+            name=op.f("fk_ticket_messages_ticket_id_tickets"),
+            ondelete="CASCADE",
         ),
         sa.ForeignKeyConstraint(
             ["user_id"], ["users.id"], name=op.f("fk_ticket_messages_user_id_users"), ondelete="SET NULL"

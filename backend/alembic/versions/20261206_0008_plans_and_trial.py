@@ -41,7 +41,9 @@ def upgrade() -> None:
     )
     with op.batch_alter_table("businesses") as batch:
         batch.add_column(sa.Column("plan_id", sa.Uuid(), nullable=True))
-        batch.add_column(sa.Column("subscription_status", sa.String(20), server_default="active", nullable=False))
+        batch.add_column(
+            sa.Column("subscription_status", sa.String(20), server_default="active", nullable=False)
+        )
         batch.add_column(sa.Column("trial_ends_at", sa.DateTime(timezone=True), nullable=True))
         batch.create_index(op.f("ix_businesses_plan_id"), ["plan_id"])
         batch.create_foreign_key(
