@@ -76,6 +76,8 @@ services:
 
   migrate:
     <<: *backend
+    healthcheck:
+      disable: true  # the image's check is for the API on port 8000
     command: ["alembic", "upgrade", "head"]
     restart: "no"
 
@@ -86,14 +88,20 @@ services:
 
   worker:
     <<: *backend
+    healthcheck:
+      disable: true  # the image's check is for the API on port 8000
     command: ["celery", "-A", "app.worker.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
 
   beat:
     <<: *backend
+    healthcheck:
+      disable: true  # the image's check is for the API on port 8000
     command: ["celery", "-A", "app.worker.celery_app", "beat", "--loglevel=info", "--schedule=/tmp/celerybeat-schedule"]
 
   flower:
     <<: *backend
+    healthcheck:
+      disable: true  # the image's check is for the API on port 8000
     command: ["celery", "-A", "app.worker.celery_app", "flower", "--port=5555", "--basic-auth=${FLOWER_USER}:${FLOWER_PASSWORD}"]
     ports:
       - "127.0.0.1:5555:5555"

@@ -14,6 +14,8 @@ DEPLOY_KEY="${2:?second argument: GitHub deploy SSH public key}"
 ADMIN_USER="${SUDO_USER:?run with sudo from the admin user}"
 APP_DIR=/opt/opalpos
 export DEBIAN_FRONTEND=noninteractive
+# Wait for apt locks (automatic updates may be running on a fresh server).
+apt-get() { command apt-get -o DPkg::Lock::Timeout=900 "$@"; }
 
 add_key() { # user key
   local home
@@ -59,6 +61,7 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 MaxAuthTries 4
 EOF
+mkdir -p /run/sshd
 sshd -t
 systemctl reload ssh
 

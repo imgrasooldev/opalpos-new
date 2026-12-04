@@ -48,7 +48,7 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
    and the nightly backup cron.
 3. Put a filled `.env` (from `infra/.env.server.example`) in `/opt/opalpos`, owner `deploy`, `chmod 600`.
 4. GitHub → Settings → Environments → `production`: secrets `DEPLOY_HOST`, `DEPLOY_USER` (`deploy`),
-   `DEPLOY_SSH_KEY` (private key), `DEPLOY_HOST_FINGERPRINT` (`ssh-keyscan host | ssh-keygen -lf -`).
+   `DEPLOY_SSH_KEY` (private key), `DEPLOY_KNOWN_HOSTS` (output of `ssh-keyscan <server ip>`).
 
 **Every day**
 

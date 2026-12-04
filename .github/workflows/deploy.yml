@@ -4,7 +4,8 @@ name: deploy
 # - after the backend or web workflow builds new images on main
 # - when files in infra/ change on main
 # - by hand: Actions -> deploy -> Run workflow (choose "rollback" to go back one release)
-# Secrets of the "production" environment: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_HOST_FINGERPRINT
+# Secrets of the "production" environment: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY,
+# DEPLOY_KNOWN_HOSTS (output of `ssh-keyscan <host>`, so the server is checked)
 on:
   workflow_run:
     workflows: [backend, web]
@@ -39,23 +40,33 @@ jobs:
         with:
           sparse-checkout: infra
 
+      - name: SSH key and known server
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            echo "Host server"
+            echo "  HostName $DEPLOY_HOST"
+            echo "  User $DEPLOY_USER"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  ServerAliveInterval 30"
+          } > ~/.ssh/config
+
       - name: Copy server files
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          source: infra/docker-compose.server.yml,infra/caddy/Caddyfile,infra/deploy.sh,infra/backup.sh
-          target: /opt/opalpos
-          strip_components: 1
+        run: |
+          scp infra/docker-compose.server.yml infra/deploy.sh infra/backup.sh server:/opt/opalpos/
+          scp infra/caddy/Caddyfile server:/opt/opalpos/caddy/
 
       - name: Deploy
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          command_timeout: 15m
-          script: bash /opt/opalpos/deploy.sh ${{ inputs.action || 'deploy' }}
+        env:
+          ACTION: ${{ inputs.action || 'deploy' }}
+        run: ssh server "bash /opt/opalpos/deploy.sh $ACTION"
