@@ -36,7 +36,6 @@ services:
     environment:
       APP_DOMAIN: ${APP_DOMAIN}
       API_DOMAIN: ${API_DOMAIN}
-      STORE_DOMAIN: ${STORE_DOMAIN}
     volumes:
       - ./caddy:/etc/caddy:ro
       - caddy_data:/data

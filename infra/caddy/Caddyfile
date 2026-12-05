@@ -1,5 +1,5 @@
 # Caddy in front of the app: HTTPS certificates (made and renewed on its own), compression, security headers.
-# Domains come from the server's .env (APP_DOMAIN, API_DOMAIN, STORE_DOMAIN).
+# Domains come from the server's .env (APP_DOMAIN, API_DOMAIN).
 #
 # Every shop gets <slug>.<STORE_DOMAIN> on its own: DNS sends *.<STORE_DOMAIN> here, and Caddy gets a
 # certificate the first time a store address is opened, after the API says it is a real, open shop.
@@ -34,8 +34,10 @@
 	reverse_proxy api:8000
 }
 
-# Store addresses. app. and api. above win over this wildcard.
-*.{$STORE_DOMAIN} {
+# Store addresses: every other host. app. and api. above win over this catch-all. Not "*.domain":
+# a wildcard address makes Caddy stop loading the app./api. certificates. Which hosts get a
+# certificate is decided by the ask endpoint above (real, open stores only).
+https:// {
 	tls {
 		on_demand
 	}
