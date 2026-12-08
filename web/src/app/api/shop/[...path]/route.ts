@@ -9,6 +9,8 @@ const ALLOWED = [
   /^branches\/[0-9a-f-]{36}$/,
   /^subscription$/,
   /^subscription\/plans$/,
+  /^subscription\/invoices$/,
+  /^features$/,
   /^support\/tickets$/,
   /^support\/tickets\/[0-9a-f-]{36}$/,
   /^support\/tickets\/[0-9a-f-]{36}\/(messages|close)$/,

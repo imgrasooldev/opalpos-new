@@ -8,15 +8,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.security import hash_password
 from app.modules.admin.account import reset_totp_by_super_admin
+from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.admin.schemas import AdminCreate, AdminMemberUpdate
+
+ROLE_LABELS: dict[str, str] = {
+    AdminRole.SuperAdmin: "Super admin",
+    AdminRole.Support: "Support",
+    AdminRole.Billing: "Billing",
+}
 
 
 async def list_admins(session: AsyncSession) -> list[PlatformAdmin]:
     return list(await session.scalars(select(PlatformAdmin).order_by(PlatformAdmin.created_at)))
 
 
-async def add_admin(session: AsyncSession, data: AdminCreate) -> PlatformAdmin:
+async def add_admin(session: AsyncSession, me: PlatformAdmin, data: AdminCreate) -> PlatformAdmin:
     email = data.email.strip().lower()
     if await session.scalar(select(PlatformAdmin.id).where(PlatformAdmin.email == email)):
         raise AppError(409, "admin_exists", "An admin with this email already exists.")
@@ -24,6 +31,7 @@ async def add_admin(session: AsyncSession, data: AdminCreate) -> PlatformAdmin:
         name=data.name.strip(), email=email, role=data.role, password_hash=hash_password(data.password)
     )
     session.add(admin)
+    audit(session, me, "added_admin", f"{admin.name} ({admin.email}), {ROLE_LABELS[admin.role]}")
     await session.commit()
     return admin
 
@@ -60,12 +68,24 @@ async def update_admin(
         or "email" in changes
     ):
         admin.token_version += 1  # signs them out so the change applies now
+    notes = []
+    for key in ("name", "email", "role", "is_active"):
+        if key in changes and changes[key] != getattr(admin, key):
+            if key == "role":
+                notes.append(f"role {ROLE_LABELS[changes[key]]}")
+            elif key == "is_active":
+                notes.append("turned on" if changes[key] else "turned off")
+            else:
+                notes.append(f"{key} {changes[key]}")
     if "password" in changes:
+        notes.append("new password")
         admin.password_hash = hash_password(changes.pop("password"))
         admin.failed_logins = 0
         admin.locked_until = None
     for key, value in changes.items():
         setattr(admin, key, value.strip() if isinstance(value, str) and key == "name" else value)
+    if notes:
+        audit(session, me, "changed_admin", f"{admin.name}: " + "; ".join(notes))
     await session.commit()
     return admin
 
@@ -75,6 +95,7 @@ async def reset_admin_2fa(session: AsyncSession, me: PlatformAdmin, admin_id: uu
     if admin.id == me.id:
         raise AppError(409, "self_change", "Use My account to change your own two-step login.")
     reset_totp_by_super_admin(admin)
+    audit(session, me, "reset_admin_2fa", admin.name)
     await session.commit()
     return admin
 

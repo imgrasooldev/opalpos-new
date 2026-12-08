@@ -23,6 +23,29 @@ type FullSubscription = Subscription & {
   usage: { branches: number; users: number; products: number };
 };
 
+type Invoice = {
+  number: string;
+  description: string;
+  period_start: string | null;
+  period_end: string | null;
+  amount_cents: number;
+  paid_cents: number;
+  status: "open" | "paid" | "void";
+  due_on: string;
+  paid_at: string | null;
+  overdue: boolean;
+};
+
+/** "2026-12-09" as Dec 9, 2026. */
+function day(value: string) {
+  return new Date(`${value}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 const LIMITS: { key: "branches" | "users" | "products"; label: string }[] = [
   { key: "branches", label: "Branches" },
   { key: "users", label: "Staff accounts" },
@@ -51,9 +74,22 @@ function limitText(value: number | null) {
 
 export default function PlanPage() {
   const shop = useShop();
-  const { request } = shop;
+  const { request, me } = shop;
   const [sub, setSub] = useState<FullSubscription | null>(null);
   const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [invoices, setInvoices] = useState<Invoice[] | null>(null);
+  const isOwner = me?.role === "owner";
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let active = true;
+    request<Invoice[]>("GET", "subscription/invoices").then(
+      ({ data }) => active && setInvoices(data ?? []),
+    );
+    return () => {
+      active = false;
+    };
+  }, [request, isOwner]);
 
   useEffect(() => {
     let active = true;
@@ -173,6 +209,69 @@ export default function PlanPage() {
             )}
           </Card>
         </div>
+
+        {isOwner && invoices && invoices.length > 0 && (
+          <Card title="Invoices" subtitle="Bills from OpalPOS" flush>
+            <ul className="divide-y divide-slate-100">
+              {invoices.map((invoice) => {
+                const owed = invoice.amount_cents - invoice.paid_cents;
+                return (
+                  <li
+                    key={invoice.number}
+                    className="flex flex-wrap items-center justify-between gap-3 px-6 py-4"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-navy">
+                        {invoice.number}{" "}
+                        <span className="font-normal text-muted">
+                          · {invoice.description}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted">
+                        {invoice.status === "paid" && invoice.paid_at
+                          ? `Paid ${new Date(invoice.paid_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
+                          : `Due ${day(invoice.due_on)}`}
+                        {invoice.status === "open" &&
+                          invoice.paid_cents > 0 &&
+                          ` · ${money(owed)} left to pay`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm font-semibold text-navy">
+                        {money(invoice.amount_cents)}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
+                          invoice.status === "paid"
+                            ? "bg-teal/10 text-teal"
+                            : invoice.overdue
+                              ? "bg-rose-50 text-rose-600"
+                              : "bg-accent/10 text-accent"
+                        }`}
+                      >
+                        {invoice.status === "paid"
+                          ? "Paid"
+                          : invoice.overdue
+                            ? "Overdue"
+                            : "Due"}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="border-t border-slate-100 px-6 py-3 text-xs text-muted">
+              To pay by card, ACH or check,{" "}
+              <Link
+                href="/support"
+                className="font-semibold text-accent hover:underline"
+              >
+                contact OpalPOS support
+              </Link>
+              .
+            </p>
+          </Card>
+        )}
 
         <div>
           <h2 className="text-base font-bold text-navy">Plans</h2>

@@ -114,6 +114,19 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | POST | `/api/v1/admin/businesses/{id}/sign-out` | Sign everyone in the shop out |
 | POST | `/api/v1/admin/businesses/{id}/open-as-owner` | 30-min owner session; rows made in it are deleted after 24 h |
 | GET | `/api/v1/admin/businesses/{id}/activity` | What admins did to this business |
+| GET / PATCH | `/api/v1/admin/settings` | Sign-ups on/off, trial days and plan, maintenance banner (change: super admin) |
+| GET / POST | `/api/v1/admin/feature-flags` | Feature flags with their shops; add one (super admin) |
+| PATCH / DELETE | `/api/v1/admin/feature-flags/{id}` | On for `everyone`, `nobody` or `selected` shops (`shop_ids`); delete |
+| GET | `/api/v1/admin/audit-log` | Everything every admin did, 50 a page: `admin_id`, `action`, `business_id`, `scope=platform\|shops`, `q`, `since`, `until` (super admin) |
+| GET | `/api/v1/admin/billing` | Owed, overdue and collected this month (billing / super admin) |
+| GET / POST | `/api/v1/admin/billing/invoices` | Invoices: `status=open\|overdue\|paid\|void`, `business_id`, `q`; make one (no amount = plan price for the month) |
+| POST | `/api/v1/admin/billing/invoices/run` | Invoice every paying shop for a `month` (`YYYY-MM`); shops already billed are skipped |
+| POST | `/api/v1/admin/billing/invoices/{id}/void` | Void an invoice with no payments |
+| GET / POST | `/api/v1/admin/billing/payments` | Payments; record one (card, ACH, check, cash, other), optionally for an invoice |
+| DELETE | `/api/v1/admin/billing/payments/{id}` | Undo a payment recorded by mistake (super admin) |
+| GET | `/api/v1/platform/status` | Public: are sign-ups open, and the maintenance banner |
+| GET | `/api/v1/features` | Shop: keys of the feature flags that are on for this shop |
+| GET | `/api/v1/subscription/invoices` | Shop owner: their invoices from OpalPOS |
 
 ## Email
 
@@ -125,11 +138,12 @@ Password reset codes are sent by SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `S
 Every new table of shop data (products, sales, customers…) must use `AdminTempMixin`, so rows a
 SaaS admin creates while "opened as owner" are removed by the clean-up job.
 
-Admin roles: **super admin** (everything, incl. the admin team and deleting businesses), **support** (edit shops, reset passwords, open as owner), **billing** (view only for now). Every admin should turn on two-step login under *My account*.
+Admin roles: **super admin** (everything, incl. the admin team and deleting businesses), **support** (edit shops, reset passwords, open as owner), **billing** (plans, subscriptions, invoices and payments; view only for shops). Every admin should turn on two-step login under *My account*.
 
 ### Plans and free trial
 
-- New sign-ups get a **14-day free trial** on the **Growth** plan (`TRIAL_DAYS`, `TRIAL_PLAN_CODE`).
+- New sign-ups get a **14-day free trial** on the **Growth** plan. Change both under *Admin → Settings*
+  (`TRIAL_DAYS` and `TRIAL_PLAN_CODE` are only the defaults until an admin saves something).
 - Default plans (Starter $29, Growth $59, Pro $99) are created the first time plans are needed; edit them under
   *Admin → Plans*. A limit left empty means unlimited.
 - Limits are checked with `billing.service.check_limit(session, business_id, "branches" | "users" | "products")`.
@@ -189,7 +203,39 @@ suspend, delete) writes a row to `subscription_events` with the shop's MRR befor
 those rows month by month (UTC): new, expansion, contraction, churned and reactivation MRR, sign-ups, trial
 conversion (converted / (converted + trials that ended unpaid)) and churn (shops that stopped paying / paying shops
 at the start of the month). A shop's MRR is its plan price while it is active or past due and not suspended.
-Migration 0011 adds one starting row per existing shop. Both tables download as CSV.
+Migration 0011 adds one starting row per existing shop. Both tables download as CSV. Charts: MRR by month,
+MRR gained vs lost, sign-ups vs new paying shops, trial conversion and churn by month. The dashboard shows shops per
+plan status; *Billing* shows billed vs collected (6 months) and overdue money by age. Chart pieces live in
+`web/src/components/charts.tsx`.
+
+### Billing (manual)
+
+*Admin → Billing* (billing and super admins). No card processing yet: the team writes invoices and records money
+that came in by card, ACH, check or cash.
+
+- **Bill a month** makes one invoice at the plan price for every shop that is *Paying* or *Payment due* on a paid
+  plan. Run it again any time: shops already billed for that month are skipped (a voided invoice frees the month).
+- **New invoice** for one shop: empty amount = the shop's plan price for this month; any amount for one-off charges.
+- **Record payment**, for an invoice or as account credit. An invoice is *paid* once payments cover it; *overdue*
+  means open after its due date. A paid-up shop that was *Payment due* goes back to *Paying*.
+- Shop owners get a notification for each invoice and payment, and see their invoices under *Plan & billing*.
+- Invoice numbers start at INV-1001. Only super admins can remove a payment (it re-opens the invoice).
+- Stripe can be added on top later: a Stripe payment becomes one more `payments` row.
+
+### Platform settings, feature flags and audit log
+
+*Admin → Settings* (everyone can look, only super admins change):
+
+- **Sign-ups & trial:** pause new sign-ups (the sign-up page says so; admins can still add businesses), trial length
+  and trial plan for new sign-ups.
+- **Maintenance banner:** a message across the top of every shop's screens (info, heads-up or outage; outage can't
+  be hidden by the shop).
+- **Feature flags:** a key such as `loyalty_points` that is on for every shop, no shop or only picked shops. The web
+  app reads `GET /features`; on the API use `platform.service.shop_features(session, business_id)`.
+
+*Admin → Audit log* (super admins): every row of `admin_actions`, both shop actions and platform actions (admin
+sign-ins, team changes, plans, announcements, settings, flags, invoices and payments), with filters. New admin
+features should call `app.modules.admin.audit.audit(session, admin, "action", "detail", business=None)`.
 
 ### Monitoring
 

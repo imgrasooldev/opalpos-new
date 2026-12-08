@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import create_admin_token, decode_admin_token, hash_password, verify_password
+from app.modules.admin.audit import audit
 from app.modules.admin.models import PlatformAdmin
 from app.modules.admin.schemas import AdminLoginResponse, TotpSetupOut
 
@@ -78,6 +79,7 @@ async def login(session: AsyncSession, email: str, password: str) -> AdminLoginR
         )
         return AdminLoginResponse(mfa_required=True, mfa_token=ticket)
     response = _signed_in(admin)
+    audit(session, admin, "signed_in")
     await session.commit()
     return response
 
@@ -100,6 +102,7 @@ async def login_with_code(session: AsyncSession, mfa_token: str, code: str) -> A
     if not (_check_totp(admin, code) or _use_recovery_code(admin, code)):
         raise await _fail(session, admin, WRONG_CODE)
     response = _signed_in(admin)
+    audit(session, admin, "signed_in", "with two-step code")
     await session.commit()
     return response
 
@@ -114,6 +117,7 @@ async def change_password(
     admin.password_hash = hash_password(new)
     admin.token_version += 1  # other browsers are signed out; this one gets a fresh token
     response = _signed_in(admin)
+    audit(session, admin, "changed_own_password")
     await session.commit()
     return response
 

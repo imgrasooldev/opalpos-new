@@ -28,6 +28,14 @@ const ALLOWED = [
   /^monitoring\/errors$/,
   /^monitoring\/errors\/[0-9a-f]{16}(\/fixed)?$/,
   new RegExp(`^admins/${ID}(/reset-2fa)?$`),
+  /^settings$/,
+  /^feature-flags$/,
+  new RegExp(`^feature-flags/${ID}$`),
+  /^audit-log$/,
+  /^billing$/,
+  /^billing\/(invoices|payments|invoices\/run)$/,
+  new RegExp(`^billing/invoices/${ID}/void$`),
+  new RegExp(`^billing/payments/${ID}$`),
 ];
 
 async function forward(

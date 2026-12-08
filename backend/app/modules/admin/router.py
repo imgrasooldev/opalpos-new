@@ -93,8 +93,8 @@ async def list_admins(_: SuperAdmin, session: SessionDep) -> list[AdminMember]:
 
 
 @router.post("/admins", response_model=AdminMember, status_code=status.HTTP_201_CREATED)
-async def add_admin(data: AdminCreate, _: SuperAdmin, session: SessionDep) -> AdminMember:
-    return AdminMember.model_validate(await team.add_admin(session, data))
+async def add_admin(data: AdminCreate, me: SuperAdmin, session: SessionDep) -> AdminMember:
+    return AdminMember.model_validate(await team.add_admin(session, me, data))
 
 
 @router.patch("/admins/{admin_id}", response_model=AdminMember)
@@ -191,16 +191,16 @@ async def plans(_: CurrentAdmin, session: SessionDep) -> list[AdminPlanOut]:
 
 
 @router.post("/plans", response_model=AdminPlanOut, status_code=status.HTTP_201_CREATED)
-async def create_plan(data: PlanCreate, _: BillingAdmin, session: SessionDep) -> AdminPlanOut:
-    return await billing_admin.create_plan(session, data)
+async def create_plan(data: PlanCreate, admin: BillingAdmin, session: SessionDep) -> AdminPlanOut:
+    return await billing_admin.create_plan(session, admin, data)
 
 
 @router.patch("/plans/{plan_id}", response_model=AdminPlanOut)
 async def update_plan(
-    plan_id: uuid.UUID, data: PlanUpdate, _: BillingAdmin, session: SessionDep
+    plan_id: uuid.UUID, data: PlanUpdate, admin: BillingAdmin, session: SessionDep
 ) -> AdminPlanOut:
     """Edit price or limits, hide from shops, or stop new sign-ups on it (is_active=false)."""
-    return await billing_admin.update_plan(session, plan_id, data)
+    return await billing_admin.update_plan(session, admin, plan_id, data)
 
 
 @router.patch("/businesses/{business_id}/subscription", response_model=BusinessRow)

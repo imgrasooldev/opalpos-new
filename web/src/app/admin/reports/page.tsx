@@ -3,6 +3,17 @@
 import { useEffect, useState } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
+import {
+  BarChart,
+  BLUE,
+  GainLossChart,
+  Legend,
+  RateLine,
+  ROSE,
+  SOFT,
+  TEAL,
+  TipRow,
+} from "@/components/charts";
 import { Icon } from "@/components/icons";
 
 import { AdminShell, canBill, formatMoney, useAdmin } from "../admin-kit";
@@ -182,6 +193,137 @@ export default function ReportsPage() {
               <div className="h-64 animate-pulse rounded-xl bg-slate-100" />
             )}
           </Card>
+
+          {report && (
+            <>
+              <div className="grid gap-6 xl:grid-cols-2">
+                <Card
+                  title="MRR gained and lost"
+                  subtitle="New, upgrades and win-backs above the line; downgrades and churn below"
+                >
+                  <GainLossChart
+                    labels={report.months.map((m) => monthName(m.month))}
+                    gains={report.months.map(
+                      (m) =>
+                        m.new_cents + m.expansion_cents + m.reactivation_cents,
+                    )}
+                    losses={report.months.map(
+                      (m) => m.contraction_cents + m.churned_cents,
+                    )}
+                    format={formatMoney}
+                    details={(i) => {
+                      const m = report.months[i];
+                      const net =
+                        m.new_cents +
+                        m.expansion_cents +
+                        m.reactivation_cents -
+                        m.contraction_cents -
+                        m.churned_cents;
+                      return (
+                        <>
+                          <p className="mb-1 font-semibold text-navy">
+                            {monthName(m.month, true)}
+                          </p>
+                          <TipRow
+                            label="New"
+                            value={`+${formatMoney(m.new_cents)}`}
+                            dot={TEAL}
+                          />
+                          <TipRow
+                            label="Upgrades"
+                            value={`+${formatMoney(m.expansion_cents)}`}
+                            dot={TEAL}
+                          />
+                          <TipRow
+                            label="Win-backs"
+                            value={`+${formatMoney(m.reactivation_cents)}`}
+                            dot={TEAL}
+                          />
+                          <TipRow
+                            label="Downgrades"
+                            value={`−${formatMoney(m.contraction_cents)}`}
+                            dot={ROSE}
+                          />
+                          <TipRow
+                            label="Churned"
+                            value={`−${formatMoney(m.churned_cents)}`}
+                            dot={ROSE}
+                          />
+                          <div className="mt-1 border-t border-slate-100 pt-1">
+                            <TipRow
+                              label="Net"
+                              value={`${net < 0 ? "−" : "+"}${formatMoney(Math.abs(net))}`}
+                            />
+                          </div>
+                        </>
+                      );
+                    }}
+                  />
+                  <Legend
+                    items={[
+                      ["Gained", TEAL],
+                      ["Lost", ROSE],
+                    ]}
+                  />
+                </Card>
+
+                <Card
+                  title="Sign-ups and new paying shops"
+                  subtitle="Shops that signed up, and trials that started paying"
+                >
+                  <BarChart
+                    labels={report.months.map((m) => monthName(m.month))}
+                    tooltipTitle={(i) =>
+                      monthName(report.months[i].month, true)
+                    }
+                    series={[
+                      {
+                        name: "Sign-ups",
+                        color: SOFT,
+                        values: report.months.map((m) => m.signups),
+                      },
+                      {
+                        name: "Started paying",
+                        color: BLUE,
+                        values: report.months.map((m) => m.conversions),
+                      },
+                    ]}
+                    format={(v) => v.toLocaleString("en-US")}
+                  />
+                  <Legend
+                    items={[
+                      ["Sign-ups", SOFT],
+                      ["Started paying", BLUE],
+                    ]}
+                  />
+                </Card>
+              </div>
+
+              <div className="grid gap-6 xl:grid-cols-2">
+                <Card
+                  title="Trial conversion"
+                  subtitle="Of trials that finished each month, the share that started paying"
+                >
+                  <RateLine
+                    name="Conversion"
+                    labels={report.months.map((m) => monthName(m.month))}
+                    values={report.months.map((m) => m.conversion_rate)}
+                  />
+                </Card>
+                <Card
+                  title="Churn"
+                  subtitle="Paying shops at the start of the month that stopped paying"
+                >
+                  <RateLine
+                    name="Churn"
+                    color={ROSE}
+                    labels={report.months.map((m) => monthName(m.month))}
+                    values={report.months.map((m) => m.churn_rate)}
+                  />
+                </Card>
+              </div>
+            </>
+          )}
 
           <div className="grid gap-6 2xl:grid-cols-3">
             <Card

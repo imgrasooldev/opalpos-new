@@ -3,10 +3,11 @@
 from app.core.database import Base
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
-from app.modules.billing.models import Plan, SubscriptionEvent
+from app.modules.billing.models import Invoice, Payment, Plan, SubscriptionEvent
 from app.modules.business.models import Branch, Business
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
+from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
 from app.modules.support.models import Ticket, TicketMessage
 
 __all__ = [
@@ -17,10 +18,15 @@ __all__ = [
     "Business",
     "ErrorEvent",
     "ErrorFix",
+    "FeatureFlag",
+    "FeatureFlagShop",
+    "Invoice",
     "JobRun",
     "Notification",
     "PasswordResetCode",
+    "Payment",
     "Plan",
+    "PlatformSetting",
     "PlatformAdmin",
     "RefreshToken",
     "SubscriptionEvent",

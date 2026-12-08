@@ -2,9 +2,9 @@
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, String, Uuid
+from sqlalchemy import Date, DateTime, ForeignKey, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, TimestampMixin, utcnow
@@ -54,3 +54,60 @@ class SubscriptionEvent(IdMixin, Base):
     mrr_before_cents: Mapped[int] = mapped_column(default=0)
     mrr_after_cents: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class InvoiceStatus(enum.StrEnum):
+    Open = "open"  # waiting for payment (overdue once due_on has passed)
+    Paid = "paid"
+    Void = "void"  # cancelled by an admin, nothing owed
+
+
+class PaymentMethod(enum.StrEnum):
+    Card = "card"
+    Ach = "ach"
+    Check = "check"
+    Cash = "cash"
+    Other = "other"
+
+
+class Invoice(IdMixin, TimestampMixin, Base):
+    """A bill for one shop, made by an admin (manual billing). Platform data: no AdminTempMixin."""
+
+    __tablename__ = "invoices"
+
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    business_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("businesses.id", ondelete="SET NULL"), index=True
+    )
+    business_name: Mapped[str] = mapped_column(String(150))
+    plan_name: Mapped[str | None] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(255))
+    period_start: Mapped[date | None] = mapped_column(Date)
+    period_end: Mapped[date | None] = mapped_column(Date)
+    amount_cents: Mapped[int] = mapped_column()
+    paid_cents: Mapped[int] = mapped_column(default=0)
+    status: Mapped[str] = mapped_column(String(10), default=InvoiceStatus.Open, index=True)
+    due_on: Mapped[date] = mapped_column(Date, index=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notes: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str] = mapped_column(String(150))
+
+
+class Payment(IdMixin, TimestampMixin, Base):
+    """Money received from a shop (card, ACH, check, cash), recorded by an admin."""
+
+    __tablename__ = "payments"
+
+    business_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("businesses.id", ondelete="SET NULL"), index=True
+    )
+    business_name: Mapped[str] = mapped_column(String(150))
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invoices.id", ondelete="SET NULL"), index=True
+    )
+    amount_cents: Mapped[int] = mapped_column()
+    method: Mapped[str] = mapped_column(String(10))
+    reference: Mapped[str | None] = mapped_column(String(100))
+    received_on: Mapped[date] = mapped_column(Date, index=True)
+    notes: Mapped[str | None] = mapped_column(String(500))
+    recorded_by: Mapped[str] = mapped_column(String(150))

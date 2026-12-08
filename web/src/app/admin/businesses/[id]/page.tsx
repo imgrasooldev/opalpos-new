@@ -421,6 +421,17 @@ function SubscriptionCard({
           Super and billing admins can change the plan.
         </p>
       )}
+      {canEdit && (
+        <Link
+          href={`/admin/billing?business=${business.id}&name=${encodeURIComponent(business.name)}`}
+          className="mt-5 flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+        >
+          Invoices &amp; payments
+          <span aria-hidden className="text-accent">
+            →
+          </span>
+        </Link>
+      )}
     </Card>
   );
 }

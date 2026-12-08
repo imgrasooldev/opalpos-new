@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.mailer import send_email
+from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Business
@@ -198,6 +199,7 @@ async def send_announcement(
         admin_name=admin.name,
     )
     session.add(announcement)
+    audit(session, admin, "sent_announcement", f"{data.title} (to {data.audience})")
     announcement.recipients = await notify_users(
         session,
         users,

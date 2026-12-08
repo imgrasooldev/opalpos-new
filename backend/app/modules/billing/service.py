@@ -74,18 +74,20 @@ async def ensure_default_plans(session: AsyncSession) -> None:
     await session.flush()
 
 
-async def trial_plan(session: AsyncSession) -> Plan | None:
+async def trial_plan(session: AsyncSession, code: str | None = None) -> Plan | None:
     await ensure_default_plans(session)
-    code = get_settings().trial_plan_code
-    return await session.scalar(select(Plan).where(Plan.code == code))
+    return await session.scalar(select(Plan).where(Plan.code == (code or get_settings().trial_plan_code)))
 
 
 async def start_trial(session: AsyncSession, business: Business) -> None:
-    """New sign-up: trial on the trial plan for trial_days."""
-    plan = await trial_plan(session)
+    """New sign-up: trial on the trial plan for the trial days (both set in SaaS admin > Settings)."""
+    from app.modules.platform.service import get_platform_settings
+
+    platform = await get_platform_settings(session)
+    plan = await trial_plan(session, platform.trial_plan_code)
     business.plan_id = plan.id if plan else None
     business.subscription_status = SubscriptionStatus.Trialing
-    business.trial_ends_at = datetime.now(UTC) + timedelta(days=get_settings().trial_days)
+    business.trial_ends_at = datetime.now(UTC) + timedelta(days=platform.trial_days)
     await history.record(session, business, None)
 
 

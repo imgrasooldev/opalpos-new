@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -125,3 +125,135 @@ class ReportOut(BaseModel):
     summary: ReportSummary
     months: list[ReportMonth]
     plans: list[PlanShare]
+
+
+InvoiceStatusName = Literal["open", "paid", "void"]
+MethodName = Literal["card", "ach", "check", "cash", "other"]
+
+
+class InvoiceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    number: str
+    business_id: uuid.UUID | None
+    business_name: str
+    plan_name: str | None
+    description: str
+    period_start: date | None
+    period_end: date | None
+    amount_cents: int
+    paid_cents: int
+    status: InvoiceStatusName
+    due_on: date
+    paid_at: datetime | None
+    notes: str | None
+    created_by: str
+    created_at: datetime
+    overdue: bool = False
+
+
+class InvoiceCreate(BaseModel):
+    business_id: uuid.UUID
+    # Empty: the shop's plan price for the month of period_start (this month if that is empty too).
+    amount_cents: int | None = Field(default=None, ge=1, le=10_000_000)
+    description: str | None = Field(default=None, max_length=255)
+    period_start: date | None = None
+    period_end: date | None = None
+    due_on: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class InvoiceRun(BaseModel):
+    """Bill every paying shop (active or payment due, on a paid plan) for one month."""
+
+    month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    due_in_days: int = Field(default=7, ge=0, le=90)
+
+
+class InvoiceRunOut(BaseModel):
+    created: int
+    skipped: int
+
+
+class InvoicePage(BaseModel):
+    items: list[InvoiceOut]
+    total: int
+    page: int
+    pages: int
+
+
+class PaymentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    business_id: uuid.UUID | None
+    business_name: str
+    invoice_id: uuid.UUID | None
+    invoice_number: str | None = None
+    amount_cents: int
+    method: MethodName
+    reference: str | None
+    received_on: date
+    notes: str | None
+    recorded_by: str
+    created_at: datetime
+
+
+class PaymentCreate(BaseModel):
+    business_id: uuid.UUID
+    invoice_id: uuid.UUID | None = None
+    amount_cents: int = Field(ge=1, le=10_000_000)
+    method: MethodName
+    reference: str | None = Field(default=None, max_length=100)
+    received_on: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class PaymentPage(BaseModel):
+    items: list[PaymentOut]
+    total: int
+    page: int
+    pages: int
+
+
+class MonthCents(BaseModel):
+    month: str  # "2026-12"
+    cents: int
+
+
+class AgingBucket(BaseModel):
+    """Overdue money by how late it is."""
+
+    label: str  # "1-30 days", "31-60 days", "61-90 days", "90+ days"
+    cents: int
+    count: int
+
+
+class BillingOverview(BaseModel):
+    open_cents: int
+    open_count: int
+    overdue_cents: int
+    overdue_count: int
+    collected_this_month_cents: int
+    payments_this_month: int
+    collected_by_month: list[MonthCents] = []  # last 6 months, oldest first
+    billed_by_month: list[MonthCents] = []  # invoices made (not void), same months
+    aging: list[AgingBucket] = []
+
+
+class ShopInvoice(BaseModel):
+    """What a shop sees of its own bills."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    number: str
+    description: str
+    period_start: date | None
+    period_end: date | None
+    amount_cents: int
+    paid_cents: int
+    status: InvoiceStatusName
+    due_on: date
+    paid_at: datetime | None
+    overdue: bool = False
