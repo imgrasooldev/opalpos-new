@@ -58,3 +58,9 @@ def remind_trials_ending() -> str:
 @celery_app.task
 def delete_old_notifications() -> str:
     return asyncio.run(jobs.run_recorded("delete_old_notifications", jobs.delete_old_notifications))
+
+
+@celery_app.task
+def enforce_overdue() -> str:
+    """Overdue bills: the shop becomes "payment due", gets reminders, then is blocked ("unpaid")."""
+    return asyncio.run(jobs.run_recorded("enforce_overdue", jobs.enforce_overdue))

@@ -403,7 +403,7 @@ export function BusinessAvatar({
 }
 
 export type SubscriptionStatus =
-  "trialing" | "active" | "past_due" | "expired" | "canceled";
+  "trialing" | "active" | "past_due" | "unpaid" | "expired" | "canceled";
 
 export type Plan = {
   id: string;
@@ -424,6 +424,7 @@ export const SUBSCRIPTION_LABELS: Record<SubscriptionStatus, string> = {
   trialing: "Trial",
   active: "Paying",
   past_due: "Payment due",
+  unpaid: "Blocked: unpaid",
   expired: "Trial ended",
   canceled: "Canceled",
 };

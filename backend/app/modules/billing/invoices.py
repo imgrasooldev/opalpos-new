@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.modules.admin.audit import audit
-from app.modules.admin.models import PlatformAdmin
+from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.billing import history
 from app.modules.billing.models import Invoice, InvoiceStatus, Payment, Plan, SubscriptionStatus
 from app.modules.billing.schemas import (
@@ -28,7 +28,7 @@ from app.modules.billing.schemas import (
     ShopInvoice,
 )
 from app.modules.business.models import Business
-from app.modules.notifications.service import notify_owners
+from app.modules.notifications.service import Outbox, notify_admins, notify_owners
 
 PAGE_SIZE = 50
 METHOD_LABELS = {"card": "card", "ach": "ACH", "check": "check", "cash": "cash", "other": "other"}
@@ -311,10 +311,11 @@ async def record_payment(session: AsyncSession, admin: PlatformAdmin, data: Paym
             invoice.status = InvoiceStatus.Paid
             invoice.paid_at = datetime.now(UTC)
     await session.flush()
-    # Paid up: a shop marked "payment due" goes back to active.
-    if business.subscription_status == SubscriptionStatus.PastDue and not await _has_overdue(
-        session, business.id
-    ):
+    # Paid up: a shop marked "payment due" (or blocked for an unpaid bill) goes back to active.
+    if business.subscription_status in (
+        SubscriptionStatus.PastDue,
+        SubscriptionStatus.Unpaid,
+    ) and not await _has_overdue(session, business.id):
         before = await history.snapshot(session, business)
         business.subscription_status = SubscriptionStatus.Active
         await history.record(session, business, before)
@@ -467,3 +468,115 @@ async def shop_invoices(session: AsyncSession, business_id: uuid.UUID) -> list[S
         .limit(24)
     )
     return [ShopInvoice.model_validate(i).model_copy(update={"overdue": is_overdue(i)}) for i in rows]
+
+
+# Days late at which a "payment due" shop gets a reminder, besides the last notice before blocking.
+REMINDER_DAYS = (7, 14)
+LAST_NOTICE_DAYS = 7  # days before blocking
+
+
+async def enforce_overdue(session: AsyncSession) -> str:
+    """Hourly: an overdue bill makes the shop "payment due", sends reminders, then blocks it ("unpaid").
+
+    The days come from SaaS admin > Settings. Each message goes once per invoice and stage.
+    """
+    from app.modules.platform.service import get_platform_settings
+
+    platform = await get_platform_settings(session)
+    due_after, block_after = platform.past_due_after_days, platform.block_after_days
+    now = today()
+    rows = await session.execute(
+        select(Invoice, Business)
+        .join(Business, Business.id == Invoice.business_id)
+        .where(Invoice.status == InvoiceStatus.Open, Invoice.due_on < now, Business.is_active)
+        .order_by(Invoice.due_on)  # oldest first: it decides the shop's status
+    )
+    outbox = Outbox()
+    marked = blocked = reminders = 0
+    seen: set[uuid.UUID] = set()
+    for invoice, business in rows.all():
+        if business.id in seen:
+            continue
+        seen.add(business.id)
+        late = (now - invoice.due_on).days
+        owed = money(invoice.amount_cents - invoice.paid_cents)
+        status = business.subscription_status
+        left = max(1, block_after - late)
+
+        if late >= block_after and status in (SubscriptionStatus.Active, SubscriptionStatus.PastDue):
+            before = await history.snapshot(session, business)
+            business.subscription_status = SubscriptionStatus.Unpaid
+            await history.record(session, business, before)
+            blocked += 1
+            await notify_owners(
+                session,
+                business.id,
+                kind="subscription_unpaid",
+                level="warning",
+                title="Your shop is paused: bill overdue",
+                body=f"{invoice.number} ({owed}) is {late} days late. Pay it and your shop opens again.",
+                link="/settings/plan",
+                key=f"overdue:{invoice.id}:blocked",
+                email=True,
+                outbox=outbox,
+            )
+            await notify_admins(
+                session,
+                [AdminRole.SuperAdmin, AdminRole.Billing],
+                kind="subscription_unpaid",
+                level="warning",
+                title=f"Blocked for an unpaid bill: {business.name}",
+                body=f"{invoice.number} ({owed}) is {late} days late.",
+                link=f"/admin/businesses/{business.id}",
+                key=f"overdue:{invoice.id}:blocked",
+            )
+            continue
+
+        if late >= due_after and status == SubscriptionStatus.Active:
+            before = await history.snapshot(session, business)
+            business.subscription_status = SubscriptionStatus.PastDue
+            await history.record(session, business, before)
+            status = SubscriptionStatus.PastDue
+            marked += 1
+            reminders += await notify_owners(
+                session,
+                business.id,
+                kind="payment_due",
+                level="warning",
+                title=f"Payment due: {invoice.number} ({owed})",
+                body=f"It was due {invoice.due_on:%b %d, %Y}. "
+                f"Your shop is paused if it is not paid within {left} days.",
+                link="/settings/plan",
+                key=f"overdue:{invoice.id}:due",
+                email=True,
+                outbox=outbox,
+            )
+            continue
+
+        if status != SubscriptionStatus.PastDue:
+            continue
+        if late >= block_after - LAST_NOTICE_DAYS:
+            stage = "last"
+        else:
+            stage = next((str(d) for d in reversed(REMINDER_DAYS) if late >= d), "")
+        if not stage:
+            continue
+        reminders += await notify_owners(
+            session,
+            business.id,
+            kind="payment_due",
+            level="warning",
+            title=(
+                f"Last notice: pay {invoice.number} ({owed}) within {left} days"
+                if stage == "last"
+                else f"Reminder: {invoice.number} ({owed}) is {late} days late"
+            ),
+            body=f"Your shop is paused if it is not paid within {left} days.",
+            link="/settings/plan",
+            key=f"overdue:{invoice.id}:{stage}",
+            email=True,
+            outbox=outbox,
+        )
+    await session.commit()
+    await outbox.send()
+    return f"{marked} marked payment due, {blocked} blocked, {reminders} reminders"

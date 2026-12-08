@@ -11,8 +11,8 @@ from tests.test_admin_security import add_admin, auth, login_token
 from tests.test_auth import register
 
 
-async def shop(client: AsyncClient) -> tuple[dict[str, str], str]:
-    tokens = await register(client)
+async def shop(client: AsyncClient, **overrides: str) -> tuple[dict[str, str], str]:
+    tokens = await register(client, **overrides)
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
     me = (await client.get("/api/v1/auth/me", headers=headers)).json()
     return headers, me["business_id"]

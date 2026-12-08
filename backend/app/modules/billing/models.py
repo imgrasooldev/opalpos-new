@@ -16,9 +16,10 @@ class SubscriptionStatus(enum.StrEnum):
     PastDue = "past_due"  # payment failed; still works, shows a warning
     Expired = "expired"  # trial ended without a plan: shop is blocked
     Canceled = "canceled"  # stopped by the shop or an admin: shop is blocked
+    Unpaid = "unpaid"  # a bill was overdue too long (see platform settings): blocked until paid
 
 
-BLOCKED_STATUSES = {SubscriptionStatus.Expired, SubscriptionStatus.Canceled}
+BLOCKED_STATUSES = {SubscriptionStatus.Expired, SubscriptionStatus.Canceled, SubscriptionStatus.Unpaid}
 
 
 class Plan(IdMixin, TimestampMixin, Base):

@@ -283,6 +283,7 @@ const STATUS_ROWS: [SubscriptionStatus, string][] = [
   ["trialing", BLUE],
   ["active", TEAL],
   ["past_due", ROSE],
+  ["unpaid", "#9f1239"],
   ["expired", "#94a3b8"],
   ["canceled", "#cbd5e1"],
 ];
