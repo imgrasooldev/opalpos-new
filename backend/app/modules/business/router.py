@@ -1,12 +1,19 @@
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Response, status
 
-from app.modules.auth.deps import CurrentUser, ManagerUser, OwnerUser, SessionDep
+from app.modules.auth.deps import CurrentUser, OwnerUser, SessionDep
+from app.modules.auth.models import User
 from app.modules.business import service
 from app.modules.business.schemas import BranchCreate, BranchOut, BranchUpdate, BusinessOut, BusinessUpdate
+from app.modules.team.permissions import allowed
 
 router = APIRouter(tags=["business"])
+
+EditSettings = Annotated[User, allowed("settings.edit")]
+AddBranch = Annotated[User, allowed("branches.add")]
+EditBranch = Annotated[User, allowed("branches.edit")]
 
 
 @router.get("/business", response_model=BusinessOut)
@@ -15,8 +22,8 @@ async def get_business(user: CurrentUser, session: SessionDep) -> BusinessOut:
 
 
 @router.patch("/business", response_model=BusinessOut)
-async def update_business(data: BusinessUpdate, user: OwnerUser, session: SessionDep) -> BusinessOut:
-    """Owner only."""
+async def update_business(data: BusinessUpdate, user: EditSettings, session: SessionDep) -> BusinessOut:
+    """Needs settings.edit."""
     return BusinessOut.model_validate(await service.update_business(session, user, data))
 
 
@@ -42,14 +49,14 @@ async def list_branches(user: CurrentUser, session: SessionDep) -> list[BranchOu
 
 
 @router.post("/branches", response_model=BranchOut, status_code=status.HTTP_201_CREATED)
-async def create_branch(data: BranchCreate, user: OwnerUser, session: SessionDep) -> BranchOut:
-    """Owner only."""
+async def create_branch(data: BranchCreate, user: AddBranch, session: SessionDep) -> BranchOut:
+    """Needs branches.add."""
     return BranchOut.model_validate(await service.create_branch(session, user, data))
 
 
 @router.patch("/branches/{branch_id}", response_model=BranchOut)
 async def update_branch(
-    branch_id: uuid.UUID, data: BranchUpdate, user: ManagerUser, session: SessionDep
+    branch_id: uuid.UUID, data: BranchUpdate, user: EditBranch, session: SessionDep
 ) -> BranchOut:
-    """Owner or manager. The last active branch can't be turned off."""
+    """Needs branches.edit. The last active branch can't be turned off."""
     return BranchOut.model_validate(await service.update_branch(session, user, branch_id, data))

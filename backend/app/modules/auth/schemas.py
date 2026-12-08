@@ -84,5 +84,10 @@ class UserOut(BaseModel):
     email: str | None
     phone: str | None
     role: Role
+    role_name: str = ""
+    permissions: list[str] = []
+    has_pin: bool = False
+    # Set after a PIN switch: who opened this device with a password.
+    device_admin: str | None = None
     admin_view: AdminView | None = None
     subscription: SubscriptionBrief | None = None

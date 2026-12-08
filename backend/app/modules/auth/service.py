@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import or_, select, update
@@ -26,6 +27,8 @@ from app.modules.business.models import Branch, Business
 from app.modules.business.stores import find_store, unique_slug
 from app.modules.notifications.service import notify_admins
 from app.modules.platform.service import platform_status
+from app.modules.team import service as team
+from app.modules.team.permissions import default_roles
 
 RESET_MAX_ATTEMPTS = 5
 INVALID_CODE = AppError(400, "invalid_code", "This code is wrong or has expired. Ask for a new one.")
@@ -65,6 +68,7 @@ async def create_business_with_owner(
     await start_trial(session, business)
     await session.flush()
     session.add(Branch(business_id=business.id, name="Main branch"))
+    session.add_all(default_roles(business.id))
     user = User(
         business_id=business.id,
         username=username,
@@ -120,6 +124,10 @@ async def login(session: AsyncSession, data: LoginRequest) -> TokenResponse:
     valid, new_hash = verify_password(data.password, user.password_hash)
     if not valid:
         raise INVALID_LOGIN
+    if await team.is_pin_only(session, user):
+        raise AppError(
+            403, "pin_only", "You log in with your PIN on the shop's device, after an admin opens it."
+        )
     if data.store:
         store = await find_store(session, data.store)
         if store is None or store.id != user.business_id:
@@ -143,8 +151,13 @@ async def refresh(session: AsyncSession, token: str) -> TokenResponse:
     if user is None or not user.is_active:
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
     await ensure_business_active(session, user)
+    via = await session.get(User, stored.via_user_id) if stored.via_user_id else None
+    if stored.via_user_id and (via is None or not via.is_active):
+        raise AppError(401, "invalid_refresh_token", "Please log in again.")
+    if via is None and await team.is_pin_only(session, user):
+        raise AppError(401, "invalid_refresh_token", "Please log in again.")
     stored.revoked_at = datetime.now(UTC)
-    tokens = await _issue_tokens(session, user, stored.device_name)
+    tokens = await _issue_tokens(session, user, stored.device_name, via=via)
     await session.commit()
     return tokens
 
@@ -158,7 +171,21 @@ async def logout(session: AsyncSession, token: str) -> None:
         await session.commit()
 
 
-async def _issue_tokens(session: AsyncSession, user: User, device_name: str | None) -> TokenResponse:
+async def pin_switch(
+    session: AsyncSession, current: User, via_id: uuid.UUID | None, pin: str, device_name: str | None
+) -> TokenResponse:
+    """Switch the person on this device with a 4-digit PIN (see app.modules.team.service)."""
+    person, admin = await team.pin_target(session, current, via_id, pin)
+    await ensure_business_active(session, person)
+    person.last_login_at = datetime.now(UTC)
+    tokens = await _issue_tokens(session, person, device_name, via=None if person.id == admin.id else admin)
+    await session.commit()
+    return tokens
+
+
+async def _issue_tokens(
+    session: AsyncSession, user: User, device_name: str | None, *, via: User | None = None
+) -> TokenResponse:
     settings = get_settings()
     refresh_token, token_hash = new_refresh_token()
     session.add(
@@ -166,11 +193,14 @@ async def _issue_tokens(session: AsyncSession, user: User, device_name: str | No
             user_id=user.id,
             token_hash=token_hash,
             device_name=device_name,
+            via_user_id=via.id if via else None,
             expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
         )
     )
     return TokenResponse(
-        access_token=create_access_token(user.id, user.business_id, user.role.value),
+        access_token=create_access_token(
+            user.id, user.business_id, user.role.value, via_user_id=via.id if via else None
+        ),
         refresh_token=refresh_token,
         expires_in=settings.access_token_minutes * 60,
     )

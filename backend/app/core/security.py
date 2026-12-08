@@ -37,6 +37,7 @@ def create_access_token(
     role: str,
     *,
     impersonator_id: uuid.UUID | None = None,
+    via_user_id: uuid.UUID | None = None,
     minutes: int | None = None,
 ) -> str:
     """Shop access token. impersonator_id marks a SaaS admin who opened the shop as this user."""
@@ -52,6 +53,8 @@ def create_access_token(
     }
     if impersonator_id is not None:
         payload["imp"] = str(impersonator_id)
+    if via_user_id is not None:
+        payload["via"] = str(via_user_id)  # PIN switch on a device this user opened
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AppShell, type NavSection } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
+import { PinSwitch } from "@/components/pin-switch";
 
 export type Me = {
   id: string;
@@ -16,6 +17,11 @@ export type Me = {
   email: string | null;
   phone: string | null;
   role: "owner" | "manager" | "cashier";
+  role_name: string;
+  permissions: string[];
+  has_pin: boolean;
+  /** Set after a PIN switch: who opened this device with a password. */
+  device_admin: string | null;
   admin_view: {
     admin_name: string;
     ends_at: string;
@@ -36,6 +42,30 @@ export type Subscription = {
 };
 
 const PLAN_PAGE = "/settings/plan";
+
+/** The owner has every permission; others get their role's (see backend app/modules/team/permissions.py). */
+export function can(me: Me | null, permission: string): boolean {
+  return Boolean(me?.permissions.includes(permission));
+}
+
+function navFor(me: Me | null): NavSection[] {
+  const people = [
+    can(me, "users.view") && { label: "Users", icon: "user" as const, href: "/users" },
+    can(me, "roles.view") && { label: "Roles", icon: "key" as const, href: "/users/roles" },
+  ].filter((item) => item !== false);
+  if (people.length === 0) return NAV;
+  return NAV.map((section) =>
+    section.title === "Business"
+      ? {
+          ...section,
+          items: [
+            { label: "User management", icon: "users" as const, children: people },
+            ...section.items,
+          ],
+        }
+      : section,
+  );
+}
 
 const NAV: NavSection[] = [
   { items: [{ label: "Dashboard", icon: "dashboard", href: "/dashboard" }] },
@@ -155,17 +185,28 @@ export function ShopShell({
   const { me } = shop;
   return (
     <AppShell
-      nav={NAV}
+      nav={navFor(me)}
+      navLoading={!me}
       active={active}
       user={
-        me ? { name: me.name, detail: `@${me.username} · ${me.role}` } : null
+        me
+          ? {
+              name: me.name,
+              detail: `@${me.username} · ${me.role_name}${me.device_admin ? ` · ${me.device_admin}'s device` : ""}`,
+            }
+          : null
       }
       onLogout={shop.logout}
       title={title}
       subtitle={subtitle}
       breadcrumb={breadcrumb}
       actions={actions}
-      headerTools={<NotificationBell base="/api/shop" />}
+      headerTools={
+        <>
+          <PinSwitch />
+          <NotificationBell base="/api/shop" />
+        </>
+      }
       notice={
         <>
           <MaintenanceBanner />

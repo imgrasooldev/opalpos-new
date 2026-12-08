@@ -1,0 +1,455 @@
+"""Shop users, the shop's own roles, and the 4-digit PIN switch on a shop device.
+
+Rules:
+- The owner may do everything and can't be edited by anyone else, deleted or given a role.
+- Nobody can give a role (or a person) more permissions than they have themselves.
+- A role with pin_login has no password login: its people come in with their PIN on a device
+  that an "admin" (a password user) opened, and only if that admin is one of their assigned admins
+  (or is the owner). Anyone with a PIN, the admin included, can switch back in with their own PIN.
+"""
+
+import hashlib
+import hmac
+import secrets
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.security import hash_password
+from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.billing.service import check_limit
+from app.modules.notifications.models import Notification
+from app.modules.support.models import Ticket, TicketMessage
+from app.modules.team.models import BusinessRole, UserAdmin
+from app.modules.team.permissions import ALL_PERMISSIONS, permissions_of
+from app.modules.team.schemas import PersonRef, RoleIn, RoleOut, RoleUpdate, UserIn, UserRow, UserUpdate
+
+PIN_MAX_FAILURES = 5
+PIN_LOCK_MINUTES = 5
+
+
+def pin_digest(business_id: uuid.UUID, pin: str) -> str:
+    """Same PIN in the same shop gives the same digest, so it can be looked up and kept unique."""
+    key = get_settings().jwt_secret.encode()
+    return hmac.new(key, f"pin:{business_id}:{pin}".encode(), hashlib.sha256).hexdigest()
+
+
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+# ---------- roles ----------
+
+
+async def _role(session: AsyncSession, actor: User, role_id: uuid.UUID) -> BusinessRole:
+    role = await session.get(BusinessRole, role_id)
+    if role is None or role.business_id != actor.business_id:
+        raise AppError(404, "not_found", "Role not found.")
+    return role
+
+
+async def _check_grant(session: AsyncSession, actor: User, permissions: list[str]) -> list[str]:
+    unknown = [p for p in permissions if p not in ALL_PERMISSIONS]
+    if unknown:
+        raise AppError(422, "unknown_permission", f"Unknown permission: {unknown[0]}.")
+    mine = set(await permissions_of(session, actor))
+    if not set(permissions) <= mine:
+        raise AppError(403, "forbidden", "You can't give permissions you don't have yourself.")
+    return [p for p in ALL_PERMISSIONS if p in permissions]  # catalogue order, no repeats
+
+
+async def _check_role_name(
+    session: AsyncSession, actor: User, name: str, skip: uuid.UUID | None = None
+) -> str:
+    name = name.strip()
+    query = select(BusinessRole.id).where(
+        BusinessRole.business_id == actor.business_id, func.lower(BusinessRole.name) == name.lower()
+    )
+    if skip:
+        query = query.where(BusinessRole.id != skip)
+    if name.lower() == "owner" or await session.scalar(query):
+        raise AppError(409, "role_exists", "A role with this name already exists.")
+    return name
+
+
+async def list_roles(session: AsyncSession, actor: User) -> list[RoleOut]:
+    roles = (
+        await session.scalars(
+            select(BusinessRole)
+            .where(BusinessRole.business_id == actor.business_id)
+            .order_by(BusinessRole.name)
+        )
+    ).all()
+    counts = dict(
+        (
+            await session.execute(
+                select(User.role_id, func.count(User.id))
+                .where(User.business_id == actor.business_id, User.role_id.is_not(None))
+                .group_by(User.role_id)
+            )
+        ).all()
+    )
+    return [
+        RoleOut(
+            id=r.id, name=r.name, permissions=r.permissions, pin_login=r.pin_login, users=counts.get(r.id, 0)
+        )
+        for r in roles
+    ]
+
+
+async def create_role(session: AsyncSession, actor: User, data: RoleIn) -> BusinessRole:
+    role = BusinessRole(
+        business_id=actor.business_id,
+        name=await _check_role_name(session, actor, data.name),
+        permissions=await _check_grant(session, actor, data.permissions),
+        pin_login=data.pin_login,
+    )
+    session.add(role)
+    await session.commit()
+    return role
+
+
+async def update_role(
+    session: AsyncSession, actor: User, role_id: uuid.UUID, data: RoleUpdate
+) -> BusinessRole:
+    role = await _role(session, actor, role_id)
+    if actor.role_id == role.id:
+        raise AppError(403, "own_role", "You can't change your own role.")
+    if data.name is not None:
+        role.name = await _check_role_name(session, actor, data.name, skip=role.id)
+    if data.permissions is not None:
+        # Keeping what the actor can't see is fine; adding it is not.
+        await _check_grant(session, actor, [p for p in data.permissions if p not in role.permissions])
+        role.permissions = [p for p in ALL_PERMISSIONS if p in data.permissions]
+    if data.pin_login is not None and data.pin_login != role.pin_login:
+        members = (await session.scalars(select(User).where(User.role_id == role.id))).all()
+        if data.pin_login and any(m.pin_hash is None for m in members):
+            raise AppError(
+                409, "pin_missing", "Give every person in this role a PIN first, then switch it to PIN login."
+            )
+        role.pin_login = data.pin_login
+        for member in members:
+            member.role = Role.Cashier if role.pin_login else Role.Manager
+            if role.pin_login:
+                await _sign_out(session, member)
+    await session.commit()
+    return role
+
+
+async def delete_role(session: AsyncSession, actor: User, role_id: uuid.UUID) -> None:
+    role = await _role(session, actor, role_id)
+    if await session.scalar(select(func.count(User.id)).where(User.role_id == role.id)):
+        raise AppError(409, "role_in_use", "People still have this role. Give them another role first.")
+    await session.delete(role)
+    await session.commit()
+
+
+# ---------- users ----------
+
+
+async def _admins_of(session: AsyncSession, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[PersonRef]]:
+    if not user_ids:
+        return {}
+    rows = await session.execute(
+        select(UserAdmin.user_id, User.id, User.name)
+        .join(User, User.id == UserAdmin.admin_id)
+        .where(UserAdmin.user_id.in_(user_ids))
+        .order_by(User.name)
+    )
+    found: dict[uuid.UUID, list[PersonRef]] = {}
+    for user_id, admin_id, admin_name in rows.all():
+        found.setdefault(user_id, []).append(PersonRef(id=admin_id, name=admin_name))
+    return found
+
+
+async def list_users(session: AsyncSession, actor: User) -> list[UserRow]:
+    users = (
+        await session.scalars(
+            select(User)
+            .where(User.business_id == actor.business_id)
+            .order_by(User.role != Role.Owner, User.is_active.desc(), User.name)
+        )
+    ).all()
+    roles = {
+        r.id: r
+        for r in await session.scalars(
+            select(BusinessRole).where(BusinessRole.business_id == actor.business_id)
+        )
+    }
+    admins = await _admins_of(session, [u.id for u in users])
+    return [_row(u, roles.get(u.role_id) if u.role_id else None, admins.get(u.id, [])) for u in users]
+
+
+def _row(user: User, role: BusinessRole | None, admins: list[PersonRef]) -> UserRow:
+    owner = user.role == Role.Owner
+    return UserRow(
+        id=user.id,
+        username=user.username,
+        name=user.name,
+        email=user.email,
+        phone=user.phone,
+        is_owner=owner,
+        role_id=None if owner else user.role_id,
+        role_name="Owner" if owner else (role.name if role else user.role.value.title()),
+        pin_login=bool(role and role.pin_login) if not owner else False,
+        has_pin=user.pin_hash is not None,
+        commission_percent=user.commission_percent,
+        admins=admins,
+        is_active=user.is_active,
+        last_login_at=user.last_login_at,
+    )
+
+
+async def admin_choices(session: AsyncSession, actor: User) -> list[PersonRef]:
+    """People who log in with a password: a PIN user can be assigned to them."""
+    rows = await session.execute(
+        select(User.id, User.name)
+        .outerjoin(BusinessRole, BusinessRole.id == User.role_id)
+        .where(
+            User.business_id == actor.business_id,
+            User.is_active,
+            or_(User.role == Role.Owner, BusinessRole.pin_login.is_(False), User.role_id.is_(None)),
+            User.role != Role.Cashier,
+        )
+        .order_by(User.name)
+    )
+    return [PersonRef(id=i, name=n) for i, n in rows.all()]
+
+
+async def _user(session: AsyncSession, actor: User, user_id: uuid.UUID) -> User:
+    user = await session.get(User, user_id)
+    if user is None or user.business_id != actor.business_id:
+        raise AppError(404, "not_found", "User not found.")
+    return user
+
+
+async def _check_unique(
+    session: AsyncSession,
+    *,
+    username: str | None,
+    email: str | None,
+    phone: str | None,
+    skip: uuid.UUID | None,
+) -> None:
+    for column, value, code, message in (
+        (User.username, username, "username_taken", "This username is already taken."),
+        (User.email, email, "email_taken", "Another account already uses this email."),
+        (User.phone, phone, "phone_taken", "Another account already uses this phone number."),
+    ):
+        if value is None:
+            continue
+        query = select(User.id).where(column == value)
+        if skip:
+            query = query.where(User.id != skip)
+        if await session.scalar(query):
+            raise AppError(409, code, message)
+
+
+async def _set_pin(session: AsyncSession, user: User, pin: str) -> None:
+    digest = pin_digest(user.business_id, pin)
+    taken = await session.scalar(
+        select(User.id).where(
+            User.business_id == user.business_id, User.pin_hash == digest, User.id != user.id
+        )
+    )
+    if taken:
+        raise AppError(409, "pin_taken", "Someone else in your shop already uses this PIN. Pick another.")
+    user.pin_hash = digest
+
+
+async def _set_admins(session: AsyncSession, actor: User, user: User, admin_ids: list[uuid.UUID]) -> None:
+    allowed = {a.id for a in await admin_choices(session, actor)}
+    wanted = set(admin_ids) - {user.id}
+    if not wanted <= allowed:
+        raise AppError(
+            422, "bad_admin", "An assigned admin must be an active person who logs in with a password."
+        )
+    await session.execute(delete(UserAdmin).where(UserAdmin.user_id == user.id))
+    for admin_id in wanted:
+        session.add(UserAdmin(user_id=user.id, admin_id=admin_id))
+
+
+async def _sign_out(session: AsyncSession, user: User) -> None:
+    await session.execute(
+        update(RefreshToken)
+        .where(
+            or_(RefreshToken.user_id == user.id, RefreshToken.via_user_id == user.id),
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=datetime.now(UTC))
+    )
+
+
+async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserRow:
+    role = await _role(session, actor, data.role_id)
+    await _check_grant(session, actor, role.permissions)
+    username = data.username.lower()
+    email = data.email.lower() if data.email else None
+    phone = data.phone.strip() if data.phone else None
+    await _check_unique(session, username=username, email=email, phone=phone, skip=None)
+    if role.pin_login and not data.pin:
+        raise AppError(422, "pin_required", "People in this role log in with a PIN. Give them a 4-digit PIN.")
+    if not role.pin_login and not data.password:
+        raise AppError(422, "password_required", "People in this role log in with a password. Give them one.")
+    await check_limit(session, actor.business_id, "users")
+    user = User(
+        business_id=actor.business_id,
+        username=username,
+        name=data.name.strip(),
+        email=email,
+        phone=phone,
+        # PIN-only people get a random password nobody knows; login refuses them anyway.
+        password_hash=hash_password(data.password or secrets.token_urlsafe(32)),
+        role=Role.Cashier if role.pin_login else Role.Manager,
+        role_id=role.id,
+        commission_percent=data.commission_percent,
+    )
+    session.add(user)
+    await session.flush()
+    if data.pin:
+        await _set_pin(session, user, data.pin)
+    await _set_admins(session, actor, user, data.admin_ids)
+    await session.commit()
+    return _row(user, role, (await _admins_of(session, [user.id])).get(user.id, []))
+
+
+async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, data: UserUpdate) -> UserRow:
+    user = await _user(session, actor, user_id)
+    fields = data.model_fields_set
+    owner = user.role == Role.Owner
+    if owner and actor.id != user.id:
+        raise AppError(403, "forbidden", "Only the owner can change the owner's account.")
+    if user.role_id and user.id != actor.id:
+        current = await session.get(BusinessRole, user.role_id)
+        await _check_grant(session, actor, current.permissions if current else [])
+    if user.id == actor.id and (
+        ("role_id" in fields and data.role_id != user.role_id) or data.is_active is False
+    ):
+        raise AppError(403, "own_account", "You can't change your own role or turn off your own account.")
+    if owner and ({"role_id", "admin_ids", "is_active"} & fields):
+        raise AppError(403, "forbidden", "The owner has no role and can't be turned off.")
+
+    await _check_unique(
+        session,
+        username=data.username.lower() if data.username else None,
+        email=data.email.lower() if data.email else None,
+        phone=data.phone.strip() if data.phone else None,
+        skip=user.id,
+    )
+    if data.username:
+        user.username = data.username.lower()
+    if data.name:
+        user.name = data.name.strip()
+    if "email" in fields:
+        user.email = data.email.lower() if data.email else None
+    if "phone" in fields:
+        user.phone = data.phone.strip() if data.phone else None
+    if "commission_percent" in fields:
+        user.commission_percent = data.commission_percent
+
+    role = await session.get(BusinessRole, user.role_id) if user.role_id else None
+    if data.role_id is not None and data.role_id != user.role_id:
+        role = await _role(session, actor, data.role_id)
+        await _check_grant(session, actor, role.permissions)
+        user.role_id = role.id
+        user.role = Role.Cashier if role.pin_login else Role.Manager
+        await _sign_out(session, user)
+    if data.remove_pin:
+        user.pin_hash = None
+    if data.pin:
+        await _set_pin(session, user, data.pin)
+    if role and role.pin_login and user.pin_hash is None:
+        raise AppError(422, "pin_required", "People in this role log in with a PIN. Give them a 4-digit PIN.")
+    if data.password:
+        user.password_hash = hash_password(data.password)
+        if user.id != actor.id:
+            await _sign_out(session, user)
+    if data.admin_ids is not None:
+        await _set_admins(session, actor, user, data.admin_ids)
+    if data.is_active is not None and data.is_active != user.is_active:
+        if data.is_active:
+            await check_limit(session, actor.business_id, "users")
+        else:
+            await _sign_out(session, user)
+        user.is_active = data.is_active
+    await session.commit()
+    return _row(user, role, (await _admins_of(session, [user.id])).get(user.id, []))
+
+
+async def delete_user(session: AsyncSession, actor: User, user_id: uuid.UUID) -> None:
+    user = await _user(session, actor, user_id)
+    if user.role == Role.Owner or user.id == actor.id:
+        raise AppError(403, "forbidden", "The owner and your own account can't be deleted.")
+    if user.role_id:
+        role = await session.get(BusinessRole, user.role_id)
+        await _check_grant(session, actor, role.permissions if role else [])
+    # Explicit, so it works the same without database foreign keys (SQLite tests).
+    await session.execute(
+        delete(UserAdmin).where(or_(UserAdmin.user_id == user.id, UserAdmin.admin_id == user.id))
+    )
+    await session.execute(
+        delete(RefreshToken).where(or_(RefreshToken.user_id == user.id, RefreshToken.via_user_id == user.id))
+    )
+    await session.execute(delete(Notification).where(Notification.user_id == user.id))
+    await session.execute(update(Ticket).where(Ticket.created_by_id == user.id).values(created_by_id=None))
+    await session.execute(update(TicketMessage).where(TicketMessage.user_id == user.id).values(user_id=None))
+    await session.delete(user)
+    await session.commit()
+
+
+# ---------- PIN ----------
+
+
+async def is_pin_only(session: AsyncSession, user: User) -> bool:
+    if user.role == Role.Owner:
+        return False
+    if user.role_id is None:
+        return user.role == Role.Cashier
+    role = await session.get(BusinessRole, user.role_id)
+    return bool(role and role.pin_login)
+
+
+async def pin_target(
+    session: AsyncSession, current: User, via_id: uuid.UUID | None, pin: str
+) -> tuple[User, User]:
+    """Who this PIN lets in on this device. Returns (person, device admin)."""
+    admin = await session.get(User, via_id) if via_id else current
+    if admin is None or not admin.is_active or admin.business_id != current.business_id:
+        raise AppError(401, "invalid_token", "Please log in.")
+    now = datetime.now(UTC)
+    locked = _as_utc(admin.pin_locked_until)
+    if locked and locked > now:
+        raise AppError(
+            429, "pin_locked", "Too many wrong PINs. Wait a few minutes, or log in with a password."
+        )
+    person = await session.scalar(
+        select(User).where(
+            User.business_id == admin.business_id,
+            User.pin_hash == pin_digest(admin.business_id, pin),
+            User.is_active,
+        )
+    )
+    allowed = person is not None and (
+        person.id == admin.id
+        or admin.role == Role.Owner
+        or await session.scalar(
+            select(UserAdmin.user_id).where(UserAdmin.user_id == person.id, UserAdmin.admin_id == admin.id)
+        )
+        is not None
+    )
+    if person is None or not allowed:
+        admin.pin_failures += 1
+        if admin.pin_failures >= PIN_MAX_FAILURES:
+            admin.pin_failures = 0
+            admin.pin_locked_until = now + timedelta(minutes=PIN_LOCK_MINUTES)
+        await session.commit()
+        raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this device.")
+    admin.pin_failures = 0
+    admin.pin_locked_until = None
+    return person, admin

@@ -71,13 +71,18 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | POST | `/api/v1/auth/logout` | Revokes the refresh token |
 | POST | `/api/v1/auth/password/forgot` | Email a 6-digit reset code (same answer for unknown accounts) |
 | POST | `/api/v1/auth/password/reset` | New password with the code; signs out every device |
-| GET | `/api/v1/auth/me` | Current user (`admin_view` set when a SaaS admin opened the shop) |
+| GET | `/api/v1/auth/me` | Current user with `role_name`, `permissions`, `device_admin` (after a PIN switch); `admin_view` when a SaaS admin opened the shop |
+| POST | `/api/v1/auth/pin` | 4-digit PIN switch on this device (needs the device's session); returns tokens for that person |
+| GET | `/api/v1/team/permissions` | Every permission a role can have, by module |
+| GET / POST | `/api/v1/team/roles` | Shop's own roles (`roles.view` or `users.view`); add one (`roles.add`). `PATCH` / `DELETE .../{id}` |
+| GET / POST | `/api/v1/team/users` | Shop's people with role, commission and assigned admins (`users.view`); add (`users.add`). `PATCH` / `DELETE .../{id}` |
+| GET | `/api/v1/team/admins` | People a PIN user can be assigned to (password login) |
 | GET | `/api/v1/subscription` | Shop's plan, trial days left, usage vs limits (works after the trial ended) |
 | GET | `/api/v1/subscription/plans` | Plans a shop can choose |
 | GET | `/api/v1/notifications` | Shop user's bell (latest 30 + unread count); `POST .../{id}/read`, `POST .../read-all` |
 | GET / POST | `/api/v1/support/tickets` | Shop's support tickets; open one (works after the trial ended) |
 | GET | `/api/v1/support/tickets/{id}` | One ticket with its conversation; `POST .../messages` to reply, `POST .../close` |
-| GET / PATCH | `/api/v1/business` | Own business profile with `slug` and `store_url` (edit: owner) |
+| GET / PATCH | `/api/v1/business` | Own business profile with `slug` and `store_url` (edit: `settings.edit`) |
 | GET | `/api/v1/stores/{slug}` | Public: store name for its login page; 404 if no open store |
 | GET | `/api/v1/stores/tls-check?domain=` | For Caddy: 200 only for a real, open store's address |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
@@ -276,6 +281,24 @@ features should call `app.modules.admin.audit.audit(session, admin, "action", "d
   emailed with the date, the admin can cancel until then, and the daily `delete_closed_shops` job deletes the shop,
   its staff, branches, tickets and notifications. OpalPOS invoices, payments, plan history and the audit log stay,
   with the shop's name. **Delete business** still deletes straight away.
+
+### User management (shop)
+
+*User management → Users / Roles* in the shop menu.
+
+- **Roles** belong to the shop: a name, permissions (module × view / add / edit / delete, listed in
+  `app/modules/team/permissions.py`, `MODULES`) and **PIN login only**. New shops get *Manager* (password) and
+  *Cashier* (PIN). The owner has every permission and no role. Nobody can give a role or a person more permissions
+  than they have; nobody changes their own role. Add each new module's permissions to `MODULES` and check them with
+  `allowed("<module>.<action>")` in its routes.
+- **Users**: username, name, email, phone, role, sales commission (%), password (password roles), 4-digit PIN
+  (required for PIN roles, optional for everyone else, the owner too) and *assigned admins*. Turning someone off
+  or changing their role signs them out everywhere. The plan's user limit counts active people.
+- **PIN switch** (*Switch user* in the header): an admin logs in with a password on a shop device; then a PIN person
+  comes in with their PIN if that admin is one of their assigned admins (the owner's devices let anyone in). Anyone
+  with a PIN, the admin included, can switch back to themself. The session remembers who opened the device. PINs are
+  unique within a shop and stored as an HMAC; 5 wrong PINs lock the device's PIN pad for 5 minutes. PIN people can't
+  log in with a password.
 
 ### Monitoring
 

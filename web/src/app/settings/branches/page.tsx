@@ -6,7 +6,7 @@ import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
-import { ShopShell, useShop } from "@/components/shop-shell";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
 
 type Branch = { id: string; name: string; address: string | null; is_active: boolean; created_at: string };
 
@@ -16,8 +16,8 @@ export default function BranchesPage() {
   const feedback = useFeedback();
   const [branches, setBranches] = useState<Branch[] | null>(null);
   const [editing, setEditing] = useState<Branch | "new" | null>(null);
-  const isOwner = me?.role === "owner";
-  const canEdit = me?.role === "owner" || me?.role === "manager";
+  const canAdd = can(me, "branches.add");
+  const canEdit = can(me, "branches.edit");
 
   const load = useCallback(async () => {
     const { data } = await request<Branch[]>("GET", "branches");
@@ -62,7 +62,7 @@ export default function BranchesPage() {
       subtitle="Every location of your shop."
       breadcrumb={["Home", "Business", "Branches"]}
       actions={
-        isOwner && (
+        canAdd && (
           <button
             onClick={() => setEditing("new")}
             className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"

@@ -6,7 +6,14 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Icon, type IconName } from "@/components/icons";
 import { Logo, LogoMark } from "@/components/logo";
 
-export type NavItem = { label: string; icon: IconName; href?: string; soon?: boolean };
+export type NavItem = {
+  label: string;
+  icon: IconName;
+  href?: string;
+  soon?: boolean;
+  /** A menu with a sub-menu: the parent only opens and closes it. */
+  children?: NavItem[];
+};
 export type NavSection = { title?: string; items: NavItem[] };
 
 /** "Mini" sidebar (icons only) on large screens, remembered in this browser. */
@@ -36,6 +43,54 @@ function initialsOf(name?: string) {
     .slice(0, 2)
     .join("")
     .toUpperCase();
+}
+
+/** A menu entry with a sub-menu. Open while one of its pages is shown; in the mini sidebar the sub-items show as icons. */
+function NavGroup({
+  item,
+  active,
+  mini,
+  renderItem,
+}: {
+  item: NavItem;
+  active: string;
+  mini: boolean;
+  renderItem: (child: NavItem) => ReactNode;
+}) {
+  const children = item.children ?? [];
+  const holdsActive = children.some((child) => child.href === active);
+  const [open, setOpen] = useState(holdsActive);
+  const shown = open || holdsActive;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setOpen(!shown)}
+        aria-expanded={shown}
+        className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition hover:bg-white/5 hover:text-white ${
+          holdsActive ? "text-white" : ""
+        } ${mini ? "lg:hidden" : ""}`}
+      >
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 transition group-hover:bg-white/10">
+          <Icon name={item.icon} className="h-[18px] w-[18px]" />
+        </span>
+        <span>{item.label}</span>
+        <svg
+          viewBox="0 0 24 24"
+          className={`ml-auto h-4 w-4 transition-transform ${shown ? "rotate-90" : ""}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      <div className={`${shown ? "" : "hidden"} ${mini ? "lg:block" : ""} ml-4 border-l border-white/10 pl-2 ${mini ? "lg:ml-0 lg:border-0 lg:pl-0" : ""}`}>
+        {children.map((child) => renderItem(child))}
+      </div>
+    </div>
+  );
 }
 
 /** Admin layout: dark sidebar, white header, dark hero band with title, content cards overlapping it. */
@@ -89,6 +144,50 @@ export function AppShell({
     if (navRef.current && !navLoading) navRef.current.scrollTop = navScroll[scrollKey] ?? 0;
   }, [scrollKey, navLoading]);
 
+  function renderItem(item: NavItem, nested: boolean) {
+    const isActive = item.href === active;
+    const classes = `group relative flex items-center gap-3 rounded-xl px-3 ${nested ? "py-2" : "py-2.5"} text-sm font-medium transition ${
+      isActive
+        ? "bg-sidebar-active text-white"
+        : item.soon
+          ? "cursor-default text-[#6b7399]"
+          : "hover:bg-white/5 hover:text-white"
+    } ${mini ? "lg:justify-center lg:px-0" : ""}`;
+    const inner = (
+      <>
+        {isActive && !nested && <span className="absolute -left-4 top-2 bottom-2 w-1 rounded-r-full bg-accent" />}
+        <span
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+            isActive ? "bg-accent text-white" : "bg-white/5 group-hover:bg-white/10"
+          }`}
+        >
+          <Icon name={item.icon} className="h-[18px] w-[18px]" />
+        </span>
+        <span className={hideMini}>{item.label}</span>
+        {item.soon && (
+          <span className={`${hideMini} ml-auto rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold uppercase`}>
+            Soon
+          </span>
+        )}
+      </>
+    );
+    return item.href && !item.soon ? (
+      <Link
+        key={item.label}
+        href={item.href}
+        className={classes}
+        title={mini ? item.label : undefined}
+        onClick={() => setOpen(false)}
+      >
+        {inner}
+      </Link>
+    ) : (
+      <div key={item.label} className={classes} title={mini ? `${item.label} (soon)` : undefined}>
+        {inner}
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-page">
       {open && <div className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
@@ -135,49 +234,19 @@ export function AppShell({
                   {section.title}
                 </p>
               )}
-              {section.items.map((item) => {
-                const isActive = item.href === active;
-                const classes = `group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  isActive
-                    ? "bg-sidebar-active text-white"
-                    : item.soon
-                      ? "cursor-default text-[#6b7399]"
-                      : "hover:bg-white/5 hover:text-white"
-                } ${mini ? "lg:justify-center lg:px-0" : ""}`;
-                const inner = (
-                  <>
-                    {isActive && <span className="absolute -left-4 top-2 bottom-2 w-1 rounded-r-full bg-accent" />}
-                    <span
-                      className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
-                        isActive ? "bg-accent text-white" : "bg-white/5 group-hover:bg-white/10"
-                      }`}
-                    >
-                      <Icon name={item.icon} className="h-[18px] w-[18px]" />
-                    </span>
-                    <span className={hideMini}>{item.label}</span>
-                    {item.soon && (
-                      <span className={`${hideMini} ml-auto rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold uppercase`}>
-                        Soon
-                      </span>
-                    )}
-                  </>
-                );
-                return item.href && !item.soon ? (
-                  <Link
+              {section.items.map((item) =>
+                item.children ? (
+                  <NavGroup
                     key={item.label}
-                    href={item.href}
-                    className={classes}
-                    title={mini ? item.label : undefined}
-                    onClick={() => setOpen(false)}
-                  >
-                    {inner}
-                  </Link>
+                    item={item}
+                    active={active}
+                    mini={mini}
+                    renderItem={(child) => renderItem(child, true)}
+                  />
                 ) : (
-                  <div key={item.label} className={classes} title={mini ? `${item.label} (soon)` : undefined}>
-                    {inner}
-                  </div>
-                );
-              })}
+                  renderItem(item, false)
+                ),
+              )}
             </div>
           ))}
         </nav>

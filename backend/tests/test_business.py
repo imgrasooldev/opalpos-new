@@ -1,11 +1,8 @@
 """A shop's own business profile and branches, with role checks."""
 
 from httpx import AsyncClient
-from sqlalchemy import select
 
-from app.core.database import SessionLocal
-from app.core.security import hash_password
-from app.models import Role, User
+from app.models import Role
 from tests.test_auth import register
 
 
@@ -14,25 +11,29 @@ def bearer(tokens: dict[str, str]) -> dict[str, str]:
 
 
 async def add_user(client: AsyncClient, owner_tokens: dict[str, str], role: Role) -> dict[str, str]:
-    """Add a staff user straight in the database (the users API comes in a later milestone)."""
-    async with SessionLocal() as session:
-        owner = await session.scalar(select(User).where(User.username == "owner.one"))
-        assert owner is not None
-        session.add(
-            User(
-                business_id=owner.business_id,
-                username=f"{role.value}.one",
-                name=f"{role.value.title()} One",
-                password_hash=hash_password("staff-pass-1"),
-                role=role,
-            )
+    """Add a person with the shop's default Manager (password) or Cashier (PIN) role, and log them in."""
+    roles = (await client.get("/api/v1/team/roles", headers=bearer(owner_tokens))).json()
+    role_id = next(r["id"] for r in roles if r["name"].lower() == role.value)
+    body: dict[str, object] = {
+        "username": f"{role.value}.one",
+        "name": f"{role.value.title()} One",
+        "role_id": role_id,
+    }
+    if role == Role.Cashier:
+        body["pin"] = "4321"
+    else:
+        body["password"] = "staff-pass-1"
+    created = await client.post("/api/v1/team/users", json=body, headers=bearer(owner_tokens))
+    assert created.status_code == 201, created.text
+    if role == Role.Cashier:
+        response = await client.post("/api/v1/auth/pin", json={"pin": "4321"}, headers=bearer(owner_tokens))
+    else:
+        response = await client.post(
+            "/api/v1/auth/login", json={"login": f"{role.value}.one", "password": "staff-pass-1"}
         )
-        await session.commit()
-    response = await client.post(
-        "/api/v1/auth/login", json={"login": f"{role.value}.one", "password": "staff-pass-1"}
-    )
     assert response.status_code == 200, response.text
-    return response.json()
+    tokens: dict[str, str] = response.json()
+    return tokens
 
 
 async def test_owner_reads_and_edits_business(client: AsyncClient) -> None:

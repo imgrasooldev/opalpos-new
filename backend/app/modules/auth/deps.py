@@ -48,6 +48,7 @@ async def get_current_user(
     request.state.business_id = user.business_id
     request.state.user_id = user.id
     request.state.admin_view = None
+    request.state.via_user_id = uuid.UUID(str(payload["via"])) if "via" in payload else None
     if "imp" in payload:
         await _start_admin_view(request, session, payload)
     else:
