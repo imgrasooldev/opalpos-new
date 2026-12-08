@@ -93,9 +93,7 @@ async def stats(session: AsyncSession) -> PlatformStats:
                     Business.subscription_status
                 )
             )
-        )
-        .tuples()
-        .all()
+        ).all()
     )
     status_counts = {status.value: int(counts.get(status.value, 0)) for status in SubscriptionStatus}
 
