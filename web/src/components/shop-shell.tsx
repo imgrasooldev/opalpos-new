@@ -213,10 +213,11 @@ function MaintenanceBanner() {
     fetch("/api/platform")
       .then((response) => (response.ok ? response.json() : null))
       .then((status) => {
-        if (active) setBanner(status?.banner ?? null);
+        if (!active) return;
+        setHidden(sessionStorage.getItem("opalpos-banner-hidden"));
+        setBanner(status?.banner ?? null);
       })
       .catch(() => null);
-    setHidden(sessionStorage.getItem("opalpos-banner-hidden"));
     return () => {
       active = false;
     };
