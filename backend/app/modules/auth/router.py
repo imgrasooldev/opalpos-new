@@ -4,6 +4,7 @@ from app.core.config import get_settings
 from app.core.mailer import send_email
 from app.modules.auth import service
 from app.modules.auth.deps import CurrentUser, SessionDep
+from app.modules.auth.models import Role, User
 from app.modules.auth.schemas import (
     AdminView,
     ForgotPasswordRequest,
@@ -17,6 +18,9 @@ from app.modules.auth.schemas import (
 )
 from app.modules.billing import service as billing
 from app.modules.business.models import Business
+from app.modules.team.models import BusinessRole
+from app.modules.team.permissions import permissions_of
+from app.modules.team.schemas import PinLogin
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -67,9 +71,26 @@ async def reset_password(data: ResetPasswordRequest, session: SessionDep) -> Non
     await service.reset_password(session, data.login, data.code, data.password)
 
 
+@router.post("/pin", response_model=TokenResponse)
+async def pin_login(
+    data: PinLogin, user: CurrentUser, request: Request, session: SessionDep
+) -> TokenResponse:
+    """Switch the person on this device with a 4-digit PIN. Needs the device's current session."""
+    return await service.pin_switch(
+        session, user, getattr(request.state, "via_user_id", None), data.pin, data.device_name
+    )
+
+
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser, request: Request, session: SessionDep) -> UserOut:
     out = UserOut.model_validate(user)
+    out.permissions = await permissions_of(session, user)
+    out.has_pin = user.pin_hash is not None
+    role = await session.get(BusinessRole, user.role_id) if user.role_id else None
+    out.role_name = "Owner" if user.role == Role.Owner else (role.name if role else user.role.value.title())
+    via_id = getattr(request.state, "via_user_id", None)
+    via = await session.get(User, via_id) if via_id else None
+    out.device_admin = via.name if via else None
     business = await session.get(Business, user.business_id)
     out.subscription = await billing.brief(session, business) if business else None
     view = getattr(request.state, "admin_view", None)

@@ -1,0 +1,66 @@
+"""What a shop user may do. The owner may do everything; everyone else gets their role's permissions."""
+
+from collections.abc import Awaitable, Callable
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.modules.auth.deps import CurrentUser, SessionDep
+from app.modules.auth.models import Role, User
+from app.modules.team.models import BusinessRole
+
+# Module -> actions. A permission key is "<module>.<action>", e.g. "users.add".
+# New modules (sales, products, ...) add their rows here.
+MODULES: dict[str, tuple[str, list[str]]] = {
+    "users": ("Users", ["view", "add", "edit", "delete"]),
+    "roles": ("Roles", ["view", "add", "edit", "delete"]),
+    "branches": ("Branches", ["add", "edit"]),
+    "settings": ("Business settings", ["edit"]),
+    "billing": ("Plan & billing", ["view"]),
+}
+
+ALL_PERMISSIONS = [f"{module}.{action}" for module, (_, actions) in MODULES.items() for action in actions]
+
+# Every new shop starts with these; it can change or delete them.
+DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
+    ("Manager", ["branches.edit", "users.view"], False),
+    ("Cashier", [], True),
+]
+_LEGACY = {Role.Manager: DEFAULT_ROLES[0][1], Role.Cashier: DEFAULT_ROLES[1][1]}
+
+
+def default_roles(business_id: object) -> list[BusinessRole]:
+    return [
+        BusinessRole(business_id=business_id, name=name, permissions=list(perms), pin_login=pin)
+        for name, perms, pin in DEFAULT_ROLES
+    ]
+
+
+async def permissions_of(session: AsyncSession, user: User) -> list[str]:
+    if user.role == Role.Owner:
+        return list(ALL_PERMISSIONS)
+    if user.role_id is None:
+        return list(_LEGACY.get(user.role, []))
+    role = await session.get(BusinessRole, user.role_id)
+    return [p for p in (role.permissions if role else []) if p in ALL_PERMISSIONS]
+
+
+async def can(session: AsyncSession, user: User, permission: str) -> bool:
+    return permission in await permissions_of(session, user)
+
+
+def require_permission(permission: str) -> Callable[..., Awaitable[User]]:
+    """Dependency: the current shop user must have this permission."""
+
+    async def check(user: CurrentUser, session: SessionDep) -> User:
+        if not await can(session, user, permission):
+            raise AppError(403, "forbidden", "You don't have permission to do this.")
+        return user
+
+    return check
+
+
+def allowed(permission: str) -> object:
+    """Depends() for a route signature: Annotated[User, allowed("users.view")]."""
+    return Depends(require_permission(permission))

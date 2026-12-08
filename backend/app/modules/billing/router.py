@@ -4,10 +4,10 @@ from fastapi import APIRouter
 
 from app.core.errors import AppError
 from app.modules.auth.deps import CurrentUser, SessionDep
-from app.modules.auth.models import Role
 from app.modules.billing import invoices, service
 from app.modules.billing.schemas import PlanOut, ShopInvoice, SubscriptionOut
 from app.modules.business.service import get_business
+from app.modules.team.permissions import can
 
 router = APIRouter(prefix="/subscription", tags=["billing"])
 
@@ -25,7 +25,7 @@ async def plans(_: CurrentUser, session: SessionDep) -> list[PlanOut]:
 
 @router.get("/invoices", response_model=list[ShopInvoice])
 async def my_invoices(user: CurrentUser, session: SessionDep) -> list[ShopInvoice]:
-    """The shop's bills from OpalPOS (owners only), newest first."""
-    if user.role != Role.Owner:
-        raise AppError(403, "forbidden", "Only the owner can see invoices.")
+    """The shop's bills from OpalPOS (needs billing.view), newest first."""
+    if not await can(session, user, "billing.view"):
+        raise AppError(403, "forbidden", "You don't have permission to see the shop's bills.")
     return await invoices.shop_invoices(session, user.business_id)

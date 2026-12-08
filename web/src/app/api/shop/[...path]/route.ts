@@ -18,6 +18,8 @@ const ALLOWED = [
   /^notifications$/,
   /^notifications\/read-all$/,
   /^notifications\/[0-9a-f-]{36}\/read$/,
+  /^team\/(permissions|roles|users|admins)$/,
+  /^team\/(roles|users)\/[0-9a-f-]{36}$/,
 ];
 
 async function forward(

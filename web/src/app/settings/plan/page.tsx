@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { DownloadDataCard } from "@/components/download-data";
-import { ShopShell, useShop, type Subscription } from "@/components/shop-shell";
+import { can, ShopShell, useShop, type Subscription } from "@/components/shop-shell";
 
 type Plan = {
   id: string;
@@ -81,9 +81,10 @@ export default function PlanPage() {
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [invoices, setInvoices] = useState<Invoice[] | null>(null);
   const isOwner = me?.role === "owner";
+  const seesBills = can(me, "billing.view");
 
   useEffect(() => {
-    if (!isOwner) return;
+    if (!seesBills) return;
     let active = true;
     request<Invoice[]>("GET", "subscription/invoices").then(
       ({ data }) => active && setInvoices(data ?? []),
@@ -91,7 +92,7 @@ export default function PlanPage() {
     return () => {
       active = false;
     };
-  }, [request, isOwner]);
+  }, [request, seesBills]);
 
   useEffect(() => {
     let active = true;
@@ -211,7 +212,7 @@ export default function PlanPage() {
           </Card>
         </div>
 
-        {isOwner && invoices && invoices.length > 0 && (
+        {seesBills && invoices && invoices.length > 0 && (
           <Card title="Invoices" subtitle="Bills from OpalPOS" flush>
             <ul className="divide-y divide-slate-100">
               {invoices.map((invoice) => {

@@ -7,7 +7,7 @@ import { DownloadDataCard } from "@/components/download-data";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, TimezoneSelect } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
-import { ShopShell, useShop } from "@/components/shop-shell";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
 
 type Business = {
   id: string;
@@ -27,7 +27,8 @@ export default function BusinessSettingsPage() {
   const feedback = useFeedback();
   const [business, setBusiness] = useState<Business | null>(null);
   const [busy, setBusy] = useState(false);
-  const canEdit = me?.role === "owner";
+  const canEdit = can(me, "settings.edit");
+  const isOwner = me?.role === "owner";
 
   useEffect(() => {
     request<Business>("GET", "business").then(({ data }) => setBusiness(data));
@@ -141,7 +142,7 @@ export default function BusinessSettingsPage() {
               </button>
             </Card>
           )}
-          {canEdit && <DownloadDataCard />}
+          {isOwner && <DownloadDataCard />}
           <Card title="Coming next" subtitle="More settings arrive with sales">
             <ul className="space-y-3 text-sm">
               {[

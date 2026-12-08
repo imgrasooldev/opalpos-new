@@ -3,8 +3,9 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, TimestampMixin
@@ -18,7 +19,12 @@ class Role(enum.StrEnum):
 
 class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
-    __table_args__ = (UniqueConstraint("username"), UniqueConstraint("email"), UniqueConstraint("phone"))
+    __table_args__ = (
+        UniqueConstraint("username"),
+        UniqueConstraint("email"),
+        UniqueConstraint("phone"),
+        UniqueConstraint("business_id", "pin_hash", name="uq_users_business_pin"),
+    )
 
     business_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
@@ -28,10 +34,19 @@ class User(IdMixin, TimestampMixin, Base):
     email: Mapped[str | None] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(30))
     password_hash: Mapped[str] = mapped_column(String(255))
+    # HMAC of the 4-digit PIN (see app.modules.team.service.pin_digest), unique within the shop.
     pin_hash: Mapped[str | None] = mapped_column(String(255))
+    # owner, or manager / cashier for staff (password login or PIN only, kept in step with role_id).
     role: Mapped[Role] = mapped_column(
         Enum(Role, name="user_role", values_callable=lambda roles: [r.value for r in roles])
     )
+    role_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("business_roles.id", ondelete="SET NULL"), index=True
+    )
+    commission_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    # Wrong PINs typed on devices this user opened; too many locks the PIN pad for a while.
+    pin_failures: Mapped[int] = mapped_column(default=0, server_default="0")
+    pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -44,6 +59,8 @@ class RefreshToken(IdMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     device_name: Mapped[str | None] = mapped_column(String(100))
+    # Set for a PIN switch: the password user who opened this device.
+    via_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
