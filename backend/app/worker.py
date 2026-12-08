@@ -64,3 +64,9 @@ def delete_old_notifications() -> str:
 def enforce_overdue() -> str:
     """Overdue bills: the shop becomes "payment due", gets reminders, then is blocked ("unpaid")."""
     return asyncio.run(jobs.run_recorded("enforce_overdue", jobs.enforce_overdue))
+
+
+@celery_app.task
+def delete_closed_shops() -> str:
+    """Delete shops whose deletion date (set by a SaaS admin) has passed."""
+    return asyncio.run(jobs.run_recorded("delete_closed_shops", jobs.delete_closed_shops))

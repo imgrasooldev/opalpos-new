@@ -133,6 +133,7 @@ class BusinessRow(BaseModel):
     plan_name: str | None = None
     subscription_status: str = "active"
     trial_ends_at: datetime | None = None
+    delete_after: datetime | None = None
 
 
 class BusinessPage(BaseModel):
@@ -242,3 +243,7 @@ class OwnerSession(BaseModel):
 
 class SignedOut(BaseModel):
     sessions: int
+
+
+class DeletionSchedule(BaseModel):
+    days: int = Field(default=30, ge=1, le=90)

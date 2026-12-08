@@ -26,6 +26,8 @@ class Business(IdMixin, TimestampMixin, Base):
     plan_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("plans.id", ondelete="SET NULL"), index=True)
     subscription_status: Mapped[str] = mapped_column(String(20), default="active", server_default="active")
     trial_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Closing shop: everything is deleted after this time (SaaS admin can cancel before then).
+    delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     branches: Mapped[list[Branch]] = relationship(back_populates="business")
 

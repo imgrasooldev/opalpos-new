@@ -101,6 +101,57 @@ function BusinessDetailView() {
     }
   }
 
+  async function downloadData() {
+    if (!business) return;
+    const response = await fetch(`/api/admin/businesses/${business.id}/export`);
+    if (!response.ok) {
+      feedback.toast("Could not download the data.", "error");
+      return;
+    }
+    const name =
+      /filename="([^"]+)"/.exec(
+        response.headers.get("content-disposition") ?? "",
+      )?.[1] ?? "opalpos-data.zip";
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function scheduleDeletion() {
+    if (!business) return;
+    const ok = await feedback.confirm({
+      title: `Delete ${business.name} in 30 days?`,
+      message:
+        "The owner gets an email with the date and can download their data until then. After that the shop, its staff, branches and tickets are deleted for good. OpalPOS invoices and payments stay for the books.",
+      confirmLabel: "Delete in 30 days",
+      danger: true,
+    });
+    if (!ok) return;
+    const { error } = await sendAdmin("POST", `businesses/${business.id}/deletion`, {
+      days: 30,
+    });
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast("Deletion scheduled. The owner has been emailed.");
+    await reload();
+  }
+
+  async function cancelDeletion() {
+    if (!business) return;
+    const { error } = await sendAdmin("DELETE", `businesses/${business.id}/deletion`);
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast("Deletion canceled");
+    await reload();
+  }
+
   async function signOutEveryone() {
     if (!business) return;
     const ok = await feedback.confirm({
@@ -216,6 +267,29 @@ function BusinessDetailView() {
                 subtitle="Take care: these affect the whole shop"
               >
                 <div className="space-y-3">
+                  {business.delete_after && (
+                    <div className="rounded-xl bg-rose-50 px-3 py-3 text-sm text-rose-700">
+                      <p className="font-semibold">
+                        Will be deleted on {formatDate(business.delete_after)}
+                      </p>
+                      {admin?.role === "super_admin" && (
+                        <button
+                          type="button"
+                          onClick={cancelDeletion}
+                          className="mt-1 font-semibold text-rose-700 underline"
+                        >
+                          Cancel deletion
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <DangerButton
+                    icon="external"
+                    label="Download shop data"
+                    hint="ZIP of CSV files: details, staff, tickets, bills"
+                    onClick={downloadData}
+                    tone="accent"
+                  />
                   <DangerButton
                     icon="pause"
                     label={
@@ -237,6 +311,14 @@ function BusinessDetailView() {
                     hint="Ends every login on every device"
                     onClick={signOutEveryone}
                   />
+                  {admin?.role === "super_admin" && !business.delete_after && (
+                    <DangerButton
+                      icon="clock"
+                      label="Delete in 30 days"
+                      hint="For a closing shop: the owner can take their data first"
+                      onClick={scheduleDeletion}
+                    />
+                  )}
                   {admin?.role === "super_admin" && (
                     <DeleteBusiness
                       business={business}

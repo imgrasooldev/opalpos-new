@@ -62,6 +62,7 @@ OPEN_WHEN_BLOCKED = {
     "/api/v1/subscription/plans",
     "/api/v1/notifications",
     "/api/v1/notifications/read-all",
+    "/api/v1/business/export",
 }
 
 

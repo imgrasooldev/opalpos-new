@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
 from app.modules.auth.deps import CurrentUser, ManagerUser, OwnerUser, SessionDep
 from app.modules.business import service
@@ -18,6 +18,22 @@ async def get_business(user: CurrentUser, session: SessionDep) -> BusinessOut:
 async def update_business(data: BusinessUpdate, user: OwnerUser, session: SessionDep) -> BusinessOut:
     """Owner only."""
     return BusinessOut.model_validate(await service.update_business(session, user, data))
+
+
+@router.get("/business/export")
+async def export_business(user: OwnerUser, session: SessionDep) -> Response:
+    """Owner only: the shop's data as a ZIP of CSV files. Works even when the plan has ended."""
+    from app.modules.business import export
+    from app.modules.business.models import Business
+
+    data = await export.export_zip(session, user.business_id, include_internal=False)
+    business = await session.get(Business, user.business_id)
+    assert business is not None
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{export.file_name(business)}"'},
+    )
 
 
 @router.get("/branches", response_model=list[BranchOut])
