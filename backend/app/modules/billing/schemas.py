@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-StatusName = Literal["trialing", "active", "past_due", "expired", "canceled"]
+StatusName = Literal["trialing", "active", "past_due", "expired", "canceled", "unpaid"]
 
 
 class PlanOut(BaseModel):

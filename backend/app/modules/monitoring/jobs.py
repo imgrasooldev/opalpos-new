@@ -17,6 +17,7 @@ JOBS: dict[str, tuple[str, int]] = {
     "expire_trials": ("End finished free trials", 3600),
     "remind_trials_ending": ("Remind shops their trial ends soon", 21600),
     "delete_old_notifications": ("Delete old read notifications", 86400),
+    "enforce_overdue": ("Overdue bills: payment due, reminders, block", 3600),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -104,3 +105,9 @@ async def delete_old_notifications(session: AsyncSession) -> str:
     from app.modules.notifications.service import delete_old
 
     return f"Deleted {await delete_old(session)} read notifications"
+
+
+async def enforce_overdue(session: AsyncSession) -> str:
+    from app.modules.billing.invoices import enforce_overdue as enforce
+
+    return await enforce(session)

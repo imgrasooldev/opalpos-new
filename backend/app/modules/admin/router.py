@@ -122,7 +122,7 @@ async def businesses(
     session: SessionDep,
     search: Annotated[str | None, Query(max_length=100)] = None,
     status: Literal["active", "suspended"] | None = None,
-    plan_status: Literal["trialing", "active", "past_due", "expired", "canceled"] | None = None,
+    plan_status: Literal["trialing", "active", "past_due", "expired", "canceled", "unpaid"] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> BusinessPage:

@@ -56,6 +56,7 @@ const STATUS_TEXT: Record<Subscription["status"], string> = {
   trialing: "Free trial",
   active: "Active",
   past_due: "Payment due",
+  unpaid: "Paused: bill overdue",
   expired: "Trial ended",
   canceled: "Canceled",
 };
@@ -156,10 +157,9 @@ export default function PlanPage() {
                 )}
                 {ended && (
                   <p className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">
-                    {sub.status === "expired"
-                      ? "Your free trial has ended."
-                      : "Your plan has ended."}{" "}
-                    Your data is safe; choose a plan below to start again.
+                    {sub.status === "unpaid"
+                      ? "Your bill is overdue, so the shop is paused. Your data is safe; pay the open invoice below to start again."
+                      : `${sub.status === "expired" ? "Your free trial has ended." : "Your plan has ended."} Your data is safe; choose a plan below to start again.`}
                   </p>
                 )}
               </>

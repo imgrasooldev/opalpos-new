@@ -25,7 +25,7 @@ export type Me = {
 };
 
 export type SubscriptionStatus =
-  "trialing" | "active" | "past_due" | "expired" | "canceled";
+  "trialing" | "active" | "past_due" | "unpaid" | "expired" | "canceled";
 
 export type Subscription = {
   status: SubscriptionStatus;
@@ -324,7 +324,10 @@ function PlanBanner({
   } else if (status === "past_due") {
     urgent = true;
     text =
-      "Your last payment didn't go through. Please update your payment to keep using OpalPOS.";
+      "A bill is overdue. Please pay it to keep using OpalPOS.";
+  } else if (status === "unpaid") {
+    urgent = true;
+    text = "Your bill is overdue, so the shop is paused. Pay it to start again.";
   } else if (status === "expired" || status === "canceled") {
     urgent = true;
     text =
@@ -364,23 +367,29 @@ function PlanBanner({
 /** Instead of the page, when the trial or plan has ended. */
 function PlanEnded({ subscription }: { subscription: Subscription }) {
   const trial = subscription.status === "expired";
+  const unpaid = subscription.status === "unpaid";
   return (
     <div className="mx-auto max-w-lg rounded-2xl bg-white p-8 text-center shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70">
       <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
         <Icon name="card" className="h-7 w-7" />
       </span>
       <h2 className="mt-5 text-xl font-bold text-navy">
-        {trial ? "Your free trial has ended" : "Your plan has ended"}
+        {unpaid
+          ? "Your shop is paused: bill overdue"
+          : trial
+            ? "Your free trial has ended"
+            : "Your plan has ended"}
       </h2>
       <p className="mt-2 text-sm text-muted">
-        Your data is safe. Choose a plan to keep selling with OpalPOS —
-        everything will be just as you left it.
+        {unpaid
+          ? "Your data is safe. Pay the open bill and the shop opens again, just as you left it."
+          : "Your data is safe. Choose a plan to keep selling with OpalPOS — everything will be just as you left it."}
       </p>
       <Link
         href={PLAN_PAGE}
         className="mt-6 inline-flex h-11 items-center rounded-xl bg-accent px-6 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
       >
-        See plans
+        {unpaid ? "See bill" : "See plans"}
       </Link>
       <p className="mt-4 text-sm text-muted">
         Questions?{" "}

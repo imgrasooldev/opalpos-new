@@ -76,6 +76,12 @@ async def _check_subscription(request: Request, session: AsyncSession, user: Use
             raise AppError(
                 402, "trial_ended", "Your free trial has ended. Choose a plan to keep using OpalPOS."
             )
+        if business.subscription_status == SubscriptionStatus.Unpaid:
+            raise AppError(
+                402,
+                "subscription_unpaid",
+                "Your OpalPOS bill is overdue, so the shop is paused. Pay it to start again.",
+            )
         raise AppError(
             402, "subscription_ended", "Your OpalPOS plan has ended. Choose a plan to start again."
         )

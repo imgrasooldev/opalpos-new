@@ -22,6 +22,7 @@ STATUS_LABELS = {
     "past_due": "Payment due",
     "expired": "Trial ended",
     "canceled": "Canceled",
+    "unpaid": "Blocked: unpaid",
 }
 
 

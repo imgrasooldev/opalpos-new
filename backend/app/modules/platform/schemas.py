@@ -16,6 +16,8 @@ class PlatformSettingsOut(BaseModel):
     banner_message: str
     banner_level: BannerLevel
     banner_link: str | None
+    past_due_after_days: int
+    block_after_days: int
     updated_at: datetime | None = None
     updated_by: str | None = None
 
@@ -28,6 +30,8 @@ class PlatformSettingsUpdate(BaseModel):
     banner_message: str | None = Field(default=None, max_length=300)
     banner_level: BannerLevel | None = None
     banner_link: str | None = Field(default=None, max_length=255)
+    past_due_after_days: int | None = Field(default=None, ge=0, le=60)
+    block_after_days: int | None = Field(default=None, ge=1, le=180)
 
 
 class Banner(BaseModel):

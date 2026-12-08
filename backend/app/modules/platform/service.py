@@ -36,6 +36,8 @@ LABELS = {
     "banner_message": "banner message",
     "banner_level": "banner level",
     "banner_link": "banner link",
+    "past_due_after_days": "payment due after (days late)",
+    "block_after_days": "block after (days late)",
 }
 
 
@@ -49,6 +51,8 @@ def _defaults() -> dict[str, Any]:
         "banner_message": "",
         "banner_level": "info",
         "banner_link": None,
+        "past_due_after_days": 3,
+        "block_after_days": 30,
     }
 
 
@@ -82,6 +86,8 @@ async def update_platform_settings(
         "banner_enabled",
         "banner_message",
         "banner_level",
+        "past_due_after_days",
+        "block_after_days",
     ):
         if key in changes and changes[key] is None:
             del changes[key]
@@ -90,6 +96,8 @@ async def update_platform_settings(
         if plan is None:
             raise AppError(422, "unknown_plan", "That plan doesn't exist.")
     after = {**current, **changes}
+    if after["block_after_days"] <= after["past_due_after_days"]:
+        raise AppError(422, "bad_overdue_days", 'Blocking must come after "payment due".')
     if after["banner_enabled"] and not after["banner_message"]:
         raise AppError(422, "banner_message_needed", "Write the banner message first.")
     changed = [key for key, value in changes.items() if current[key] != value]

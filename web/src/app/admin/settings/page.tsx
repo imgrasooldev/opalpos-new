@@ -20,6 +20,8 @@ type Settings = {
   signups_open: boolean;
   trial_days: number;
   trial_plan_code: string;
+  past_due_after_days: number;
+  block_after_days: number;
   banner_enabled: boolean;
   banner_message: string;
   banner_level: "info" | "warning" | "critical";
@@ -195,6 +197,18 @@ function GeneralTab({
     );
   }
 
+  async function submitOverdue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    await save(
+      {
+        past_due_after_days: Number(form.get("past_due_after_days")),
+        block_after_days: Number(form.get("block_after_days")),
+      },
+      "Overdue settings saved",
+    );
+  }
+
   if (!settings) {
     return <div className="h-64 animate-pulse rounded-2xl bg-slate-100" />;
   }
@@ -269,6 +283,46 @@ function GeneralTab({
                 ))}
               </select>
             </label>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <LastChange settings={settings} />
+            {canEdit && <SaveButton busy={busy} />}
+          </div>
+        </form>
+      </Card>
+
+      <Card
+        title="Overdue bills"
+        subtitle="Checked every hour. The owner gets an email at each step."
+      >
+        <form
+          key={`${settings.past_due_after_days}-${settings.block_after_days}`}
+          onSubmit={submitOverdue}
+          className="space-y-4"
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextInput
+              label="“Payment due” after (days late)"
+              name="past_due_after_days"
+              type="number"
+              min={0}
+              max={60}
+              required
+              defaultValue={settings.past_due_after_days}
+              disabled={!canEdit}
+              hint="The shop still works; reminders at 7 and 14 days"
+            />
+            <TextInput
+              label="Block the shop after (days late)"
+              name="block_after_days"
+              type="number"
+              min={1}
+              max={180}
+              required
+              defaultValue={settings.block_after_days}
+              disabled={!canEdit}
+              hint="Last notice a week before. Paying opens it again."
+            />
           </div>
           <div className="flex items-center justify-between gap-3">
             <LastChange settings={settings} />
