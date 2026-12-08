@@ -38,7 +38,7 @@ async def test_full_conversation(client: AsyncClient, monkeypatch) -> None:  # t
 
     page = (await client.get(f"{A}?status=open", headers=admin)).json()
     assert page["total"] == 2
-    assert page["counts"] == {"open": 2, "waiting": 0, "closed": 0}
+    assert page["counts"] == {"open": 2, "waiting": 0, "closed": 0, "overdue": 0}
     assert page["items"][0]["business_name"]
 
     # A private note never reaches the shop.
