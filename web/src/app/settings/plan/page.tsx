@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
+import { DownloadDataCard } from "@/components/download-data";
 import { ShopShell, useShop, type Subscription } from "@/components/shop-shell";
 
 type Plan = {
@@ -332,6 +333,8 @@ export default function PlanPage() {
             );
           })}
         </div>
+
+        {isOwner && <DownloadDataCard />}
       </div>
     </ShopShell>
   );

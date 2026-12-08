@@ -13,7 +13,7 @@ const ALLOWED = [
   /^emails\/test$/,
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
-  new RegExp(`^businesses/${ID}/(owner|owner/password|sign-out|activity)$`),
+  new RegExp(`^businesses/${ID}/(owner|owner/password|sign-out|activity|export|deletion)$`),
   /^auth\/2fa\/(setup|enable|disable|recovery-codes)$/,
   /^admins$/,
   /^plans$/,

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Response, status
 
 from app.modules.admin import account, health, search, service, team
+from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
     ActionOut,
@@ -21,6 +22,7 @@ from app.modules.admin.schemas import (
     BusinessRow,
     BusinessUpdate,
     CodeRequest,
+    DeletionSchedule,
     OwnerSession,
     OwnerUpdate,
     PasswordChange,
@@ -35,6 +37,8 @@ from app.modules.auth.deps import SessionDep
 from app.modules.billing import admin as billing_admin
 from app.modules.billing import reports
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, ReportOut, SubscriptionUpdate
+from app.modules.business import export
+from app.modules.business.models import Business
 
 router = APIRouter(prefix="/admin", tags=["saas admin"])
 
@@ -166,6 +170,34 @@ async def update_business(
 ) -> BusinessRow:
     """Edit details, or suspend (is_active=false) / re-activate. Suspended users cannot log in."""
     return await service.update_business(session, admin, business_id, data)
+
+
+@router.get("/businesses/{business_id}/export")
+async def export_business(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> Response:
+    """Everything about the shop as a ZIP of CSV files (with internal ticket notes)."""
+    data = await export.export_zip(session, business_id, include_internal=True)
+    business = await session.get(Business, business_id)
+    assert business is not None
+    audit(session, admin, "exported_data", None, business)
+    await session.commit()
+    return Response(
+        data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{export.file_name(business)}"'},
+    )
+
+
+@router.post("/businesses/{business_id}/deletion", response_model=BusinessDetail)
+async def schedule_deletion(
+    business_id: uuid.UUID, data: DeletionSchedule, admin: SuperAdmin, session: SessionDep
+) -> BusinessDetail:
+    """Closing shop: everything is deleted after `days` (default 30). The owner is emailed."""
+    return await service.schedule_deletion(session, admin, business_id, data.days)
+
+
+@router.delete("/businesses/{business_id}/deletion", response_model=BusinessDetail)
+async def cancel_deletion(business_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> BusinessDetail:
+    return await service.cancel_deletion(session, admin, business_id)
 
 
 @router.delete("/businesses/{business_id}", status_code=status.HTTP_204_NO_CONTENT)

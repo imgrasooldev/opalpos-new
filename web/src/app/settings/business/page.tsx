@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
+import { DownloadDataCard } from "@/components/download-data";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, TimezoneSelect } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -140,6 +141,7 @@ export default function BusinessSettingsPage() {
               </button>
             </Card>
           )}
+          {canEdit && <DownloadDataCard />}
           <Card title="Coming next" subtitle="More settings arrive with sales">
             <ul className="space-y-3 text-sm">
               {[

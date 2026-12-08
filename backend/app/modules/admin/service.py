@@ -306,12 +306,40 @@ async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id
 
 
 async def delete_business(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> None:
-    """Delete a business with its users, branches and tokens. The activity log keeps its name."""
+    """Delete a business and all its data now. The activity log keeps its name."""
     business = await _get_business(session, business_id)
+    await purge_business(session, business, admin_id=admin.id, actor=admin.name)
+    await session.commit()
+
+
+async def purge_business(
+    session: AsyncSession,
+    business: Business,
+    *,
+    admin_id: uuid.UUID | None,
+    actor: str,
+    detail: str | None = None,
+) -> None:
+    """Delete the shop with its users, branches, tokens, tickets and notifications.
+
+    Kept, without the link to the shop: OpalPOS invoices and payments (the books need them),
+    plan history and the audit log, which keep the shop's name. The caller commits.
+    """
+    from app.modules.auth.models import PasswordResetCode
+    from app.modules.notifications.models import Notification
+    from app.modules.platform.models import FeatureFlagShop
+    from app.modules.support.models import Ticket, TicketMessage
+
     history.record_deleted(session, business, await history.snapshot(session, business))
     user_ids = list(await session.scalars(select(User.id).where(User.business_id == business.id)))
+    ticket_ids = select(Ticket.id).where(Ticket.business_id == business.id)
+    await session.execute(delete(TicketMessage).where(TicketMessage.ticket_id.in_(ticket_ids)))
+    await session.execute(delete(Ticket).where(Ticket.business_id == business.id))
     if user_ids:
         await session.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(user_ids)))
+        await session.execute(delete(PasswordResetCode).where(PasswordResetCode.user_id.in_(user_ids)))
+        await session.execute(delete(Notification).where(Notification.user_id.in_(user_ids)))
+    await session.execute(delete(FeatureFlagShop).where(FeatureFlagShop.business_id == business.id))
     await session.execute(delete(User).where(User.business_id == business.id))
     await session.execute(delete(Branch).where(Branch.business_id == business.id))
     await session.execute(
@@ -319,15 +347,69 @@ async def delete_business(session: AsyncSession, admin: PlatformAdmin, business_
     )
     session.add(
         AdminAction(
-            admin_id=admin.id,
-            admin_name=admin.name,
+            admin_id=admin_id,
+            admin_name=actor,
             business_id=None,
             business_name=business.name,
             action="deleted_business",
+            detail=detail,
         )
     )
     await session.delete(business)
+
+
+async def schedule_deletion(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, days: int
+) -> BusinessDetail:
+    """Closing shop: delete everything after `days`. The owner is emailed and can download the data."""
+    from app.modules.notifications.service import Outbox, notify_owners
+
+    business = await _get_business(session, business_id)
+    business.delete_after = datetime.now(UTC) + timedelta(days=days)
+    when = f"{business.delete_after:%B %d, %Y}"
+    audit(session, admin, "scheduled_deletion", f"Data deleted on {when}", business)
+    outbox = Outbox()
+    await notify_owners(
+        session,
+        business.id,
+        kind="shop_deletion",
+        level="warning",
+        title=f"Your OpalPOS shop will be deleted on {when}",
+        body="All its data will be removed for good. Download a copy before then: "
+        "Settings > Plan & billing > Download your data. Contact support if this is a mistake.",
+        link="/settings/plan",
+        email=True,
+        outbox=outbox,
+    )
     await session.commit()
+    await outbox.send()
+    return await business_detail(session, business.id)
+
+
+async def cancel_deletion(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID
+) -> BusinessDetail:
+    business = await _get_business(session, business_id)
+    if business.delete_after is not None:
+        business.delete_after = None
+        audit(session, admin, "canceled_deletion", None, business)
+        await session.commit()
+    return await business_detail(session, business.id)
+
+
+async def delete_due_shops(session: AsyncSession) -> int:
+    """Daily job: delete shops whose deletion date has passed."""
+    due = list(
+        await session.scalars(
+            select(Business).where(
+                Business.delete_after.is_not(None), Business.delete_after < datetime.now(UTC)
+            )
+        )
+    )
+    for business in due:
+        await purge_business(session, business, admin_id=None, actor="OpalPOS", detail="Scheduled deletion")
+    await session.commit()
+    return len(due)
 
 
 async def business_activity(
@@ -433,6 +515,7 @@ async def rows(session: AsyncSession, businesses: list[Business]) -> list[Busine
             plan_name=plans[b.plan_id].name if b.plan_id in plans else None,
             subscription_status=b.subscription_status,
             trial_ends_at=as_utc(b.trial_ends_at),
+            delete_after=as_utc(b.delete_after),
         )
         for b in businesses
     ]

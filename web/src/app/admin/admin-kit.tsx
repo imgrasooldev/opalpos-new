@@ -43,6 +43,8 @@ export type BusinessRow = {
   plan_name: string | null;
   subscription_status: SubscriptionStatus;
   trial_ends_at: string | null;
+  /** Closing shop: everything is deleted after this time. */
+  delete_after: string | null;
 };
 
 export type BusinessPage = {
@@ -179,6 +181,11 @@ const ACTION_LABELS: Record<string, string> = {
   voided_invoice: "Voided an invoice",
   recorded_payment: "Recorded a payment",
   removed_payment: "Removed a payment",
+  deleted_business: "Deleted a business",
+  exported_data: "Downloaded the shop's data",
+  scheduled_deletion: "Set the shop to be deleted",
+  canceled_deletion: "Canceled the shop's deletion",
+  sent_test_email: "Sent a test email",
 };
 
 export function actionLabel(action: string) {
