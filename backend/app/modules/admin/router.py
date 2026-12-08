@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
-from app.modules.admin import account, service, team
+from app.modules.admin import account, search, service, team
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
     ActionOut,
@@ -49,6 +49,14 @@ async def login(data: AdminLoginRequest, session: SessionDep) -> AdminLoginRespo
 async def login_with_code(data: AdminMfaRequest, session: SessionDep) -> AdminLoginResponse:
     """Code step: 6-digit code from the authenticator app, or a recovery code."""
     return await account.login_with_code(session, data.mfa_token, data.code)
+
+
+@router.get("/search", response_model=search.SearchOut)
+async def search_everything(
+    admin: CurrentAdmin, session: SessionDep, q: Annotated[str, Query(max_length=100)] = ""
+) -> search.SearchOut:
+    """Shops, people, invoices (billing admins) and tickets, five of each."""
+    return await search.search(session, admin, q)
 
 
 @router.get("/auth/me", response_model=AdminOut)

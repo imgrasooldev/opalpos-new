@@ -49,6 +49,7 @@ export function AppShell({
   actions,
   notice,
   headerTools,
+  search,
   children,
 }: {
   badge?: string;
@@ -64,6 +65,8 @@ export function AppShell({
   notice?: ReactNode;
   /** Buttons left of the user menu, e.g. the notification bell. */
   headerTools?: ReactNode;
+  /** Replaces the "Search… (Soon)" placeholder. */
+  search?: ReactNode;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -196,16 +199,18 @@ export function AppShell({
           >
             <Icon name="menu" />
           </button>
-          <div
-            className="hidden h-11 w-80 items-center gap-2 rounded-xl bg-slate-100 px-3.5 text-sm text-slate-400 md:flex"
-            title="Search is coming soon"
-          >
-            <Icon name="search" className="h-[18px] w-[18px]" />
-            <span>Search…</span>
-            <span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400 shadow-sm">
-              Soon
-            </span>
-          </div>
+          {search ?? (
+            <div
+              className="hidden h-11 w-80 items-center gap-2 rounded-xl bg-slate-100 px-3.5 text-sm text-slate-400 md:flex"
+              title="Search is coming soon"
+            >
+              <Icon name="search" className="h-[18px] w-[18px]" />
+              <span>Search…</span>
+              <span className="ml-auto rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400 shadow-sm">
+                Soon
+              </span>
+            </div>
+          )}
           <div className="ml-auto flex items-center gap-2">
             {headerTools}
             <UserMenu user={user} initials={initials} onLogout={onLogout} />
