@@ -1,8 +1,8 @@
 """One search box for the SaaS admin: shops, people, invoices and tickets."""
 
 import re
-from urllib.parse import urlencode
 from typing import Literal
+from urllib.parse import urlencode
 
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, or_, select
