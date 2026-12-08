@@ -253,15 +253,27 @@ function navFor(admin: Admin | null): NavSection[] {
   ];
 }
 
+/**
+ * The signed-in admin, kept between page changes so the role-based menu (Billing, Reports,
+ * Admin team, Audit log) doesn't disappear and come back on every click. Refreshed on each page.
+ */
+let knownAdmin: Admin | null = null;
+
 /** Signed-in admin plus a JSON getter that sends the admin back to the login page on 401. */
 export function useAdmin() {
   const router = useRouter();
-  const [admin, setAdmin] = useState<Admin | null>(null);
+  const [admin, setAdminState] = useState<Admin | null>(knownAdmin);
+
+  const setAdmin = useCallback((value: Admin | null) => {
+    knownAdmin = value;
+    setAdminState(value);
+  }, []);
 
   const getJson = useCallback(
     async <T,>(path: string): Promise<T | null> => {
       const response = await fetch(`/api/admin/${path}`);
       if (response.status === 401) {
+        knownAdmin = null;
         router.replace("/admin/login");
         return null;
       }
@@ -271,17 +283,20 @@ export function useAdmin() {
   );
 
   useEffect(() => {
-    getJson<Admin>("auth/me").then(setAdmin);
-  }, [getJson]);
+    getJson<Admin>("auth/me").then((me) => {
+      if (me) setAdmin(me);
+    });
+  }, [getJson, setAdmin]);
 
   const logout = useCallback(async () => {
+    knownAdmin = null;
     await fetch("/api/admin/logout", { method: "POST" });
     router.replace("/admin/login");
   }, [router]);
 
   const refreshAdmin = useCallback(
     () => getJson<Admin>("auth/me").then(setAdmin),
-    [getJson],
+    [getJson, setAdmin],
   );
 
   return { admin, getJson, logout, refreshAdmin };
