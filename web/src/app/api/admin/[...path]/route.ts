@@ -8,6 +8,8 @@ const ALLOWED = [
   /^auth\/me$/,
   /^stats$/,
   /^search$/,
+  /^emails$/,
+  /^emails\/test$/,
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
   new RegExp(`^businesses/${ID}/(owner|owner/password|sign-out|activity)$`),

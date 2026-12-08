@@ -50,3 +50,15 @@ class JobRun(Base):
     last_detail: Mapped[str | None] = mapped_column(String(500))
     runs: Mapped[int] = mapped_column(default=0, server_default="0")
     failures: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class EmailLog(IdMixin, Base):
+    """Every email the app tried to send. No body: it can hold a password reset code."""
+
+    __tablename__ = "email_logs"
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    to: Mapped[str] = mapped_column(String(255), index=True)
+    subject: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(12))  # sent | failed | not_sent (no SMTP settings)
+    error: Mapped[str | None] = mapped_column(String(500))

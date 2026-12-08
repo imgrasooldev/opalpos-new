@@ -225,6 +225,9 @@ function navFor(admin: Admin | null): NavSection[] {
       { label: "Audit log", icon: "clock", href: "/admin/audit-log" },
     );
   }
+  if (canManageShops(admin)) {
+    system.push({ label: "Emails", icon: "mail", href: "/admin/emails" });
+  }
   system.push({ label: "Settings", icon: "settings", href: "/admin/settings" });
   return [
     { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
