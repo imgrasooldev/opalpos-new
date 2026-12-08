@@ -1,7 +1,7 @@
 """Support tickets: shops ask, the OpalPOS team answers. Each side is told about the other's replies."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -18,10 +18,12 @@ from app.modules.notifications.service import (
     notify_owners,
     notify_users,
 )
-from app.modules.support.models import Ticket, TicketMessage, TicketStatus
+from app.modules.support.models import CannedReply, Ticket, TicketMessage, TicketStatus
 from app.modules.support.schemas import (
     AdminMessageCreate,
     Assignee,
+    CannedReplyIn,
+    CannedReplyOut,
     MessageCreate,
     MessageOut,
     TicketCreate,
@@ -34,6 +36,16 @@ from app.modules.support.schemas import (
 FIRST_NUMBER = 1001
 NOT_FOUND = AppError(404, "not_found", "Ticket not found.")
 SUPPORT_ROLES = [AdminRole.SuperAdmin, AdminRole.Support]
+# How long a shop may wait for the team's answer (an open ticket), by priority.
+SLA_HOURS = {"urgent": 2, "high": 8, "normal": 24, "low": 48}
+
+
+def reply_due(ticket: Ticket) -> datetime | None:
+    if ticket.status != TicketStatus.Open:
+        return None
+    since = _utc(ticket.last_message_at)
+    assert since is not None
+    return since + timedelta(hours=SLA_HOURS.get(ticket.priority, 24))
 
 
 def _now() -> datetime:
@@ -187,21 +199,28 @@ async def list_admin_tickets(
             )
         ).all()
     )
+    now = _now()
+    open_tickets = (
+        await session.scalars(select(Ticket).where(*filters, Ticket.status == TicketStatus.Open))
+    ).all()
+    late = [t.id for t in open_tickets if (due := reply_due(t)) is not None and due < now]
     query = select(Ticket).where(*filters)
-    if status:
+    if status == "overdue":
+        query = query.where(Ticket.id.in_(late))
+    elif status:
         query = query.where(Ticket.status == status)
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    # Open tickets: longest wait first. Others: latest message first.
+    order = Ticket.last_message_at.asc() if status in ("open", "overdue") else Ticket.last_message_at.desc()
     tickets = list(
-        await session.scalars(
-            query.order_by(Ticket.last_message_at.desc()).offset((page - 1) * page_size).limit(page_size)
-        )
+        await session.scalars(query.order_by(order).offset((page - 1) * page_size).limit(page_size))
     )
     return TicketPage(
         items=await _rows(session, tickets, admin_view=True),
         total=total,
         page=page,
         page_size=page_size,
-        counts={s.value: counts.get(s.value, 0) for s in TicketStatus},
+        counts={**{s.value: counts.get(s.value, 0) for s in TicketStatus}, "overdue": len(late)},
     )
 
 
@@ -378,9 +397,51 @@ async def _rows(session: AsyncSession, tickets: list[Ticket], *, admin_view: boo
             if admin_view and t.assigned_admin_id
             else None,
             created_by_name=users.get(t.created_by_id) if t.created_by_id else None,
+            **(_sla(t) if admin_view else {}),
         )
         for t in tickets
     ]
+
+
+def _sla(ticket: Ticket) -> dict[str, object]:
+    due = reply_due(ticket)
+    return {
+        "waiting_since": _utc(ticket.last_message_at) if due else None,
+        "reply_due_at": due,
+        "overdue": bool(due and due < _now()),
+    }
+
+
+# ----- canned replies -----
+
+
+async def canned_replies(session: AsyncSession) -> list[CannedReplyOut]:
+    rows = await session.scalars(select(CannedReply).order_by(CannedReply.title))
+    return [CannedReplyOut.model_validate(r) for r in rows]
+
+
+async def save_canned_reply(
+    session: AsyncSession, admin: PlatformAdmin, data: CannedReplyIn, reply_id: uuid.UUID | None = None
+) -> CannedReplyOut:
+    if reply_id is None:
+        reply = CannedReply(title=data.title.strip(), body=data.body.strip(), updated_by=admin.name)
+        session.add(reply)
+    else:
+        found = await session.get(CannedReply, reply_id)
+        if found is None:
+            raise AppError(404, "not_found", "Ready reply not found.")
+        reply = found
+        reply.title, reply.body, reply.updated_by = data.title.strip(), data.body.strip(), admin.name
+    await session.commit()
+    await session.refresh(reply)
+    return CannedReplyOut.model_validate(reply)
+
+
+async def delete_canned_reply(session: AsyncSession, reply_id: uuid.UUID) -> None:
+    reply = await session.get(CannedReply, reply_id)
+    if reply is not None:
+        await session.delete(reply)
+        await session.commit()
 
 
 async def _detail(session: AsyncSession, ticket: Ticket, *, admin_view: bool) -> TicketDetail:

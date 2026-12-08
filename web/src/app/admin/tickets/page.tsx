@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -7,6 +8,7 @@ import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import {
   CATEGORY_LABELS,
+  ReplyDue,
   StatusBadge,
   when,
   type TicketRow,
@@ -20,10 +22,10 @@ type Page = {
   total: number;
   page: number;
   page_size: number;
-  counts: Record<TicketStatus, number>;
+  counts: Record<TicketStatus | "overdue", number>;
 };
 
-type Tab = TicketStatus | "";
+type Tab = TicketStatus | "overdue" | "";
 type Who = "" | "mine" | "unassigned";
 
 const PAGE_SIZE = 20;
@@ -42,7 +44,10 @@ function TicketsView() {
   const { admin, getJson, logout } = useAdmin();
   const [tab, setTab] = useState<Tab>(() => {
     const value = params.get("status");
-    return value === "open" || value === "waiting" || value === "closed"
+    return value === "open" ||
+      value === "waiting" ||
+      value === "closed" ||
+      value === "overdue"
       ? value
       : "open";
   });
@@ -72,6 +77,7 @@ function TicketsView() {
   const counts = page?.counts;
   const tabs: { key: Tab; label: string; count?: number }[] = [
     { key: "open", label: "Needs reply", count: counts?.open },
+    { key: "overdue", label: "Late", count: counts?.overdue },
     { key: "waiting", label: "Waiting for shop", count: counts?.waiting },
     { key: "closed", label: "Closed", count: counts?.closed },
     {
@@ -90,9 +96,17 @@ function TicketsView() {
       title="Support tickets"
       subtitle="Questions and problems from shops. Reply, assign, close."
       breadcrumb={["Admin", "Platform", "Support tickets"]}
+      actions={
+        <Link
+          href="/admin/tickets/replies"
+          className="inline-flex h-10 items-center rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/15"
+        >
+          Ready replies
+        </Link>
+      }
     >
       <Card flush>
-        <div className="flex flex-col gap-4 border-b border-slate-100 px-6 pt-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col gap-4 border-b border-slate-100 px-6 pt-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="flex gap-6 overflow-x-auto [scrollbar-width:none]">
             {tabs.map((t) => (
               <button
@@ -199,6 +213,7 @@ function TicketsView() {
                     <span className="text-slate-400">Not assigned</span>
                   )}
                 </span>
+                <ReplyDue ticket={t} />
                 <StatusBadge status={t.status} side="admin" />
               </button>
             </li>

@@ -59,6 +59,10 @@ class TicketRow(BaseModel):
     assigned_admin_id: uuid.UUID | None = None
     assigned_admin_name: str | None = None
     created_by_name: str | None = None
+    # Admin side only: open tickets wait for the team. Target depends on priority (SLA_HOURS).
+    waiting_since: datetime | None = None
+    reply_due_at: datetime | None = None
+    overdue: bool = False
 
 
 class TicketDetail(TicketRow):
@@ -77,3 +81,16 @@ class Assignee(BaseModel):
     id: uuid.UUID
     name: str
     role: str
+
+
+class CannedReplyIn(BaseModel):
+    title: str = Field(min_length=2, max_length=80)
+    body: str = Field(min_length=2, max_length=5000)
+
+
+class CannedReplyOut(CannedReplyIn):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    updated_by: str | None
+    updated_at: datetime

@@ -3,12 +3,14 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
-from app.modules.admin.deps import CurrentAdmin
+from app.modules.admin.deps import CurrentAdmin, SupportAdmin
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.support import service
 from app.modules.support.schemas import (
     AdminMessageCreate,
     Assignee,
+    CannedReplyIn,
+    CannedReplyOut,
     MessageCreate,
     TicketCreate,
     TicketDetail,
@@ -54,7 +56,7 @@ async def close(ticket_id: uuid.UUID, user: CurrentUser, session: SessionDep) ->
 async def admin_tickets(
     admin: CurrentAdmin,
     session: SessionDep,
-    status: Literal["open", "waiting", "closed"] | None = None,
+    status: Literal["open", "waiting", "closed", "overdue"] | None = None,
     mine: bool = False,
     unassigned: bool = False,
     search: Annotated[str | None, Query(max_length=100)] = None,
@@ -76,6 +78,29 @@ async def admin_tickets(
 @router.get("/admin/tickets/assignees", response_model=list[Assignee])
 async def ticket_assignees(_: CurrentAdmin, session: SessionDep) -> list[Assignee]:
     return await service.assignees(session)
+
+
+@router.get("/admin/tickets/replies", response_model=list[CannedReplyOut])
+async def canned_replies(_: CurrentAdmin, session: SessionDep) -> list[CannedReplyOut]:
+    """Ready answers for the reply box."""
+    return await service.canned_replies(session)
+
+
+@router.post("/admin/tickets/replies", response_model=CannedReplyOut, status_code=status.HTTP_201_CREATED)
+async def add_canned_reply(data: CannedReplyIn, admin: SupportAdmin, session: SessionDep) -> CannedReplyOut:
+    return await service.save_canned_reply(session, admin, data)
+
+
+@router.patch("/admin/tickets/replies/{reply_id}", response_model=CannedReplyOut)
+async def edit_canned_reply(
+    reply_id: uuid.UUID, data: CannedReplyIn, admin: SupportAdmin, session: SessionDep
+) -> CannedReplyOut:
+    return await service.save_canned_reply(session, admin, data, reply_id)
+
+
+@router.delete("/admin/tickets/replies/{reply_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_canned_reply(reply_id: uuid.UUID, _: SupportAdmin, session: SessionDep) -> None:
+    await service.delete_canned_reply(session, reply_id)
 
 
 @router.get("/admin/tickets/{ticket_id}", response_model=TicketDetail)

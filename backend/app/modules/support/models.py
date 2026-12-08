@@ -45,3 +45,13 @@ class TicketMessage(IdMixin, TimestampMixin, AdminTempMixin, Base):
     author_name: Mapped[str] = mapped_column(String(150))
     body: Mapped[str] = mapped_column(Text)
     internal: Mapped[bool] = mapped_column(default=False)  # admin-only note, never shown to the shop
+
+
+class CannedReply(IdMixin, TimestampMixin, Base):
+    """A ready answer the team picks when replying. {name}, {shop} and {me} are filled in."""
+
+    __tablename__ = "canned_replies"
+
+    title: Mapped[str] = mapped_column(String(80))
+    body: Mapped[str] = mapped_column(Text)
+    updated_by: Mapped[str | None] = mapped_column(String(150))

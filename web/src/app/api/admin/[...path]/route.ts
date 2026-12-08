@@ -25,6 +25,8 @@ const ALLOWED = [
   /^announcements$/,
   /^tickets$/,
   /^tickets\/assignees$/,
+  /^tickets\/replies$/,
+  new RegExp(`^tickets/replies/${ID}$`),
   new RegExp(`^tickets/${ID}(/messages)?$`),
   /^monitoring$/,
   /^reports$/,
