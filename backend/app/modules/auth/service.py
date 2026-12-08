@@ -32,23 +32,33 @@ INVALID_CODE = AppError(400, "invalid_code", "This code is wrong or has expired.
 INVALID_LOGIN = AppError(401, "invalid_credentials", "Wrong username/email/phone or password.")
 
 
-async def register(session: AsyncSession, data: RegisterRequest) -> TokenResponse:
-    email = data.email.lower() if data.email else None
-    if await session.scalar(select(User.id).where(User.username == data.username)):
+async def create_business_with_owner(
+    session: AsyncSession,
+    *,
+    business_name: str,
+    owner_name: str,
+    username: str,
+    email: str | None,
+    phone: str | None,
+    password: str,
+) -> tuple[Business, User]:
+    """A new shop on a free trial, its main branch and its owner (not committed). Sign-up and SaaS admins use it."""
+    email = email.lower() if email else None
+    if await session.scalar(select(User.id).where(User.username == username)):
         raise AppError(409, "username_taken", "This username is already taken.")
     matches = []
     if email:
         matches.append(User.email == email)
-    if data.phone:
-        matches.append(User.phone == data.phone)
-    if await session.scalar(select(User.id).where(or_(*matches)).limit(1)):
+    if phone:
+        matches.append(User.phone == phone)
+    if matches and await session.scalar(select(User.id).where(or_(*matches)).limit(1)):
         raise AppError(409, "account_exists", "An account with this email or phone already exists.")
 
     business = Business(
-        name=data.business_name,
-        slug=await unique_slug(session, data.business_name),
+        name=business_name,
+        slug=await unique_slug(session, business_name),
         email=email,
-        phone=data.phone,
+        phone=phone,
     )
     session.add(business)
     await start_trial(session, business)
@@ -56,15 +66,28 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
     session.add(Branch(business_id=business.id, name="Main branch"))
     user = User(
         business_id=business.id,
-        username=data.username,
-        name=data.owner_name,
+        username=username,
+        name=owner_name,
         email=email,
-        phone=data.phone,
-        password_hash=hash_password(data.password),
+        phone=phone,
+        password_hash=hash_password(password),
         role=Role.Owner,
     )
     session.add(user)
     await session.flush()
+    return business, user
+
+
+async def register(session: AsyncSession, data: RegisterRequest) -> TokenResponse:
+    business, user = await create_business_with_owner(
+        session,
+        business_name=data.business_name,
+        owner_name=data.owner_name,
+        username=data.username,
+        email=data.email,
+        phone=data.phone,
+        password=data.password,
+    )
     await notify_admins(
         session,
         list(AdminRole),

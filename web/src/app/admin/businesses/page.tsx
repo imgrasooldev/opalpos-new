@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
+import { SaveButton, TextInput, US_TIMEZONES } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 
 import {
@@ -15,6 +16,7 @@ import {
   SubscriptionPill,
   formatDate,
   formatPhone,
+  sendAdmin,
   timeAgo,
   toggleBusiness,
   useAdmin,
@@ -51,6 +53,7 @@ function BusinessesView() {
   });
   const [pageNumber, setPageNumber] = useState(1);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     getJson<Stats>("stats").then(setStats);
@@ -116,6 +119,17 @@ function BusinessesView() {
       title="Businesses"
       subtitle="Search shops, open one to edit, reset passwords or open it as the owner."
       breadcrumb={["Admin", "Platform", "Businesses"]}
+      actions={
+        canManageShops(admin) && (
+          <button
+            onClick={() => setAdding(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+          >
+            <Icon name="plus" className="h-4 w-4" />
+            Add business
+          </button>
+        )
+      }
     >
       <Card flush>
         <div className="flex flex-col gap-4 border-b border-slate-100 px-6 pt-5 lg:flex-row lg:items-end lg:justify-between">
@@ -303,7 +317,188 @@ function BusinessesView() {
           <Pager page={pageNumber} pages={pages} onChange={setPageNumber} />
         </div>
       </Card>
+
+      {adding && (
+        <AddBusinessDialog
+          onClose={() => setAdding(false)}
+          onAdded={(business) => {
+            setAdding(false);
+            feedback.toast(
+              `${business.name} added. Share the owner's password with them privately.`,
+            );
+            router.push(`/admin/businesses/${business.id}`);
+          }}
+        />
+      )}
     </AdminShell>
+  );
+}
+
+function randomPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const values = crypto.getRandomValues(new Uint32Array(14));
+  return Array.from(values, (v) => chars[v % chars.length]).join("");
+}
+
+function AddBusinessDialog({
+  onClose,
+  onAdded,
+}: {
+  onClose: () => void;
+  onAdded: (business: BusinessRow) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const text = (name: string) => ((form.get(name) as string) ?? "").trim();
+    setBusy(true);
+    setError(null);
+    const { data, error: failed } = await sendAdmin<BusinessRow>(
+      "POST",
+      "businesses",
+      {
+        business_name: text("business_name"),
+        owner_name: text("owner_name"),
+        username: text("username"),
+        email: text("email") || null,
+        phone: text("phone") || null,
+        timezone: text("timezone"),
+        slug: text("slug").toLowerCase() || null,
+        password,
+      },
+    );
+    setBusy(false);
+    if (failed || !data) {
+      setError(failed ?? "Could not add the business.");
+      return;
+    }
+    onAdded(data);
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <form
+        onSubmit={submit}
+        className="dialog-in relative max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+      >
+        <div>
+          <h2 className="text-lg font-bold text-navy">Add business</h2>
+          <p className="mt-1 text-sm text-muted">
+            The shop starts on the free trial, with a main branch and its owner.
+          </p>
+        </div>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <TextInput
+          label="Business name"
+          name="business_name"
+          required
+          minLength={2}
+          autoFocus
+          placeholder="e.g. Puff Palace"
+        />
+        <TextInput
+          label="Store address (optional)"
+          name="slug"
+          minLength={3}
+          maxLength={40}
+          pattern="[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]"
+          placeholder="Made from the name if empty"
+          hint="Small letters, numbers and dashes, e.g. puff-palace"
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput
+            label="Owner name"
+            name="owner_name"
+            required
+            minLength={2}
+          />
+          <TextInput
+            label="Owner username"
+            name="username"
+            required
+            minLength={3}
+            maxLength={30}
+            autoComplete="off"
+            hint="Small letters, numbers, dot or underscore"
+          />
+          <TextInput label="Owner email" name="email" type="email" />
+          <TextInput label="Owner phone" name="phone" type="tel" />
+        </div>
+        <label className="block">
+          <span className="text-xs font-semibold text-muted">Time zone</span>
+          <select
+            name="timezone"
+            defaultValue="America/New_York"
+            className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+          >
+            {US_TIMEZONES.map(([zone, label]) => (
+              <option key={zone} value={zone}>
+                {label} ({zone})
+              </option>
+            ))}
+          </select>
+        </label>
+        <div>
+          <span className="text-xs font-semibold text-muted">
+            Owner&apos;s first password
+          </span>
+          <div className="mt-1.5 flex gap-2">
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+            />
+            <button
+              type="button"
+              onClick={() => setPassword(randomPassword())}
+              className="h-11 rounded-xl px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+            >
+              Generate
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            Share it with the owner privately; they can change it after logging
+            in.
+          </p>
+        </div>
+        <div className="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <SaveButton busy={busy}>Add business</SaveButton>
+        </div>
+      </form>
+    </div>
   );
 }
 

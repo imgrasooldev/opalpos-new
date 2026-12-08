@@ -140,6 +140,26 @@ class BusinessPage(BaseModel):
     page_size: int
 
 
+class BusinessCreate(BaseModel):
+    """A shop added by a SaaS admin: starts on the free trial like a sign-up."""
+
+    business_name: str = Field(min_length=2, max_length=150)
+    owner_name: str = Field(min_length=2, max_length=150)
+    username: str = Field(pattern=USERNAME_PATTERN)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    password: str = Field(min_length=8, max_length=128, description="Owner's first password")
+    timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
+    slug: str | None = Field(
+        default=None, max_length=40, description="Store web address; made from the name if empty"
+    )
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalise_username(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
 class BusinessUpdate(BaseModel):
     """Only the fields sent are changed."""
 

@@ -15,6 +15,7 @@ from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.admin.schemas import (
     ActionOut,
     BranchOut,
+    BusinessCreate,
     BusinessDetail,
     BusinessPage,
     BusinessRow,
@@ -26,6 +27,7 @@ from app.modules.admin.schemas import (
     PlatformStats,
 )
 from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.auth.service import create_business_with_owner
 from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.service import as_utc
@@ -159,6 +161,25 @@ async def business_detail(session: AsyncSession, business_id: uuid.UUID) -> Busi
         users=[BusinessUser.model_validate(u) for u in users],
         branches=[BranchOut.model_validate(b) for b in branches],
     )
+
+
+async def create_business(session: AsyncSession, admin: PlatformAdmin, data: BusinessCreate) -> BusinessRow:
+    _check_timezone(data.timezone)
+    business, _ = await create_business_with_owner(
+        session,
+        business_name=data.business_name.strip(),
+        owner_name=data.owner_name.strip(),
+        username=data.username,
+        email=data.email,
+        phone=data.phone,
+        password=data.password,
+    )
+    business.timezone = data.timezone
+    if data.slug:
+        business.slug = await stores.check_new_slug(session, data.slug, business)
+    _log(session, admin, business, "created_business")
+    await session.commit()
+    return (await rows(session, [business]))[0]
 
 
 async def update_business(

@@ -15,6 +15,7 @@ from app.modules.admin.schemas import (
     AdminMemberUpdate,
     AdminMfaRequest,
     AdminOut,
+    BusinessCreate,
     BusinessDetail,
     BusinessPage,
     BusinessRow,
@@ -126,6 +127,12 @@ async def businesses(
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> BusinessPage:
     return await service.list_businesses(session, search, status, page, page_size, plan_status)
+
+
+@router.post("/businesses", response_model=BusinessRow, status_code=status.HTTP_201_CREATED)
+async def create_business(data: BusinessCreate, admin: SupportAdmin, session: SessionDep) -> BusinessRow:
+    """Add a shop with its owner (on the free trial, like a sign-up)."""
+    return await service.create_business(session, admin, data)
 
 
 @router.get("/businesses/{business_id}", response_model=BusinessDetail)
