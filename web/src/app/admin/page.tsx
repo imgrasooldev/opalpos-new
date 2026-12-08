@@ -4,18 +4,21 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
+import { BLUE, HBars, ROSE, TEAL } from "@/components/charts";
 import { Icon } from "@/components/icons";
 
 import {
   AdminShell,
   BusinessAvatar,
   StatusPill,
+  SUBSCRIPTION_LABELS,
   formatMoney,
   formatPhone,
   timeAgo,
   useAdmin,
   type BusinessPage,
   type Stats,
+  type SubscriptionStatus,
 } from "./admin-kit";
 
 export default function AdminDashboardPage() {
@@ -27,7 +30,9 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     getJson<Stats>("stats").then(setStats);
     getJson<BusinessPage>("businesses?page=1&page_size=6").then(setRecent);
-    getJson<BusinessPage>("businesses?page=1&page_size=4&status=suspended").then(setSuspended);
+    getJson<BusinessPage>(
+      "businesses?page=1&page_size=4&status=suspended",
+    ).then(setSuspended);
   }, [getJson]);
 
   const days = stats?.signups_last_14_days ?? [];
@@ -41,14 +46,19 @@ export default function AdminDashboardPage() {
       admin={admin}
       onLogout={logout}
       active="/admin"
-      title={admin ? `Welcome back, ${admin.name.split(" ")[0]}` : "SaaS Dashboard"}
+      title={
+        admin ? `Welcome back, ${admin.name.split(" ")[0]}` : "SaaS Dashboard"
+      }
       subtitle="Every shop on OpalPOS, at a glance."
       breadcrumb={["Admin", "Dashboard"]}
       actions={
         <div className="flex gap-3">
           <HeroStat label="New this week" value={stats?.new_businesses_7d} />
           <HeroStat label="On trial" value={stats?.businesses_trialing} />
-          <HeroStat label="Monthly revenue" value={stats ? formatMoney(stats.mrr_cents) : undefined} />
+          <HeroStat
+            label="Monthly revenue"
+            value={stats ? formatMoney(stats.mrr_cents) : undefined}
+          />
         </div>
       }
     >
@@ -73,7 +83,13 @@ export default function AdminDashboardPage() {
             value={stats?.businesses_suspended}
             icon="pause"
             tone="red"
-            hint={stats ? (stats.businesses_suspended ? "Can't log in" : "None right now") : undefined}
+            hint={
+              stats
+                ? stats.businesses_suspended
+                  ? "Can't log in"
+                  : "None right now"
+                : undefined
+            }
           />
           <StatTile
             label="Users"
@@ -102,7 +118,69 @@ export default function AdminDashboardPage() {
           </Card>
 
           <Card title="Business status" subtitle="Active vs suspended">
-            <Donut active={stats?.businesses_active ?? 0} suspended={stats?.businesses_suspended ?? 0} />
+            <Donut
+              active={stats?.businesses_active ?? 0}
+              suspended={stats?.businesses_suspended ?? 0}
+            />
+          </Card>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card
+            title="Shops by plan status"
+            subtitle="Where every shop stands today"
+          >
+            {!stats ? (
+              <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+            ) : (
+              <HBars
+                rows={STATUS_ROWS.map(([status, color]) => ({
+                  label: SUBSCRIPTION_LABELS[status],
+                  value: stats.status_counts?.[status] ?? 0,
+                  color,
+                  href:
+                    status === "trialing" || status === "expired"
+                      ? `/admin/businesses?status=${status}`
+                      : undefined,
+                }))}
+              />
+            )}
+          </Card>
+          <Card
+            title="Trials"
+            subtitle="Free trials running and ending soon"
+            className="lg:col-span-2"
+          >
+            {!stats ? (
+              <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-3">
+                <TrialFact
+                  label="On trial now"
+                  value={stats.businesses_trialing}
+                />
+                <TrialFact
+                  label="Ending in 3 days"
+                  value={stats.trials_ending_3d}
+                  tone={stats.trials_ending_3d ? "warn" : undefined}
+                />
+                <TrialFact
+                  label="Ended without paying"
+                  value={stats.businesses_expired}
+                  tone={stats.businesses_expired ? "bad" : undefined}
+                />
+                <p className="text-xs text-muted sm:col-span-3">
+                  Trial conversion and churn by month are under{" "}
+                  <Link
+                    href="/admin/reports"
+                    className="font-semibold text-accent hover:underline"
+                  >
+                    Reports
+                  </Link>
+                  .
+                </p>
+              </div>
+            )}
           </Card>
         </div>
 
@@ -133,12 +211,16 @@ export default function AdminDashboardPage() {
                       {b.owner_username && ` · @${b.owner_username}`}
                     </p>
                   </div>
-                  <span className="hidden text-xs text-muted sm:block">{timeAgo(b.created_at)}</span>
+                  <span className="hidden text-xs text-muted sm:block">
+                    {timeAgo(b.created_at)}
+                  </span>
                   <StatusPill active={b.is_active} />
                 </li>
               ))}
               {recent && recent.items.length === 0 && (
-                <li className="px-6 py-12 text-center text-sm text-muted">No shops have signed up yet.</li>
+                <li className="px-6 py-12 text-center text-sm text-muted">
+                  No shops have signed up yet.
+                </li>
               )}
               {!recent &&
                 [0, 1, 2].map((i) => (
@@ -155,17 +237,28 @@ export default function AdminDashboardPage() {
                 <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal/10 text-teal">
                   <Icon name="check" />
                 </span>
-                <p className="mt-3 text-sm font-semibold text-navy">All shops are active</p>
-                <p className="mt-1 text-xs text-muted">Nothing to look at right now.</p>
+                <p className="mt-3 text-sm font-semibold text-navy">
+                  All shops are active
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  Nothing to look at right now.
+                </p>
               </div>
             ) : (
               <ul className="space-y-3">
                 {suspended?.items.map((b) => (
-                  <li key={b.id} className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
+                  <li
+                    key={b.id}
+                    className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"
+                  >
                     <BusinessAvatar name={b.name} />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-navy">{b.name}</p>
-                      <p className="truncate text-xs text-muted">{b.email ?? formatPhone(b.phone) ?? "No contact"}</p>
+                      <p className="truncate text-sm font-semibold text-navy">
+                        {b.name}
+                      </p>
+                      <p className="truncate text-xs text-muted">
+                        {b.email ?? formatPhone(b.phone) ?? "No contact"}
+                      </p>
                     </div>
                   </li>
                 ))}
@@ -186,7 +279,42 @@ export default function AdminDashboardPage() {
   );
 }
 
-function HeroStat({ label, value }: { label: string; value: number | string | undefined }) {
+const STATUS_ROWS: [SubscriptionStatus, string][] = [
+  ["trialing", BLUE],
+  ["active", TEAL],
+  ["past_due", ROSE],
+  ["expired", "#94a3b8"],
+  ["canceled", "#cbd5e1"],
+];
+
+function TrialFact({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone?: "warn" | "bad";
+}) {
+  return (
+    <div className="rounded-xl bg-slate-50 px-4 py-4">
+      <p className="text-xs font-medium text-muted">{label}</p>
+      <p
+        className={`mt-1 text-2xl font-bold ${tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-accent" : "text-navy"}`}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function HeroStat({
+  label,
+  value,
+}: {
+  label: string;
+  value: number | string | undefined;
+}) {
   return (
     <div className="rounded-xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10 backdrop-blur">
       <p className="text-[11px] text-[#a5acc9]">{label}</p>
@@ -221,7 +349,10 @@ function AreaChart({ days }: { days: { day: string; count: number }[] }) {
   const base = height - bottom;
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full overflow-visible">
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="h-auto w-full overflow-visible"
+    >
       <defs>
         <linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#3056d3" stopOpacity="0.2" />
@@ -229,16 +360,47 @@ function AreaChart({ days }: { days: { day: string; count: number }[] }) {
         </linearGradient>
       </defs>
       {[0, 0.5, 1].map((f) => (
-        <line key={f} x1="0" x2={width} y1={top + f * (base - top)} y2={top + f * (base - top)} stroke="#e2e8f0" strokeDasharray="4 6" />
+        <line
+          key={f}
+          x1="0"
+          x2={width}
+          y1={top + f * (base - top)}
+          y2={top + f * (base - top)}
+          stroke="#e2e8f0"
+          strokeDasharray="4 6"
+        />
       ))}
-      <path d={`${line} L${width},${base} L0,${base} Z`} fill="url(#area-fill)" />
-      <path d={line} fill="none" stroke="#3056d3" strokeWidth="3" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      <path
+        d={`${line} L${width},${base} L0,${base} Z`}
+        fill="url(#area-fill)"
+      />
+      <path
+        d={line}
+        fill="none"
+        stroke="#3056d3"
+        strokeWidth="3"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
       {points.map(([px, py], i) => (
         <g key={days[i].day}>
-          <circle cx={px} cy={py} r={days[i].count ? 4.5 : 0} fill="#fff" stroke="#3056d3" strokeWidth="2.5" vectorEffect="non-scaling-stroke">
+          <circle
+            cx={px}
+            cy={py}
+            r={days[i].count ? 4.5 : 0}
+            fill="#fff"
+            stroke="#3056d3"
+            strokeWidth="2.5"
+            vectorEffect="non-scaling-stroke"
+          >
             <title>{`${days[i].day}: ${days[i].count}`}</title>
           </circle>
-          <text x={px} y={height - 6} textAnchor="middle" className="fill-slate-400 text-[11px]">
+          <text
+            x={px}
+            y={height - 6}
+            textAnchor="middle"
+            className="fill-slate-400 text-[11px]"
+          >
             {days[i].day.slice(8)}
           </text>
         </g>
@@ -257,7 +419,14 @@ function Donut({ active, suspended }: { active: number; suspended: number }) {
     <div className="flex flex-col items-center">
       <div className="relative">
         <svg viewBox="0 0 140 140" className="h-44 w-44 -rotate-90">
-          <circle cx="70" cy="70" r={r} fill="none" stroke="#eef1f8" strokeWidth="16" />
+          <circle
+            cx="70"
+            cy="70"
+            r={r}
+            fill="none"
+            stroke="#eef1f8"
+            strokeWidth="16"
+          />
           <circle
             cx="70"
             cy="70"
@@ -270,7 +439,9 @@ function Donut({ active, suspended }: { active: number; suspended: number }) {
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-3xl font-extrabold text-navy">{total ? Math.round(activeShare * 100) : 0}%</span>
+          <span className="text-3xl font-extrabold text-navy">
+            {total ? Math.round(activeShare * 100) : 0}%
+          </span>
           <span className="text-xs text-slate-400">active</span>
         </div>
       </div>

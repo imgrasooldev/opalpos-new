@@ -112,6 +112,8 @@ class PlatformStats(BaseModel):
     new_businesses_7d: int
     new_businesses_30d: int
     signups_last_14_days: list[DayCount]
+    # Shops per subscription status: trialing, active, past_due, expired, canceled.
+    status_counts: dict[str, int] = {}
 
 
 class BusinessRow(BaseModel):

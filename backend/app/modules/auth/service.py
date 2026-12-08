@@ -25,6 +25,7 @@ from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
 from app.modules.business.stores import find_store, unique_slug
 from app.modules.notifications.service import notify_admins
+from app.modules.platform.service import platform_status
 
 RESET_MAX_ATTEMPTS = 5
 INVALID_CODE = AppError(400, "invalid_code", "This code is wrong or has expired. Ask for a new one.")
@@ -79,6 +80,8 @@ async def create_business_with_owner(
 
 
 async def register(session: AsyncSession, data: RegisterRequest) -> TokenResponse:
+    if not (await platform_status(session)).signups_open:
+        raise AppError(403, "signups_closed", "New sign-ups are paused right now. Please try again later.")
     business, user = await create_business_with_owner(
         session,
         business_name=data.business_name,

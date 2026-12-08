@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import create_access_token, hash_password
+from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.admin.schemas import (
     ActionOut,
@@ -85,7 +86,21 @@ async def stats(session: AsyncSession) -> PlatformStats:
         .where(Business.is_active, Business.subscription_status.in_(["active", "past_due"]))
     )
 
+    counts = dict(
+        (
+            await session.execute(
+                select(Business.subscription_status, func.count(Business.id)).group_by(
+                    Business.subscription_status
+                )
+            )
+        )
+        .tuples()
+        .all()
+    )
+    status_counts = {status.value: int(counts.get(status.value, 0)) for status in SubscriptionStatus}
+
     return PlatformStats(
+        status_counts=status_counts,
         businesses_trialing=trialing or 0,
         trials_ending_3d=ending or 0,
         businesses_expired=expired or 0,
@@ -358,16 +373,7 @@ async def _revoke_tokens(session: AsyncSession, user_ids: list[uuid.UUID]) -> in
 def _log(
     session: AsyncSession, admin: PlatformAdmin, business: Business, action: str, detail: str | None = None
 ) -> None:
-    session.add(
-        AdminAction(
-            admin_id=admin.id,
-            admin_name=admin.name,
-            business_id=business.id,
-            business_name=business.name,
-            action=action,
-            detail=detail,
-        )
-    )
+    audit(session, admin, action, detail, business)
 
 
 def _check_timezone(name: str) -> None:

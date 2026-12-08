@@ -40,7 +40,8 @@ class PlatformAdmin(IdMixin, TimestampMixin, Base):
 
 
 class AdminAction(IdMixin, TimestampMixin, Base):
-    """What a SaaS admin did to a business (edit, password reset, open as owner...)."""
+    """Everything a SaaS admin did: to a business (edit, password reset, open as owner...) or to the
+    platform (login, team, plans, settings, feature flags, billing). Platform rows have no business."""
 
     __tablename__ = "admin_actions"
 
@@ -51,6 +52,6 @@ class AdminAction(IdMixin, TimestampMixin, Base):
     business_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("businesses.id", ondelete="SET NULL"), index=True
     )
-    business_name: Mapped[str] = mapped_column(String(150))
+    business_name: Mapped[str | None] = mapped_column(String(150))
     action: Mapped[str] = mapped_column(String(40))
     detail: Mapped[str | None] = mapped_column(String(500))

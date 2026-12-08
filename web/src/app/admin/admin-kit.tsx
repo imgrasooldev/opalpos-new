@@ -21,6 +21,7 @@ export type Stats = {
   new_businesses_7d: number;
   new_businesses_30d: number;
   signups_last_14_days: { day: string; count: number }[];
+  status_counts: Partial<Record<SubscriptionStatus, number>>;
 };
 
 export type BusinessRow = {
@@ -158,6 +159,24 @@ const ACTION_LABELS: Record<string, string> = {
   signed_out_everyone: "Signed everyone out",
   changed_subscription: "Changed the plan",
   opened_as_owner: "Opened the shop as owner",
+  created_business: "Added the business",
+  signed_in: "Signed in",
+  changed_own_password: "Changed own password",
+  added_admin: "Added an admin",
+  changed_admin: "Changed an admin",
+  reset_admin_2fa: "Reset an admin's two-step login",
+  created_plan: "Added a plan",
+  changed_plan: "Changed a plan",
+  sent_announcement: "Sent an announcement",
+  changed_settings: "Changed platform settings",
+  created_flag: "Added a feature flag",
+  changed_flag: "Changed a feature flag",
+  deleted_flag: "Deleted a feature flag",
+  created_invoice: "Made an invoice",
+  ran_invoices: "Ran monthly invoices",
+  voided_invoice: "Voided an invoice",
+  recorded_payment: "Recorded a payment",
+  removed_payment: "Removed a payment",
 };
 
 export function actionLabel(action: string) {
@@ -197,13 +216,14 @@ function navFor(admin: Admin | null): NavSection[] {
     { label: "My account", icon: "user", href: "/admin/account" },
   ];
   if (admin?.role === "super_admin") {
-    system.splice(1, 0, {
-      label: "Admin team",
-      icon: "shield",
-      href: "/admin/team",
-    });
+    system.splice(
+      1,
+      0,
+      { label: "Admin team", icon: "shield", href: "/admin/team" },
+      { label: "Audit log", icon: "clock", href: "/admin/audit-log" },
+    );
   }
-  system.push({ label: "Settings", icon: "settings", soon: true });
+  system.push({ label: "Settings", icon: "settings", href: "/admin/settings" });
   return [
     { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
     {
@@ -213,9 +233,13 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Plans", icon: "layers", href: "/admin/plans" },
         { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
-        { label: "Billing", icon: "card", soon: true },
         ...(canBill(admin)
           ? [
+              {
+                label: "Billing",
+                icon: "card" as const,
+                href: "/admin/billing",
+              },
               {
                 label: "Reports",
                 icon: "chart" as const,

@@ -167,13 +167,16 @@ export function ShopShell({
       actions={actions}
       headerTools={<NotificationBell base="/api/shop" />}
       notice={
-        me?.admin_view ? (
-          <AdminViewBanner view={me.admin_view} />
-        ) : (
-          me?.subscription && (
-            <PlanBanner subscription={me.subscription} active={active} />
-          )
-        )
+        <>
+          <MaintenanceBanner />
+          {me?.admin_view ? (
+            <AdminViewBanner view={me.admin_view} />
+          ) : (
+            me?.subscription && (
+              <PlanBanner subscription={me.subscription} active={active} />
+            )
+          )}
+        </>
       }
     >
       {me?.subscription?.blocked &&
@@ -185,6 +188,74 @@ export function ShopShell({
         children
       )}
     </AppShell>
+  );
+}
+
+type PlatformBanner = {
+  message: string;
+  level: "info" | "warning" | "critical";
+  link: string | null;
+};
+
+const BANNER_TONES: Record<PlatformBanner["level"], string> = {
+  info: "bg-accent text-white",
+  warning: "bg-amber-100 text-amber-900",
+  critical: "bg-rose-600 text-white",
+};
+
+/** Message from the OpalPOS team (SaaS admin > Settings > Maintenance banner). */
+function MaintenanceBanner() {
+  const [banner, setBanner] = useState<PlatformBanner | null>(null);
+  const [hidden, setHidden] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/platform")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((status) => {
+        if (active) setBanner(status?.banner ?? null);
+      })
+      .catch(() => null);
+    setHidden(sessionStorage.getItem("opalpos-banner-hidden"));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!banner || hidden === banner.message) return null;
+  return (
+    <div
+      role="status"
+      className={`flex items-center gap-3 px-4 py-2.5 text-sm font-medium sm:px-8 ${BANNER_TONES[banner.level]}`}
+    >
+      <Icon name="bell" className="h-4 w-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        {banner.message}
+        {banner.link && (
+          <a
+            href={banner.link}
+            target="_blank"
+            rel="noreferrer"
+            className="ml-2 font-semibold underline underline-offset-2"
+          >
+            Details
+          </a>
+        )}
+      </p>
+      {banner.level !== "critical" && (
+        <button
+          type="button"
+          aria-label="Hide this message"
+          onClick={() => {
+            sessionStorage.setItem("opalpos-banner-hidden", banner.message);
+            setHidden(banner.message);
+          }}
+          className="shrink-0 rounded-md px-2 text-lg leading-none opacity-70 hover:opacity-100"
+        >
+          ×
+        </button>
+      )}
+    </div>
   );
 }
 

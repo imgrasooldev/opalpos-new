@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.modules.admin.models import AdminAction, PlatformAdmin
+from app.modules.admin.audit import audit
+from app.modules.admin.models import PlatformAdmin
 from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, SubscriptionUpdate
@@ -38,16 +39,24 @@ async def list_plans(session: AsyncSession) -> list[AdminPlanOut]:
     return [AdminPlanOut.model_validate(p).model_copy(update={"shops": counts.get(p.id, 0)}) for p in plans]
 
 
-async def create_plan(session: AsyncSession, data: PlanCreate) -> AdminPlanOut:
+async def create_plan(session: AsyncSession, admin: PlatformAdmin, data: PlanCreate) -> AdminPlanOut:
     if await session.scalar(select(Plan.id).where(Plan.code == data.code)):
         raise AppError(409, "plan_exists", "A plan with this code already exists.")
     plan = Plan(**data.model_dump())
     session.add(plan)
+    audit(
+        session,
+        admin,
+        "created_plan",
+        f"{plan.name} ({plan.code}), ${plan.price_monthly_cents / 100:,.2f}/month",
+    )
     await session.commit()
     return AdminPlanOut.model_validate(plan)
 
 
-async def update_plan(session: AsyncSession, plan_id: uuid.UUID, data: PlanUpdate) -> AdminPlanOut:
+async def update_plan(
+    session: AsyncSession, admin: PlatformAdmin, plan_id: uuid.UUID, data: PlanUpdate
+) -> AdminPlanOut:
     plan = await session.get(Plan, plan_id)
     if plan is None:
         raise AppError(404, "not_found", "Plan not found.")
@@ -55,8 +64,11 @@ async def update_plan(session: AsyncSession, plan_id: uuid.UUID, data: PlanUpdat
     for key in ("name", "price_monthly_cents", "is_public", "is_active", "sort_order"):
         if key in changes and changes[key] is None:
             changes.pop(key)
+    edited = [key for key, value in changes.items() if getattr(plan, key) != value]
     for key, value in changes.items():
         setattr(plan, key, value)
+    if edited:
+        audit(session, admin, "changed_plan", f"{plan.name}: " + ", ".join(edited))
     await session.commit()
     shops = await session.scalar(select(func.count(Business.id)).where(Business.plan_id == plan.id)) or 0
     return AdminPlanOut.model_validate(plan).model_copy(update={"shops": shops})
@@ -104,15 +116,6 @@ async def update_subscription(
             body="The OpalPOS team changed your plan: " + "; ".join(notes) + ".",
             link="/settings/plan",
         )
-        session.add(
-            AdminAction(
-                admin_id=admin.id,
-                admin_name=admin.name,
-                business_id=business.id,
-                business_name=business.name,
-                action="changed_subscription",
-                detail="; ".join(notes),
-            )
-        )
+        audit(session, admin, "changed_subscription", "; ".join(notes), business)
     await session.commit()
     return business
