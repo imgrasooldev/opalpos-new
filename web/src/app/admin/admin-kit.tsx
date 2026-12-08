@@ -378,6 +378,7 @@ export function AdminShell({
       search={<GlobalSearch />}
       badge="Admin"
       nav={navFor(admin)}
+      navLoading={!admin}
       active={active}
       user={
         admin

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import { Logo, LogoMark } from "@/components/logo";
@@ -11,6 +11,8 @@ export type NavSection = { title?: string; items: NavItem[] };
 
 /** "Mini" sidebar (icons only) on large screens, remembered in this browser. */
 const MINI_KEY = "opalpos.sidebar.mini";
+/** Sidebar scroll position per app, kept between pages so the menu doesn't jump to the top on every click. */
+const navScroll: Record<string, number> = {};
 const MINI_EVENT = "opalpos-sidebar";
 
 function subscribeMini(callback: () => void) {
@@ -50,6 +52,7 @@ export function AppShell({
   notice,
   headerTools,
   search,
+  navLoading = false,
   children,
 }: {
   badge?: string;
@@ -67,6 +70,8 @@ export function AppShell({
   headerTools?: ReactNode;
   /** Replaces the "Search… (Soon)" placeholder. */
   search?: ReactNode;
+  /** Who is signed in isn't known yet: show placeholders instead of a menu that then changes. */
+  navLoading?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -77,6 +82,12 @@ export function AppShell({
     () => false,
   );
   const hideMini = mini ? "lg:hidden" : "";
+  const navRef = useRef<HTMLElement>(null);
+  const scrollKey = badge ?? "shop";
+
+  useLayoutEffect(() => {
+    if (navRef.current && !navLoading) navRef.current.scrollTop = navScroll[scrollKey] ?? 0;
+  }, [scrollKey, navLoading]);
 
   return (
     <div className="flex min-h-screen bg-page">
@@ -103,8 +114,21 @@ export function AppShell({
           )}
         </div>
 
-        <nav className="relative flex-1 overflow-y-auto px-4 py-4">
-          {nav.map((section, index) => (
+        <nav
+          ref={navRef}
+          onScroll={(e) => {
+            navScroll[scrollKey] = e.currentTarget.scrollTop;
+          }}
+          className="relative flex-1 overflow-y-auto px-4 py-4"
+        >
+          {navLoading && (
+            <div className="space-y-2" aria-hidden="true">
+              {Array.from({ length: 9 }, (_, i) => (
+                <div key={i} className="h-[52px] animate-pulse rounded-xl bg-white/5" />
+              ))}
+            </div>
+          )}
+          {!navLoading && nav.map((section, index) => (
             <div key={section.title ?? index} className="mb-5">
               {section.title && (
                 <p className={`px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7399] ${hideMini}`}>
