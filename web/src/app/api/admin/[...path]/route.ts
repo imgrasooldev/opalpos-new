@@ -7,6 +7,7 @@ const ID = "[0-9a-f-]{36}";
 const ALLOWED = [
   /^auth\/me$/,
   /^stats$/,
+  /^search$/,
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
   new RegExp(`^businesses/${ID}/(owner|owner/password|sign-out|activity)$`),

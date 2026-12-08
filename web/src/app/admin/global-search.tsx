@@ -1,0 +1,169 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+
+import { Icon, type IconName } from "@/components/icons";
+
+type Hit = {
+  kind: "shop" | "person" | "invoice" | "ticket";
+  title: string;
+  subtitle: string | null;
+  link: string;
+};
+
+const KINDS: Record<Hit["kind"], [string, IconName]> = {
+  shop: ["Shops", "store"],
+  person: ["People", "user"],
+  invoice: ["Invoices", "receipt"],
+  ticket: ["Tickets", "mail"],
+};
+
+/** Header search: shops, owners and staff, invoices, tickets. Ctrl+K focuses it. */
+export function GlobalSearch() {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+
+  useEffect(() => {
+    function onKey(event: globalThis.KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        input.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch(`/api/admin/search?${new URLSearchParams({ q })}`, {
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : { hits: [] }))
+        .then((body: { hits: Hit[] }) => {
+          setHits(body.hits);
+          setCursor(0);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  function change(value: string) {
+    setQuery(value);
+    setOpen(true);
+    if (value.trim().length < 2) setHits(null);
+  }
+
+  function go(hit: Hit) {
+    setOpen(false);
+    setQuery("");
+    setHits(null);
+    (document.activeElement as HTMLElement | null)?.blur();
+    router.push(hit.link);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      setOpen(false);
+      input.current?.blur();
+    } else if (!hits?.length) {
+      return;
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setCursor((c) => (c + 1) % hits.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setCursor((c) => (c - 1 + hits.length) % hits.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      go(hits[cursor]);
+    }
+  }
+
+  const showList = open && query.trim().length >= 2 && hits !== null;
+
+  return (
+    <div className="relative hidden md:block">
+      <label className="flex h-11 w-80 items-center gap-2 rounded-xl bg-slate-100 px-3.5 text-sm text-slate-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-accent/30">
+        <Icon name="search" className="h-[18px] w-[18px] shrink-0" />
+        <input
+          ref={input}
+          value={query}
+          onChange={(e) => change(e.target.value)}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onKeyDown={onKeyDown}
+          placeholder="Search shops, people, invoices, tickets…"
+          aria-label="Search"
+          className="min-w-0 flex-1 bg-transparent text-navy outline-none placeholder:text-slate-400"
+        />
+        <kbd className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 shadow-sm">
+          Ctrl K
+        </kbd>
+      </label>
+      {showList && (
+        <div className="absolute left-0 top-12 z-50 max-h-[70vh] w-[28rem] overflow-y-auto rounded-xl bg-white p-2 shadow-[0_12px_40px_rgba(15,23,42,0.16)] ring-1 ring-slate-200">
+          {hits.length === 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-muted">
+              Nothing found for “{query.trim()}”.
+            </p>
+          ) : (
+            (Object.keys(KINDS) as Hit["kind"][]).map((kind) => {
+              const group = hits.filter((h) => h.kind === kind);
+              if (!group.length) return null;
+              const [label, icon] = KINDS[kind];
+              return (
+                <div key={kind} className="py-1">
+                  <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    {label}
+                  </p>
+                  {group.map((hit) => {
+                    const index = hits.indexOf(hit);
+                    return (
+                      <button
+                        key={`${hit.kind}-${hit.link}-${hit.title}`}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onMouseEnter={() => setCursor(index)}
+                        onClick={() => go(hit)}
+                        className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left ${
+                          index === cursor ? "bg-accent/10" : ""
+                        }`}
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+                          <Icon name={icon} className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold text-navy">
+                            {hit.title}
+                          </span>
+                          {hit.subtitle && (
+                            <span className="block truncate text-xs text-muted">
+                              {hit.subtitle}
+                            </span>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

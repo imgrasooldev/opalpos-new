@@ -7,6 +7,8 @@ import { AppShell, type NavSection } from "@/components/app-shell";
 import { NotificationBell } from "@/components/notification-bell";
 import type { useFeedback } from "@/components/feedback";
 
+import { GlobalSearch } from "./global-search";
+
 type Feedback = ReturnType<typeof useFeedback>;
 
 export type Stats = {
@@ -362,6 +364,7 @@ export function AdminShell({
   return (
     <AppShell
       headerTools={<NotificationBell base="/api/admin" />}
+      search={<GlobalSearch />}
       badge="Admin"
       nav={navFor(admin)}
       active={active}
