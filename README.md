@@ -127,11 +127,25 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | GET | `/api/v1/platform/status` | Public: are sign-ups open, and the maintenance banner |
 | GET | `/api/v1/features` | Shop: keys of the feature flags that are on for this shop |
 | GET | `/api/v1/subscription/invoices` | Shop owner: their invoices from OpalPOS |
+| GET | `/api/v1/business/export` | Shop owner: the shop's data as a ZIP of CSV files (works after the plan ended) |
+| GET | `/api/v1/admin/search?q=` | Header search: shops, people, invoices (billing / super admin) and tickets, 5 of each |
+| GET | `/api/v1/admin/shop-health` | Trialing and paying shops by health score, worst first: `level=high\|medium\|healthy`, `q`, `page` |
+| GET | `/api/v1/admin/emails` | Email log, 50 a page: `status=sent\|failed\|not_sent`, `q`; mail server set-up (support / super admin) |
+| POST | `/api/v1/admin/emails/test` | Send a test email now and return how it went (super admin) |
+| GET / POST | `/api/v1/admin/tickets/replies` | Ready replies; add one (support / super admin). `PATCH` / `DELETE .../{id}` |
+| GET | `/api/v1/admin/businesses/{id}/export` | The shop's data as a ZIP, with internal ticket notes (support / super admin) |
+| POST / DELETE | `/api/v1/admin/businesses/{id}/deletion` | Delete the shop after `days` (default 30), or cancel that (super admin) |
 
 ## Email
 
-Password reset codes are sent by SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`,
-`SMTP_FROM`). With no `SMTP_HOST` the email is only written to the API log (fine for local work).
+All emails (password reset codes, trial and overdue-bill reminders, ticket replies, announcements) go out by SMTP:
+`SMTP_HOST`, `SMTP_PORT` (587 = STARTTLS, 465 = SSL), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS`
+in the server's `/opt/opalpos/.env`; restart the stack after changing them. With no `SMTP_HOST` nothing is sent.
+
+*Admin → Emails* (support and super admins) lists every email the app tried to send: to, subject, and **sent**
+(the mail server accepted it), **failed** (with the server's error) or **not sent** (no SMTP settings). The body is
+never stored, because it can hold a reset code. Rows are deleted after 90 days. Super admins can send a test email
+from that page to check the settings.
 
 ## Rules for new business data
 
@@ -221,6 +235,11 @@ that came in by card, ACH, check or cash.
 - Shop owners get a notification for each invoice and payment, and see their invoices under *Plan & billing*.
 - Invoice numbers start at INV-1001. Only super admins can remove a payment (it re-opens the invoice).
 - Stripe can be added on top later: a Stripe payment becomes one more `payments` row.
+- **Overdue bills** (hourly `enforce_overdue` job; days set under *Admin → Settings → Sign-ups & trial*): an open
+  invoice *3 days* past its due date makes a *Paying* shop **Payment due** (the shop still works) and emails the
+  owner; reminders follow at 7 and 14 days late and a last notice a week before blocking. At *30 days* late the shop
+  becomes **Blocked: unpaid** (HTTP 402 `subscription_unpaid`, like an ended trial) and super + billing admins are
+  told. Recording the payment opens the shop again straight away. Each email goes once per invoice and step.
 
 ### Platform settings, feature flags and audit log
 
@@ -236,6 +255,27 @@ that came in by card, ACH, check or cash.
 *Admin → Audit log* (super admins): every row of `admin_actions`, both shop actions and platform actions (admin
 sign-ins, team changes, plans, announcements, settings, flags, invoices and payments), with filters. New admin
 features should call `app.modules.admin.audit.audit(session, admin, "action", "detail", business=None)`.
+
+### Search, shop health, ready replies and shop data
+
+- **Search** (header box, `Ctrl K`): shops by name, web address, email or phone; people by name, username, email
+  or phone (any phone format); invoices by number (billing and super admins); tickets by `#number` or subject.
+- **Shop health** (*Admin → Shop health*, and "Shops at risk" on the dashboard): every trialing or paying shop gets
+  a score out of 100 from the last 14 days: how recently it was used (40), on how many days (30), how many of its
+  people use it (15), more than one account (15); minus an overdue bill (15) and open tickets (5 each, up to 10).
+  Below 40 is *at risk*, below 65 *watch*. Use comes from sign-in tokens (one every ~15 minutes of use). The reasons
+  are listed so support knows what to talk about. Add sales to `app/modules/admin/health.py` once the POS sells.
+- **Ticket reply targets** by priority: urgent 2 h, high 8 h, normal 24 h, low 48 h, counted from the shop's last
+  message while the ticket is *open*. The inbox has a *Late* tab, shows "Reply in 3 h" / "Late by 6 h", and lists
+  open tickets longest wait first. Change the hours in `SLA_HOURS` (`app/modules/support/service.py`).
+- **Ready replies** (*Support tickets → Ready replies*): answers the team picks in the reply box. `{name}` (who
+  opened the ticket), `{shop}` and `{me}` are filled in.
+- **Shop data:** owners download everything as a ZIP of CSV files under *Settings → Business* or *Plan & billing*
+  (also when the plan has ended); admins from the business page. No passwords, PINs or tokens are in it; internal
+  ticket notes only in the admin copy. For a closing shop a super admin picks **Delete in 30 days**: the owner is
+  emailed with the date, the admin can cancel until then, and the daily `delete_closed_shops` job deletes the shop,
+  its staff, branches, tickets and notifications. OpalPOS invoices, payments, plan history and the audit log stay,
+  with the shop's name. **Delete business** still deletes straight away.
 
 ### Monitoring
 
