@@ -8,6 +8,7 @@ const ALLOWED = [
   /^auth\/me$/,
   /^stats$/,
   /^search$/,
+  /^shop-health$/,
   /^emails$/,
   /^emails\/test$/,
   /^businesses$/,
