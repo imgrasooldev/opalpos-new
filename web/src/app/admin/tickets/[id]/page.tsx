@@ -10,9 +10,11 @@ import {
   CATEGORY_LABELS,
   PRIORITY_LABELS,
   ReplyBox,
+  ReplyDue,
   StatusBadge,
   Thread,
   when,
+  type ReadyReply,
   type TicketDetail,
   type TicketPriority,
 } from "@/components/ticket-thread";
@@ -36,6 +38,7 @@ function AdminTicketView() {
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [missing, setMissing] = useState(false);
   const [people, setPeople] = useState<Assignee[]>([]);
+  const [readyReplies, setReadyReplies] = useState<ReadyReply[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -48,6 +51,9 @@ function AdminTicketView() {
     load();
     getJson<Assignee[]>("tickets/assignees").then(
       (list) => active && setPeople(list ?? []),
+    );
+    getJson<ReadyReply[]>("tickets/replies").then(
+      (list) => active && setReadyReplies(list ?? []),
     );
     const timer = window.setInterval(load, 30_000);
     return () => {
@@ -107,7 +113,12 @@ function AdminTicketView() {
         <div className="grid gap-6 lg:grid-cols-3">
           <Card
             title="Conversation"
-            toolbar={<StatusBadge status={ticket.status} side="admin" />}
+            toolbar={
+              <span className="flex items-center gap-2">
+                <ReplyDue ticket={ticket} />
+                <StatusBadge status={ticket.status} side="admin" />
+              </span>
+            }
             className="lg:col-span-2"
           >
             <Thread messages={ticket.thread} side="admin" />
@@ -115,6 +126,16 @@ function AdminTicketView() {
               <ReplyBox
                 allowInternal
                 closed={ticket.status === "closed"}
+                readyReplies={readyReplies}
+                fill={(text) =>
+                  text
+                    .replaceAll(
+                      "{name}",
+                      ticket.created_by_name?.split(" ")[0] ?? "there",
+                    )
+                    .replaceAll("{shop}", ticket.business_name ?? "your shop")
+                    .replaceAll("{me}", admin?.name.split(" ")[0] ?? "OpalPOS")
+                }
                 placeholder={`Reply to ${ticket.created_by_name ?? "the shop"}…`}
                 onSend={async (body, internal) => {
                   const { data, error } = await sendAdmin<TicketDetail>(
