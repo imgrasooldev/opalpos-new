@@ -108,3 +108,42 @@ async def test_suspend_blocks_login_and_reactivate_allows_it(client: AsyncClient
 
     await client.patch(f"/api/v1/admin/businesses/{business_id}", json={"is_active": True}, headers=headers)
     assert (await client.post("/api/v1/auth/login", json=login)).status_code == 200
+
+
+async def test_admin_adds_a_business_with_its_owner(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    body = {
+        "business_name": "Puff Palace",
+        "owner_name": "Dana Cruz",
+        "username": "Puff.Palace",
+        "email": "dana@example.com",
+        "phone": "3055550190",
+        "password": "first-pass-123",
+        "timezone": "America/Chicago",
+        "slug": "puffpalace",
+    }
+    created = await client.post("/api/v1/admin/businesses", json=body, headers=headers)
+    assert created.status_code == 201, created.text
+    row = created.json()
+    assert (row["name"], row["slug"], row["owner_username"]) == ("Puff Palace", "puffpalace", "puff.palace")
+    assert row["subscription_status"] == "trialing"
+    assert row["branches_count"] == 1
+
+    login = await client.post(
+        "/api/v1/auth/login", json={"login": "puff.palace", "password": "first-pass-123"}
+    )
+    assert login.status_code == 200
+    activity = await client.get(f"/api/v1/admin/businesses/{row['id']}/activity", headers=headers)
+    assert activity.json()[0]["action"] == "created_business"
+
+    again = await client.post("/api/v1/admin/businesses", json={**body, "slug": None}, headers=headers)
+    assert again.status_code == 409  # same username
+    taken = await client.post(
+        "/api/v1/admin/businesses",
+        json={**body, "username": "other.owner", "email": None, "phone": None, "slug": "puffpalace"},
+        headers=headers,
+    )
+    assert taken.status_code == 409
+    # Nothing half-made is left behind by the failed tries.
+    page = (await client.get("/api/v1/admin/businesses", params={"search": "puff"}, headers=headers)).json()
+    assert page["total"] == 1

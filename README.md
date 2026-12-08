@@ -107,6 +107,7 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | POST | `/api/v1/admin/monitoring/errors/{fingerprint}/fixed` | Hide an error until it happens again |
 | GET | `/api/v1/admin/stats` | Platform totals and 14-day sign-ups |
 | GET | `/api/v1/admin/businesses` | Search, status filter, pages |
+| POST | `/api/v1/admin/businesses` | Add a shop with its owner (support / super admin): free trial, main branch, store address from the name unless given |
 | GET / PATCH / DELETE | `/api/v1/admin/businesses/{id}` | Details; edit or suspend/activate; delete |
 | PATCH | `/api/v1/admin/businesses/{id}/owner` | Edit the owner |
 | POST | `/api/v1/admin/businesses/{id}/owner/password` | Set a new owner password |
