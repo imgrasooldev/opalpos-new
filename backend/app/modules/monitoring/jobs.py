@@ -84,9 +84,15 @@ async def delete_admin_temp_data(session: AsyncSession) -> str:
 
 async def delete_old_errors(session: AsyncSession) -> str:
     cutoff = datetime.now(UTC) - timedelta(days=ERROR_KEEP_DAYS)
+    from app.modules.monitoring.emails import KEEP_DAYS, delete_old
+
     result = await session.execute(delete(ErrorEvent).where(ErrorEvent.created_at < cutoff))
+    emails = await delete_old(session)
     await session.commit()
-    return f"Deleted {result.rowcount or 0} error reports older than {ERROR_KEEP_DAYS} days"  # type: ignore[attr-defined]
+    return (
+        f"Deleted {result.rowcount or 0} error reports older than {ERROR_KEEP_DAYS} days"  # type: ignore[attr-defined]
+        f" and {emails} email log rows older than {KEEP_DAYS} days"
+    )
 
 
 async def expire_trials(session: AsyncSession) -> str:
