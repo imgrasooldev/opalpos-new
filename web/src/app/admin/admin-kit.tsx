@@ -238,6 +238,7 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Plans", icon: "layers", href: "/admin/plans" },
         { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
+        { label: "Shop health", icon: "pulse", href: "/admin/shop-health" },
         ...(canBill(admin)
           ? [
               {
@@ -434,6 +435,57 @@ export const SUBSCRIPTION_LABELS: Record<SubscriptionStatus, string> = {
   expired: "Trial ended",
   canceled: "Canceled",
 };
+
+export type HealthLevel = "high" | "medium" | "healthy";
+
+export type ShopHealth = {
+  id: string;
+  name: string;
+  status: SubscriptionStatus;
+  score: number;
+  level: HealthLevel;
+  reasons: string[];
+  last_seen_at: string | null;
+  active_days: number;
+  users_active: number;
+  users_total: number;
+  open_tickets: number;
+  created_at: string;
+};
+
+export type HealthPage = {
+  items: ShopHealth[];
+  total: number;
+  page: number;
+  pages: number;
+  counts: Record<HealthLevel, number>;
+};
+
+export const HEALTH_LEVELS: Record<
+  HealthLevel,
+  { label: string; pill: string; bar: string }
+> = {
+  high: { label: "At risk", pill: "bg-rose-50 text-rose-600", bar: "bg-rose-500" },
+  medium: { label: "Watch", pill: "bg-amber-50 text-amber-700", bar: "bg-amber-400" },
+  healthy: { label: "Healthy", pill: "bg-teal/10 text-teal", bar: "bg-teal" },
+};
+
+/** Score 0-100 as a short bar with the number. */
+export function HealthScore({ health }: { health: Pick<ShopHealth, "score" | "level"> }) {
+  return (
+    <span className="flex items-center gap-2" title={`Health score ${health.score} of 100`}>
+      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
+        <span
+          className={`block h-full rounded-full ${HEALTH_LEVELS[health.level].bar}`}
+          style={{ width: `${Math.max(health.score, 3)}%` }}
+        />
+      </span>
+      <span className="w-7 text-right text-xs font-semibold tabular-nums text-navy">
+        {health.score}
+      </span>
+    </span>
+  );
+}
 
 export function formatMoney(cents: number) {
   return (cents / 100).toLocaleString("en-US", {

@@ -14,9 +14,12 @@ import {
   SUBSCRIPTION_LABELS,
   formatMoney,
   formatPhone,
+  HEALTH_LEVELS,
+  HealthScore,
   timeAgo,
   useAdmin,
   type BusinessPage,
+  type HealthPage,
   type Stats,
   type SubscriptionStatus,
 } from "./admin-kit";
@@ -26,6 +29,7 @@ export default function AdminDashboardPage() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [recent, setRecent] = useState<BusinessPage | null>(null);
   const [suspended, setSuspended] = useState<BusinessPage | null>(null);
+  const [health, setHealth] = useState<HealthPage | null>(null);
 
   useEffect(() => {
     getJson<Stats>("stats").then(setStats);
@@ -33,7 +37,10 @@ export default function AdminDashboardPage() {
     getJson<BusinessPage>(
       "businesses?page=1&page_size=4&status=suspended",
     ).then(setSuspended);
+    getJson<HealthPage>("shop-health").then(setHealth);
   }, [getJson]);
+
+  const atRisk = health?.items.filter((h) => h.level !== "healthy").slice(0, 6);
 
   const days = stats?.signups_last_14_days ?? [];
   const series = days.map((d) => d.count);
@@ -274,6 +281,59 @@ export default function AdminDashboardPage() {
             )}
           </Card>
         </div>
+
+        <Card
+          title="Shops at risk"
+          subtitle="Little or no use lately: worth a call before they leave"
+          flush
+          toolbar={
+            <Link
+              href="/admin/shop-health"
+              className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
+            >
+              {health
+                ? `${health.counts.high} at risk · ${health.counts.medium} to watch`
+                : "View all"}
+              <Icon name="arrowRight" className="h-4 w-4" />
+            </Link>
+          }
+        >
+          <ul className="divide-y divide-slate-100">
+            {!health &&
+              [0, 1, 2].map((i) => (
+                <li key={i} className="px-6 py-3.5">
+                  <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                </li>
+              ))}
+            {atRisk?.length === 0 && (
+              <li className="px-6 py-10 text-center text-sm text-muted">
+                Every trialing and paying shop is in regular use.
+              </li>
+            )}
+            {atRisk?.map((h) => (
+              <li key={h.id}>
+                <Link
+                  href={`/admin/businesses/${h.id}`}
+                  className="flex items-center gap-4 px-6 py-3.5 hover:bg-slate-50"
+                >
+                  <BusinessAvatar name={h.name} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-navy">{h.name}</p>
+                    <p className="truncate text-xs text-muted">
+                      {h.reasons.join(" · ") || "Lower use than usual"}
+                    </p>
+                  </div>
+                  <span
+                    className={`hidden rounded-full px-2.5 py-1 text-xs font-semibold sm:inline ${HEALTH_LEVELS[h.level].pill}`}
+                  >
+                    {HEALTH_LEVELS[h.level].label}
+                  </span>
+                  <HealthScore health={h} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
     </AdminShell>
   );

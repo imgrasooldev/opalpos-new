@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
-from app.modules.admin import account, search, service, team
+from app.modules.admin import account, health, search, service, team
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
     ActionOut,
@@ -57,6 +57,18 @@ async def search_everything(
 ) -> search.SearchOut:
     """Shops, people, invoices (billing admins) and tickets, five of each."""
     return await search.search(session, admin, q)
+
+
+@router.get("/shop-health", response_model=health.HealthPage)
+async def shop_health(
+    _: CurrentAdmin,
+    session: SessionDep,
+    level: Literal["high", "medium", "healthy"] | None = None,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    page: Annotated[int, Query(ge=1)] = 1,
+) -> health.HealthPage:
+    """Trialing and paying shops by health score (0-100), worst first, with the reasons."""
+    return await health.health_page(session, level=level, q=q, page=page)
 
 
 @router.get("/auth/me", response_model=AdminOut)
