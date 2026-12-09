@@ -18,10 +18,9 @@ async def add_user(client: AsyncClient, owner_tokens: dict[str, str], role: Role
         "username": f"{role.value}.one",
         "name": f"{role.value.title()} One",
         "role_id": role_id,
+        "pin": "4321" if role == Role.Cashier else "4322",
     }
-    if role == Role.Cashier:
-        body["pin"] = "4321"
-    else:
+    if role != Role.Cashier:
         body["password"] = "staff-pass-1"
     created = await client.post("/api/v1/team/users", json=body, headers=bearer(owner_tokens))
     assert created.status_code == 201, created.text

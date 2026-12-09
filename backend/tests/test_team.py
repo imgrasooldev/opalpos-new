@@ -45,6 +45,7 @@ async def test_users_list_with_role_commission_and_assigned_admins(client: Async
         email="mia@example.com",
         role_id=roles["Manager"]["id"],
         password="manager-pass-1",
+        pin="8888",
     )
     cashier = await add(
         client,
@@ -71,7 +72,20 @@ async def test_users_list_with_role_commission_and_assigned_admins(client: Async
     # PIN role needs a PIN, password role needs a password, and PINs are unique in the shop.
     for body, code in (
         ({"username": "nopin", "name": "X", "role_id": roles["Cashier"]["id"]}, "pin_required"),
-        ({"username": "nopass", "name": "X", "role_id": roles["Manager"]["id"]}, "password_required"),
+        (
+            {"username": "nopass", "name": "X", "role_id": roles["Manager"]["id"], "pin": "3333"},
+            "password_required",
+        ),
+        # Password people need a PIN too, to switch in on a shop device.
+        (
+            {
+                "username": "nopin2",
+                "name": "X",
+                "role_id": roles["Manager"]["id"],
+                "password": "manager-pass-2",
+            },
+            "pin_required",
+        ),
         ({"username": "same", "name": "X", "role_id": roles["Cashier"]["id"], "pin": "1111"}, "pin_taken"),
         (
             {"username": "sam", "name": "X", "role_id": roles["Cashier"]["id"], "pin": "2222"},
@@ -80,6 +94,12 @@ async def test_users_list_with_role_commission_and_assigned_admins(client: Async
     ):
         response = await client.post("/api/v1/team/users", json=body, headers=bearer(owner))
         assert response.json()["error"]["code"] == code, body
+
+    # Only the owner's PIN can be removed; everyone else keeps one.
+    removed = await client.patch(
+        f"/api/v1/team/users/{manager['id']}", json={"remove_pin": True}, headers=bearer(owner)
+    )
+    assert removed.json()["error"]["code"] == "pin_required"
 
 
 async def test_pin_switch_on_a_device(client: AsyncClient) -> None:
@@ -139,6 +159,73 @@ async def test_pin_switch_on_a_device(client: AsyncClient) -> None:
     assert locked.status_code == 429
 
 
+async def test_make_a_user_inactive_and_active_again(client: AsyncClient) -> None:
+    owner = await register(client)
+    roles = await roles_by_name(client, owner)
+    manager_row = await add(
+        client,
+        owner,
+        username="mia",
+        name="Mia",
+        role_id=roles["Manager"]["id"],
+        password="manager-pass-1",
+        pin="8888",
+    )
+    cashier_row = await add(
+        client, owner, username="sam", name="Sam", role_id=roles["Cashier"]["id"], pin="1111"
+    )
+    manager = (
+        await client.post("/api/v1/auth/login", json={"login": "mia", "password": "manager-pass-1"})
+    ).json()
+    sam = await pin(client, owner, "1111")
+
+    async def set_active(user_id: object, active: bool) -> None:
+        response = await client.patch(
+            f"/api/v1/team/users/{user_id}", json={"is_active": active}, headers=bearer(owner)
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["is_active"] is active
+
+    # Inactive: signed out at once, no password login, no PIN, but still listed.
+    await set_active(manager_row["id"], False)
+    await set_active(cashier_row["id"], False)
+    assert (await client.get("/api/v1/auth/me", headers=bearer(manager))).status_code == 401
+    assert (await client.get("/api/v1/auth/me", headers=bearer(sam))).status_code == 401
+    refresh = await client.post("/api/v1/auth/refresh", json={"refresh_token": manager["refresh_token"]})
+    assert refresh.status_code == 401
+    login = await client.post("/api/v1/auth/login", json={"login": "mia", "password": "manager-pass-1"})
+    assert login.status_code == 401
+    assert (
+        await client.post("/api/v1/auth/pin", json={"pin": "1111"}, headers=bearer(owner))
+    ).status_code == 400
+    rows = (await client.get("/api/v1/team/users", headers=bearer(owner))).json()
+    assert {r["username"]: r["is_active"] for r in rows} == {"owner.one": True, "mia": False, "sam": False}
+
+    # Active again: they can log in and use their PIN as before.
+    await set_active(manager_row["id"], True)
+    await set_active(cashier_row["id"], True)
+    login = await client.post("/api/v1/auth/login", json={"login": "mia", "password": "manager-pass-1"})
+    assert login.status_code == 200
+    assert (await me(client, await pin(client, owner, "1111")))["username"] == "sam"
+
+    # Nobody can turn off the owner or their own account.
+    owner_id = rows[0]["id"]
+    off_owner = await client.patch(
+        f"/api/v1/team/users/{owner_id}", json={"is_active": False}, headers=bearer(owner)
+    )
+    assert off_owner.status_code == 403
+    await client.patch(
+        f"/api/v1/team/roles/{roles['Manager']['id']}",
+        json={"permissions": ["users.view", "users.edit"]},
+        headers=bearer(owner),
+    )
+    mia = login.json()
+    off_self = await client.patch(
+        f"/api/v1/team/users/{manager_row['id']}", json={"is_active": False}, headers=bearer(mia)
+    )
+    assert off_self.status_code == 403
+
+
 async def test_roles_and_permissions(client: AsyncClient) -> None:
     owner = await register(client)
     roles = await roles_by_name(client, owner)
@@ -157,7 +244,13 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
     assert duplicate.status_code == 409
 
     await add(
-        client, owner, username="sue", name="Sue", role_id=supervisor.json()["id"], password="super-pass-1"
+        client,
+        owner,
+        username="sue",
+        name="Sue",
+        role_id=supervisor.json()["id"],
+        password="super-pass-1",
+        pin="6666",
     )
     sue = (await client.post("/api/v1/auth/login", json={"login": "sue", "password": "super-pass-1"})).json()
     assert set((await me(client, sue))["permissions"]) == {
