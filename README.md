@@ -103,6 +103,13 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
 | POST | `/api/v1/inventory/adjust` | Received, restock return, recount, damaged, theft, lost (`inventory.edit`) |
 | GET | `/api/v1/inventory/history` | Every stock change with who, where and why |
+| GET, POST | `/api/v1/customers` | Customers, 50 a page: search name / any part of the phone / email, group, consent, birthday month (`customers.view`; add `customers.add`) |
+| GET, PUT, DELETE | `/api/v1/customers/{id}` | One customer (`customers.edit` / `customers.delete`) |
+| POST | `/api/v1/customers/bulk` | Delete, add to / remove from a group |
+| GET, POST | `/api/v1/customers/export`, `/api/v1/customers/import` | CSV with Square's column names (`customers.edit`) |
+| GET, PUT | `/api/v1/customers/signup-form` | Public sign-up form on / off; `GET /customers/qr?url=` gives its QR code (SVG) |
+| GET, POST, PATCH, DELETE | `/api/v1/customer-groups` | Customer groups |
+| GET, POST | `/api/v1/stores/{slug}/join` | Public: the shop's sign-up form (21+, no login) |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
 | GET | `/api/v1/admin/auth/me` | Current admin |
 | POST | `/api/v1/admin/auth/mfa` | Second step: 6-digit app code or a recovery code |
@@ -364,6 +371,26 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   only shown to people with `products.edit`. New shops' Manager gets items and stock; Cashier can view them
   (migration 0019 added the same to existing shops' Manager and Cashier roles). The plan's item limit counts active
   items.
+
+### Customers
+
+*Customers* in the shop menu (Customer list, Groups, Sign-up form), like Square's customer directory.
+
+- A customer needs only one of name, phone, email or company (a quick add at checkout is just a phone number).
+  US phones are kept as 10 digits; phone and email are unique per shop. Birthday, address, company, note, groups,
+  a price list (e.g. Wholesale, used at checkout before the location's list), tax exempt with certificate number.
+- **Message consent**: SMS and email marketing are separate yes / no with the time they last changed
+  (`marketing_updated_at`), as US texting rules (TCPA) need proof of consent. SMS needs a phone; email needs an email.
+- **Ways to get customer details**: phone number at checkout (with the POS); **Scan ID** in Add customer reads the
+  PDF417 barcode on the back of a US / Canadian driver's license (AAMVA, `web/src/lib/customers.ts`) from a 2D
+  scanner and fills name, birthday and address, warns under 21 or expired, and records `id_checked_at`. The license
+  number is never kept. **QR code at the counter**: the shop turns on Sign-up form and prints the counter sign;
+  customers fill `/join/<slug>` on their phone (21+ only, hidden bot field, 60 sign-ups an hour per shop, an existing
+  phone / email is never changed or revealed, only a new "yes" to messages is taken). **Import** a CSV from Square,
+  Clover or a spreadsheet (known phone / email updates that customer; up to 5,000 rows; groups made by name).
+- **Permissions**: `customers.view / add / edit / delete`. Cashier gets view and add (look up and add at checkout);
+  Manager gets view, add and edit (migration 0021 adds them to existing shops' roles). Export needs `customers.edit`.
+- Visits, total spent and purchase history come with POS sales.
 
 ### Monitoring
 

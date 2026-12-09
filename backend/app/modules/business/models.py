@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, SmallInteger, String, Text, true
+from sqlalchemy import JSON, DateTime, ForeignKey, SmallInteger, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -38,6 +38,8 @@ class Business(IdMixin, TimestampMixin, Base):
     time_format: Mapped[str] = mapped_column(String(3), default="12h", server_default="12h")
     fiscal_year_start: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
     week_start: Mapped[str] = mapped_column(String(6), default="sunday", server_default="sunday")
+    # Customers can join the shop's customer list from a QR code at the counter (/join/<slug>).
+    customer_signup: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     # Subscription. New sign-ups start "trialing" (see app.modules.billing.service.start_trial).
     # Businesses from before plans existed are "active" with no plan, which means no limits.

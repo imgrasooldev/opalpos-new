@@ -15,6 +15,7 @@ from app.modules.team.models import BusinessRole
 MODULES: dict[str, tuple[str, list[str]]] = {
     "products": ("Items (products, categories, brands, price lists)", ["view", "add", "edit", "delete"]),
     "inventory": ("Inventory (view stock; edit = adjust stock)", ["view", "edit"]),
+    "customers": ("Customers (edit also exports the list)", ["view", "add", "edit", "delete"]),
     "users": ("Users", ["view", "add", "edit", "delete"]),
     "roles": ("Roles", ["view", "add", "edit", "delete"]),
     "branches": ("Locations", ["add", "edit"]),
@@ -36,10 +37,13 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
             "products.edit",
             "inventory.view",
             "inventory.edit",
+            "customers.view",
+            "customers.add",
+            "customers.edit",
         ],
         False,
     ),
-    ("Cashier", ["products.view", "inventory.view"], True),
+    ("Cashier", ["products.view", "inventory.view", "customers.view", "customers.add"], True),
 ]
 _LEGACY = {Role.Manager: DEFAULT_ROLES[0][1], Role.Cashier: DEFAULT_ROLES[1][1]}
 
