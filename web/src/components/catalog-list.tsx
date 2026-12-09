@@ -40,6 +40,8 @@ export function CatalogList<T extends Row>({
   form,
   toBody,
   extra,
+  section = "Items",
+  module = "products",
 }: {
   path: string;
   active: string;
@@ -52,6 +54,9 @@ export function CatalogList<T extends Row>({
   form: (row: T | null, rows: T[]) => ReactNode;
   toBody: (form: FormData, row: T | null) => Record<string, unknown>;
   extra?: ReactNode;
+  /** Breadcrumb section and permission module ("products" → products.view / edit / delete). */
+  section?: string;
+  module?: string;
 }) {
   const shop = useShop();
   const { me, request } = shop;
@@ -59,9 +64,9 @@ export function CatalogList<T extends Row>({
   const [rows, setRows] = useState<T[] | null>(null);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<T | "new" | null>(null);
-  const canView = can(me, "products.view");
-  const canEdit = can(me, "products.edit");
-  const canDelete = can(me, "products.delete");
+  const canView = can(me, `${module}.view`);
+  const canEdit = can(me, `${module}.edit`);
+  const canDelete = can(me, `${module}.delete`);
 
   const load = useCallback(async () => {
     const { data } = await request<T[]>("GET", path);
@@ -105,7 +110,7 @@ export function CatalogList<T extends Row>({
       active={active}
       title={title}
       subtitle={subtitle}
-      breadcrumb={["Items", title]}
+      breadcrumb={[section, title]}
       actions={
         canEdit && (
           <button

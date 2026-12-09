@@ -16,6 +16,7 @@ from app.modules.catalog.models import (
     Unit,
     Variant,
 )
+from app.modules.customers.models import Customer, CustomerGroup, CustomerGroupMember
 from app.modules.inventory.models import StockLevel, StockMovement
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
@@ -25,6 +26,9 @@ from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 
 __all__ = [
+    "Customer",
+    "CustomerGroup",
+    "CustomerGroupMember",
     "StockMovement",
     "StockLevel",
     "Variant",

@@ -91,6 +91,17 @@ function navFor(me: Me | null): NavSection[] {
       ],
     });
   }
+  if (can(me, "customers.view")) {
+    store.push({
+      label: "Customers",
+      icon: "users",
+      children: [
+        { label: "Customer list", icon: "users", href: "/customers" },
+        { label: "Groups", icon: "layers", href: "/customers/groups" },
+        { label: "Sign-up form", icon: "phone", href: "/customers/signup" },
+      ],
+    });
+  }
   const nav = NAV.map((section) =>
     section.title === "Store"
       ? {
@@ -121,10 +132,7 @@ const NAV: NavSection[] = [
   { items: [{ label: "Dashboard", icon: "dashboard", href: "/dashboard" }] },
   {
     title: "Store",
-    items: [
-      { label: "Sales", icon: "cart", soon: true },
-      { label: "Customers", icon: "users", soon: true },
-    ],
+    items: [{ label: "Sales", icon: "cart", soon: true }],
   },
   {
     title: "Business",
