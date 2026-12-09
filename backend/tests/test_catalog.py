@@ -310,3 +310,83 @@ async def test_import_and_export(client: AsyncClient) -> None:
     )
     assert len(lines) == 4
     assert "Elf Bar BC5000,Flavor,Watermelon" in lines[2] and lines[2].endswith(",9")
+
+
+async def test_location_price_list(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    main = await _branch(client, owner)
+    uptown = await _post(client, owner, "branches", {"name": "Uptown"})
+    premium = await _post(client, owner, "price-lists", {"name": "Premium"})
+    other = await register(
+        client,
+        business_name="Other Shop",
+        username="other.owner",
+        email="other@example.com",
+        phone="2025550199",
+    )
+    theirs = await _post(client, other, "price-lists", {"name": "Theirs"})
+
+    await _post(
+        client,
+        owner,
+        "products",
+        {
+            "name": "Geek Bar Pulse",
+            "option_names": ["Flavor"],
+            "variants": [
+                {
+                    "option_values": ["Mango"],
+                    "sku": "GB-M",
+                    "price": "19.99",
+                    "prices": {premium["id"]: "22.99"},
+                },
+                {"option_values": ["Mint"], "sku": "GB-T", "price": "19.99"},
+            ],
+        },
+    )
+
+    # Only the shop's own price lists.
+    bad = await client.patch(
+        f"{API}/branches/{uptown['id']}", json={"price_list_id": theirs["id"]}, headers=h
+    )
+    assert bad.status_code == 404
+    set_it = await client.patch(
+        f"{API}/branches/{uptown['id']}", json={"price_list_id": premium["id"]}, headers=h
+    )
+    assert set_it.status_code == 200 and set_it.json()["price_list_id"] == premium["id"]
+    lists = (await client.get(f"{API}/price-lists", headers=h)).json()
+    assert lists[0]["branch_ids"] == [uptown["id"]]
+    assert lists[0]["locations"] == ["Uptown"]
+
+    async def prices(branch: str | None) -> dict[str, tuple[str, str]]:
+        params = {"search": "geek"} | ({"branch_id": branch} if branch else {})
+        hits = (await client.get(f"{API}/variants", params=params, headers=h)).json()
+        return {x["variant_name"]: (x["price"], x["base_price"]) for x in hits}
+
+    # Uptown sells Mango at the Premium price; Mint isn't on the list so it keeps its own price.
+    assert await prices(uptown["id"]) == {"Mango": ("22.99", "19.99"), "Mint": ("19.99", "19.99")}
+    assert await prices(main) == {"Mango": ("19.99", "19.99"), "Mint": ("19.99", "19.99")}
+    ids = [v["variant_id"] for v in (await client.get(f"{API}/variants?search=geek", headers=h)).json()]
+    at = await client.get(f"{API}/variants/prices", params={"ids": ids, "branch_id": uptown["id"]}, headers=h)
+    assert sorted(at.json().values()) == ["19.99", "22.99"]
+    # Another shop's location can't be used to read prices.
+    theirs_branch = (await client.get(f"{API}/branches", headers=bearer(other))).json()[0]["id"]
+    at = await client.get(
+        f"{API}/variants/prices", params={"ids": ids, "branch_id": theirs_branch}, headers=h
+    )
+    assert sorted(at.json().values()) == ["19.99", "19.99"]
+
+    # A switched-off list isn't used.
+    await client.patch(
+        f"{API}/price-lists/{premium['id']}", json={"name": "Premium", "is_active": False}, headers=h
+    )
+    assert (await prices(uptown["id"]))["Mango"] == ("19.99", "19.99")
+
+    # Deleting the list sends the location back to normal prices.
+    assert (await client.delete(f"{API}/price-lists/{premium['id']}", headers=h)).status_code == 204
+    branches = {b["name"]: b for b in (await client.get(f"{API}/branches", headers=h)).json()}
+    assert branches["Uptown"]["price_list_id"] is None
+    # Clearing it again is fine.
+    cleared = await client.patch(f"{API}/branches/{main}", json={"price_list_id": None}, headers=h)
+    assert cleared.status_code == 200

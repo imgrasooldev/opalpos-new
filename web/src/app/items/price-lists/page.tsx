@@ -11,7 +11,7 @@ export default function PriceListsPage() {
       path="price-lists"
       active="/items/price-lists"
       title="Price lists"
-      subtitle="Other prices for the same items, e.g. Wholesale or Staff."
+      subtitle="Other prices for the same items: for a location (e.g. a pricier area) or for customers (Wholesale, Staff)."
       noun="price list"
       empty="No price lists. Add one for wholesale buyers or staff prices."
       columns={[
@@ -25,6 +25,15 @@ export default function PriceListsPage() {
           label: "Items priced",
           className: "text-right tabular-nums",
           render: (row) => count(row.items, "variant"),
+        },
+        {
+          label: "Used at",
+          render: (row) =>
+            row.locations.length ? (
+              <span className="text-navy">{row.locations.join(", ")}</span>
+            ) : (
+              <span className="text-muted">Customers only</span>
+            ),
         },
         {
           label: "Status",
@@ -61,7 +70,7 @@ export default function PriceListsPage() {
           <CheckRow
             name="is_active"
             label="Active"
-            description="Off: it can't be chosen at checkout."
+            description="Off: it can't be chosen at checkout and locations using it go back to normal prices."
             defaultChecked={row?.is_active ?? true}
           />
         </>
@@ -76,8 +85,21 @@ export default function PriceListsPage() {
           <p className="text-sm text-muted">
             Set each item&apos;s price on a list in the item&apos;s page (Price
             lists section). Items without a price on the list sell at their
-            normal price. At checkout you&apos;ll pick the list for a customer.
+            normal price.
           </p>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>
+              <span className="font-semibold text-navy">For a location:</span>{" "}
+              choose the list in Settings → Locations → Edit (&quot;Prices at
+              this location&quot;). Everything sold there, and its shelf labels,
+              use the list&apos;s prices.
+            </li>
+            <li>
+              <span className="font-semibold text-navy">For a customer:</span>{" "}
+              pick the list at checkout (e.g. Wholesale). It comes before the
+              location&apos;s list.
+            </li>
+          </ul>
         </Card>
       }
     />

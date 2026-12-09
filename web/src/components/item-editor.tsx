@@ -1420,6 +1420,11 @@ function PriceListTable({
                 {!l.is_active && (
                   <span className="font-normal normal-case"> (off)</span>
                 )}
+                {l.locations?.length > 0 && (
+                  <span className="block font-normal normal-case text-muted">
+                    at {l.locations.join(", ")}
+                  </span>
+                )}
               </th>
             ))}
           </tr>

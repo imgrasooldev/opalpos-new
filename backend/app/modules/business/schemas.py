@@ -157,6 +157,7 @@ class BranchOut(BaseModel):
     postal_code: str | None
     phone: str | None
     hours: list[OpeningHours] | None
+    price_list_id: uuid.UUID | None
     is_active: bool
     created_at: datetime
 
@@ -169,6 +170,8 @@ class BranchFields(BaseModel):
     postal_code: str | None = None
     phone: str | None = Field(default=None, max_length=30)
     hours: list[OpeningHours] | None = None
+    # Price list used at this location; null = the items' own prices.
+    price_list_id: uuid.UUID | None = None
 
     @field_validator("state")
     @classmethod

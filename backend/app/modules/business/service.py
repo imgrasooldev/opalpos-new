@@ -11,6 +11,7 @@ from app.modules.auth.models import User
 from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch, Business
 from app.modules.business.schemas import BranchCreate, BranchUpdate, BusinessUpdate
+from app.modules.catalog.models import PriceList
 
 REQUIRED_BUSINESS_FIELDS = (
     "name",
@@ -57,8 +58,17 @@ async def list_branches(session: AsyncSession, user: User) -> list[Branch]:
     return list(branches)
 
 
+async def _check_price_list(session: AsyncSession, user: User, price_list_id: uuid.UUID | None) -> None:
+    if price_list_id is None:
+        return
+    price_list = await session.get(PriceList, price_list_id)
+    if price_list is None or price_list.business_id != user.business_id:
+        raise AppError(404, "not_found", "Price list not found.")
+
+
 async def create_branch(session: AsyncSession, user: User, data: BranchCreate) -> Branch:
     await _check_name_free(session, user, data.name)
+    await _check_price_list(session, user, data.price_list_id)
     await check_limit(session, user.business_id, "branches")
     fields = {key: _clean(value) for key, value in data.model_dump(exclude={"name", "hours"}).items()}
     branch = Branch(
@@ -95,6 +105,8 @@ async def update_branch(
         )
         if (active or 0) <= 1:
             raise AppError(409, "last_branch", "A business needs at least one active location.")
+    if changes.get("price_list_id"):
+        await _check_price_list(session, user, changes["price_list_id"])
     if "hours" in changes:
         changes["hours"] = [h.model_dump() for h in data.hours] if data.hours else None
     for key, value in changes.items():

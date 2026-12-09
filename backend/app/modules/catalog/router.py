@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response, status
@@ -242,3 +243,14 @@ async def find_variants(
 ) -> list[VariantHit]:
     """Exact barcode or SKU first (a scan), then names containing every word."""
     return await service.find_variants(session, user, search=search, branch_id=branch_id, limit=limit)
+
+
+@router.get("/variants/prices", response_model=dict[uuid.UUID, Decimal])
+async def variant_prices(
+    user: View,
+    session: SessionDep,
+    ids: Annotated[list[uuid.UUID], Query(min_length=1, max_length=200)],
+    branch_id: uuid.UUID | None = None,
+) -> dict[uuid.UUID, Decimal]:
+    """Price of each variant at a location (its price list's price, else the item's own price)."""
+    return await service.variant_prices(session, user, ids=ids, branch_id=branch_id)

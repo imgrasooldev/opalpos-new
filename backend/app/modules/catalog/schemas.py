@@ -109,6 +109,9 @@ class PriceListOut(BaseModel):
     description: str | None
     is_active: bool
     items: int
+    # Locations that sell at this list's prices.
+    branch_ids: list[uuid.UUID]
+    locations: list[str]
 
 
 # ---------- Products ----------
@@ -270,7 +273,10 @@ class VariantHit(BaseModel):
     variant_name: str
     sku: str | None
     barcode: str | None
+    # Price at the chosen location (its price list, if it has one and the item is on it).
     price: Decimal
+    # The item's own price.
+    base_price: Decimal
     thumbnail: str | None
     unit: str | None
     allow_decimal: bool
