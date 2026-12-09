@@ -15,8 +15,8 @@ from app.modules.team.models import BusinessRole
 MODULES: dict[str, tuple[str, list[str]]] = {
     "users": ("Users", ["view", "add", "edit", "delete"]),
     "roles": ("Roles", ["view", "add", "edit", "delete"]),
-    "branches": ("Branches", ["add", "edit"]),
-    "settings": ("Business settings", ["edit"]),
+    "branches": ("Locations", ["add", "edit"]),
+    "settings": ("Settings (business, taxes, receipts, payments)", ["edit"]),
     "billing": ("Plan & billing", ["view"]),
 }
 

@@ -82,7 +82,7 @@ const NAV: NavSection[] = [
     title: "Business",
     items: [
       { label: "Reports", icon: "chart", soon: true },
-      { label: "Branches", icon: "store", href: "/settings/branches" },
+      { label: "Locations", icon: "store", href: "/settings/branches" },
       { label: "Plan & billing", icon: "card", href: PLAN_PAGE },
       { label: "Help & support", icon: "mail", href: "/support" },
       { label: "Settings", icon: "settings", href: "/settings/business" },
@@ -118,7 +118,7 @@ export function useShop() {
 
   const request = useCallback(
     async <T,>(
-      method: "GET" | "POST" | "PATCH" | "DELETE",
+      method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
       path: string,
       body?: unknown,
     ): Promise<Result<T>> => {

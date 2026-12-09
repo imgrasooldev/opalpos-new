@@ -2,8 +2,9 @@
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, true
+from sqlalchemy import JSON, DateTime, ForeignKey, SmallInteger, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -20,6 +21,23 @@ class Business(IdMixin, TimestampMixin, Base):
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     timezone: Mapped[str] = mapped_column(String(64), default="America/New_York")
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+
+    # Business profile (Settings > Business). Printed on receipts and invoices.
+    legal_name: Mapped[str | None] = mapped_column(String(150))
+    website: Mapped[str | None] = mapped_column(String(255))
+    tax_id: Mapped[str | None] = mapped_column(String(20))  # EIN
+    address_line1: Mapped[str | None] = mapped_column(String(200))
+    address_line2: Mapped[str | None] = mapped_column(String(200))
+    city: Mapped[str | None] = mapped_column(String(100))
+    state: Mapped[str | None] = mapped_column(String(2))
+    postal_code: Mapped[str | None] = mapped_column(String(10))
+    country: Mapped[str] = mapped_column(String(2), default="US", server_default="US")
+    # Small image as a data: URL (PNG / JPEG / WebP), so receipts can print it without file storage.
+    logo: Mapped[str | None] = mapped_column(Text)
+    date_format: Mapped[str] = mapped_column(String(10), default="MM/DD/YYYY", server_default="MM/DD/YYYY")
+    time_format: Mapped[str] = mapped_column(String(3), default="12h", server_default="12h")
+    fiscal_year_start: Mapped[int] = mapped_column(SmallInteger, default=1, server_default="1")
+    week_start: Mapped[str] = mapped_column(String(6), default="sunday", server_default="sunday")
 
     # Subscription. New sign-ups start "trialing" (see app.modules.billing.service.start_trial).
     # Businesses from before plans existed are "active" with no plan, which means no limits.
@@ -39,7 +57,14 @@ class Branch(IdMixin, TimestampMixin, AdminTempMixin, Base):
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(150))
-    address: Mapped[str | None] = mapped_column(String(500))
+    address: Mapped[str | None] = mapped_column(String(500))  # street address
+    address_line2: Mapped[str | None] = mapped_column(String(200))
+    city: Mapped[str | None] = mapped_column(String(100))
+    state: Mapped[str | None] = mapped_column(String(2))
+    postal_code: Mapped[str | None] = mapped_column(String(10))
+    phone: Mapped[str | None] = mapped_column(String(30))
+    # Opening hours: [{"day": 0-6 (Sunday first), "open": "09:00", "close": "21:00", "closed": false}]
+    hours: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     is_active: Mapped[bool] = mapped_column(default=True)
 
     business: Mapped[Business] = relationship(back_populates="branches")

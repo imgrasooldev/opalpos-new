@@ -12,6 +12,19 @@ from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch, Business
 from app.modules.business.schemas import BranchCreate, BranchUpdate, BusinessUpdate
 
+REQUIRED_BUSINESS_FIELDS = (
+    "name",
+    "timezone",
+    "date_format",
+    "time_format",
+    "fiscal_year_start",
+    "week_start",
+)
+
+
+def _clean(value: object) -> object:
+    return (value.strip() or None) if isinstance(value, str) else value
+
 
 async def get_business(session: AsyncSession, user: User) -> Business:
     business = await session.get(Business, user.business_id)
@@ -23,16 +36,16 @@ async def get_business(session: AsyncSession, user: User) -> Business:
 async def update_business(session: AsyncSession, user: User, data: BusinessUpdate) -> Business:
     business = await get_business(session, user)
     changes = data.model_dump(exclude_unset=True)
-    if changes.get("name") is None:
-        changes.pop("name", None)
-    if changes.get("timezone") is None:
-        changes.pop("timezone", None)
-    else:
+    # Required fields: null means "leave as it is".
+    for key in REQUIRED_BUSINESS_FIELDS:
+        if changes.get(key) is None:
+            changes.pop(key, None)
+    if "timezone" in changes:
         check_timezone(changes["timezone"])
     if changes.get("email"):
         changes["email"] = changes["email"].lower()
     for key, value in changes.items():
-        setattr(business, key, value)
+        setattr(business, key, _clean(value))
     await session.commit()
     return business
 
@@ -47,7 +60,13 @@ async def list_branches(session: AsyncSession, user: User) -> list[Branch]:
 async def create_branch(session: AsyncSession, user: User, data: BranchCreate) -> Branch:
     await _check_name_free(session, user, data.name)
     await check_limit(session, user.business_id, "branches")
-    branch = Branch(business_id=user.business_id, name=data.name.strip(), address=data.address)
+    fields = {key: _clean(value) for key, value in data.model_dump(exclude={"name", "hours"}).items()}
+    branch = Branch(
+        business_id=user.business_id,
+        name=data.name.strip(),
+        hours=[h.model_dump() for h in data.hours] if data.hours else None,
+        **fields,
+    )
     session.add(branch)
     await session.commit()
     return branch
@@ -75,9 +94,11 @@ async def update_branch(
             select(func.count(Branch.id)).where(Branch.business_id == user.business_id, Branch.is_active)
         )
         if (active or 0) <= 1:
-            raise AppError(409, "last_branch", "A business needs at least one active branch.")
+            raise AppError(409, "last_branch", "A business needs at least one active location.")
+    if "hours" in changes:
+        changes["hours"] = [h.model_dump() for h in data.hours] if data.hours else None
     for key, value in changes.items():
-        setattr(branch, key, value)
+        setattr(branch, key, _clean(value))
     await session.commit()
     return branch
 

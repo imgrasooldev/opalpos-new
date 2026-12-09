@@ -86,7 +86,11 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | GET | `/api/v1/stores/{slug}` | Public: store name for its login page; 404 if no open store |
 | GET | `/api/v1/stores/tls-check?domain=` | For Caddy: 200 only for a real, open store's address |
 | GET / POST | `/api/v1/branches` | Branches (add: owner) |
-| PATCH | `/api/v1/branches/{id}` | Rename, address, open/close (owner or manager) |
+| PATCH | `/api/v1/branches/{id}` | Name, address, phone, opening hours, open/close (`branches.edit`) |
+| GET | `/api/v1/settings` | Receipt, numbering, payments, age check (+ notifications with `settings.edit`) |
+| PUT | `/api/v1/settings/{section}` | Replace one section: receipt, numbering, payments, age_check, notifications |
+| GET, POST | `/api/v1/taxes` | Tax rates (sales / excise); adding needs `settings.edit` |
+| PATCH, DELETE | `/api/v1/taxes/{id}` | Change or delete a tax rate (`settings.edit`) |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
 | GET | `/api/v1/admin/auth/me` | Current admin |
 | POST | `/api/v1/admin/auth/mfa` | Second step: 6-digit app code or a recovery code |
@@ -302,6 +306,23 @@ features should call `app.modules.admin.audit.audit(session, admin, "action", "d
   with a PIN, the admin included, can switch back to themself. The session remembers who opened the device. PINs are
   unique within a shop and stored as an HMAC; 5 wrong PINs lock the device's PIN pad for 5 minutes. PIN people can't
   log in with a password.
+
+### Shop settings
+
+*Settings* in the shop menu: one page with a side list of sections and a settings search, built like Square /
+Clover. Everything needs `settings.edit` to change (locations: `branches.add` / `branches.edit`).
+
+- **Business**: name, legal name, logo (PNG / JPG / WebP under 300 KB, kept as a data URL), EIN, website,
+  address, time zone, date and time format, fiscal year start, week start.
+- **Locations** (`/branches`): street, city, state, ZIP, phone and opening hours for each day.
+- **Taxes** (`/taxes`): sales tax (percent) and excise tax (percent, per item or per ml of e-liquid), price
+  includes tax or not, all locations or chosen ones.
+- **Receipts & numbers**, **Payments**, **Age verification**, **Notifications**: JSON sections in `shop_settings`,
+  checked by `app/modules/shop_settings/schemas.py`; every field has a default, so a new shop needs no saving.
+  `GET /settings` returns all of them (notification emails only to `settings.edit`); `PUT /settings/{section}`
+  replaces one. Sales, the POS and stock will read these when they are built.
+- Not copied from the old POS on purpose: per-shop SMTP / SMS / payment keys (the platform sends email; card payments
+  will come through a proper integration), theme and table-size options, empty "custom field 1–10" slots.
 
 ### Monitoring
 
