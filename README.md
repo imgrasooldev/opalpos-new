@@ -292,8 +292,11 @@ features should call `app.modules.admin.audit.audit(session, admin, "action", "d
   than they have; nobody changes their own role. Add each new module's permissions to `MODULES` and check them with
   `allowed("<module>.<action>")` in its routes.
 - **Users**: username, name, email, phone, role, sales commission (%), password (password roles), 4-digit PIN
-  (required for PIN roles, optional for everyone else, the owner too) and *assigned admins*. Turning someone off
-  or changing their role signs them out everywhere. The plan's user limit counts active people.
+  (required for everyone except the owner, so a manager can work on a POS device with their PIN and their role's
+  permissions) and *assigned admins*. **Active / Inactive**: a switch in the Status column (and All / Active /
+  Inactive filter); inactive people are signed out everywhere, can't log in or use their PIN, and stay in the list.
+  The owner and your own account can't be turned off. Changing someone's role also signs them out. The plan's user
+  limit counts active people.
 - **PIN switch** (*Switch user* in the header): an admin logs in with a password on a shop device; then a PIN person
   comes in with their PIN if that admin is one of their assigned admins (the owner's devices let anyone in). Anyone
   with a PIN, the admin included, can switch back to themself. The session remembers who opened the device. PINs are

@@ -31,6 +31,16 @@ type User = {
 const BUTTON =
   "rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-slate-200 hover:bg-slate-50";
 
+function StatusText({ active }: { active: boolean }) {
+  return (
+    <span
+      className={`text-xs font-semibold ${active ? "text-teal" : "text-muted"}`}
+    >
+      {active ? "Active" : "Inactive"}
+    </span>
+  );
+}
+
 export default function UsersPage() {
   const shop = useShop();
   const { request, me } = shop;
@@ -40,6 +50,8 @@ export default function UsersPage() {
   const [admins, setAdmins] = useState<Person[]>([]);
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
+  const [toggling, setToggling] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [list, roleList, adminList] = await Promise.all([
@@ -88,13 +100,40 @@ export default function UsersPage() {
     await load();
   }
 
+  async function setActive(user: User, isActive: boolean) {
+    if (!isActive) {
+      const ok = await feedback.confirm({
+        title: `Make ${user.name} inactive?`,
+        message:
+          "They are signed out and can't log in or use their PIN until you make them active again. Nothing is deleted.",
+        confirmLabel: "Make inactive",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setToggling(user.id);
+    const { error } = await request("PATCH", `team/users/${user.id}`, {
+      is_active: isActive,
+    });
+    setToggling(null);
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast(`${user.name} is now ${isActive ? "active" : "inactive"}`);
+    await load();
+  }
+
   const needle = query.trim().toLowerCase();
+  const activeCount = users?.filter((u) => u.is_active).length ?? 0;
+  const inactiveCount = (users?.length ?? 0) - activeCount;
   const shown = users?.filter(
     (u) =>
-      !needle ||
-      [u.username, u.name, u.email ?? "", u.role_name].some((value) =>
-        value.toLowerCase().includes(needle),
-      ),
+      (status === "all" || u.is_active === (status === "active")) &&
+      (!needle ||
+        [u.username, u.name, u.email ?? "", u.role_name].some((value) =>
+          value.toLowerCase().includes(needle),
+        )),
   );
   const canAdd = can(me, "users.add");
   const canEdit = can(me, "users.edit");
@@ -128,16 +167,40 @@ export default function UsersPage() {
               ? `${users.length} user${users.length === 1 ? "" : "s"}`
               : "Users"
           }
-          subtitle="Cashiers log in with a 4-digit PIN on a device an admin opened."
+          subtitle="Everyone has a 4-digit PIN to switch in on a shop device. Admins also log in with a password."
           flush
         >
-          <div className="px-6 pb-4">
+          <div className="flex flex-wrap items-center gap-3 px-6 pb-4">
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by name, username, email or role"
               className="h-10 w-full max-w-sm rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
             />
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+              {(
+                [
+                  ["all", "All", users?.length ?? 0],
+                  ["active", "Active", activeCount],
+                  ["inactive", "Inactive", inactiveCount],
+                ] as const
+              ).map(([value, label, count]) => (
+                <button
+                  key={value}
+                  onClick={() => setStatus(value)}
+                  className={`rounded-lg px-3 py-1.5 ${
+                    status === value
+                      ? "bg-white text-navy shadow-sm"
+                      : "text-muted hover:text-navy"
+                  }`}
+                >
+                  {label}
+                  <span className="ml-1.5 tabular-nums text-muted">
+                    {count}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
@@ -149,6 +212,7 @@ export default function UsersPage() {
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3 text-right">Sales commission (%)</th>
                   <th className="px-4 py-3">Assigned admin</th>
+                  <th className="px-4 py-3">Status</th>
                   <th className="px-6 py-3 text-right">Action</th>
                 </tr>
               </thead>
@@ -156,7 +220,7 @@ export default function UsersPage() {
                 {!shown &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
-                      <td colSpan={7} className="px-6 py-3">
+                      <td colSpan={8} className="px-6 py-3">
                         <div className="h-8 animate-pulse rounded-lg bg-slate-100" />
                       </td>
                     </tr>
@@ -164,10 +228,12 @@ export default function UsersPage() {
                 {shown?.length === 0 && (
                   <tr>
                     <td
-                      colSpan={7}
+                      colSpan={8}
                       className="px-6 py-10 text-center text-muted"
                     >
-                      No users match “{query}”.
+                      {needle
+                        ? `No users match “${query}”.`
+                        : `No ${status} users.`}
                     </td>
                   </tr>
                 )}
@@ -189,11 +255,6 @@ export default function UsersPage() {
                           {user.has_pin && (
                             <span className="rounded bg-accent/10 px-1.5 font-semibold text-accent">
                               PIN
-                            </span>
-                          )}
-                          {!user.is_active && (
-                            <span className="rounded bg-slate-200 px-1.5 font-semibold text-slate-600">
-                              Off
                             </span>
                           )}
                         </p>
@@ -236,6 +297,33 @@ export default function UsersPage() {
                           </span>
                         ) : (
                           <span className="text-slate-300">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {canEdit && !user.is_owner && !self ? (
+                          <button
+                            role="switch"
+                            aria-checked={user.is_active}
+                            aria-label={`${user.name} is ${user.is_active ? "active" : "inactive"}`}
+                            disabled={toggling === user.id}
+                            onClick={() => setActive(user, !user.is_active)}
+                            className="inline-flex items-center gap-2 disabled:opacity-50"
+                          >
+                            <span
+                              className={`relative h-5 w-9 rounded-full transition ${
+                                user.is_active ? "bg-accent" : "bg-slate-300"
+                              }`}
+                            >
+                              <span
+                                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
+                                  user.is_active ? "left-[18px]" : "left-0.5"
+                                }`}
+                              />
+                            </span>
+                            <StatusText active={user.is_active} />
+                          </button>
+                        ) : (
+                          <StatusText active={user.is_active} />
                         )}
                       </td>
                       <td className="px-6 py-3">
@@ -461,17 +549,21 @@ function UserDialog({
             inputMode="numeric"
             pattern="[0-9]{4}"
             maxLength={4}
-            required={pinLogin && !user?.has_pin}
+            required={!user?.is_owner && !user?.has_pin}
             autoComplete="off"
             hint={
-              pinLogin
-                ? "They log in with this PIN on a shop device."
-                : "Optional: to switch back in quickly on a shop device."
+              user?.has_pin
+                ? "Leave empty to keep the current PIN."
+                : pinLogin
+                  ? "They log in with this PIN on a shop device."
+                  : user?.is_owner
+                    ? "Optional: to switch back in quickly on a shop device."
+                    : "To switch in quickly on a shop device. Every user has one."
             }
           />
         </div>
 
-        {user?.has_pin && !pinLogin && (
+        {user?.has_pin && user.is_owner && (
           <label className="flex items-center gap-2 text-sm text-navy">
             <input
               type="checkbox"

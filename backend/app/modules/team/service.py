@@ -293,8 +293,8 @@ async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserR
     email = data.email.lower() if data.email else None
     phone = data.phone.strip() if data.phone else None
     await _check_unique(session, username=username, email=email, phone=phone, skip=None)
-    if role.pin_login and not data.pin:
-        raise AppError(422, "pin_required", "People in this role log in with a PIN. Give them a 4-digit PIN.")
+    if not data.pin:
+        raise AppError(422, "pin_required", "Everyone needs a 4-digit PIN to switch in on a shop device.")
     if not role.pin_login and not data.password:
         raise AppError(422, "password_required", "People in this role log in with a password. Give them one.")
     await check_limit(session, actor.business_id, "users")
@@ -361,6 +361,8 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
         user.role = Role.Cashier if role.pin_login else Role.Manager
         await _sign_out(session, user)
     if data.remove_pin:
+        if not owner:
+            raise AppError(422, "pin_required", "Everyone needs a 4-digit PIN. Give them a new one instead.")
         user.pin_hash = None
     if data.pin:
         await _set_pin(session, user, data.pin)
