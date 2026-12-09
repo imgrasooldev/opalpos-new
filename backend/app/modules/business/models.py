@@ -65,6 +65,8 @@ class Branch(IdMixin, TimestampMixin, AdminTempMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(30))
     # Opening hours: [{"day": 0-6 (Sunday first), "open": "09:00", "close": "21:00", "closed": false}]
     hours: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
+    # Prices here come from this price list (e.g. a shop in a pricier area); items not on it sell at their price.
+    price_list_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("price_lists.id", ondelete="SET NULL"))
     is_active: Mapped[bool] = mapped_column(default=True)
 
     business: Mapped[Business] = relationship(back_populates="branches")

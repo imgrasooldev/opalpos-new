@@ -27,6 +27,8 @@ export type PriceList = {
   description: string | null;
   is_active: boolean;
   items: number;
+  branch_ids: string[];
+  locations: string[];
 };
 export type Location = { id: string; name: string; is_active: boolean };
 export type Tax = {
@@ -100,7 +102,10 @@ export type VariantHit = {
   variant_name: string;
   sku: string | null;
   barcode: string | null;
+  /** Price at the chosen location (its price list, if any). */
   price: string;
+  /** The item's own price. */
+  base_price: string;
   thumbnail: string | null;
   unit: string | null;
   allow_decimal: boolean;

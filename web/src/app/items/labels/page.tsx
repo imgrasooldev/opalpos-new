@@ -12,6 +12,12 @@ import { code128 } from "@/lib/barcode";
 import { money, type VariantHit } from "@/lib/catalog";
 
 type Line = { hit: VariantHit; copies: number };
+type Place = {
+  id: string;
+  name: string;
+  is_active: boolean;
+  price_list_id: string | null;
+};
 
 /** Common US label stock: thermal rolls (one label per printed page) and the Avery 5160 Letter sheet. */
 const TEMPLATES = {
@@ -59,6 +65,9 @@ export default function LabelsPage() {
     barcode: true,
   });
   const [shopName, setShopName] = useState("");
+  const [places, setPlaces] = useState<Place[]>([]);
+  // Labels show the price at this location (its price list, if it has one).
+  const [branchId, setBranchId] = useState("");
   const canView = can(me, "products.view");
 
   useEffect(() => {
@@ -66,7 +75,31 @@ export default function LabelsPage() {
     request<{ name: string }>("GET", "business").then(({ data }) =>
       setShopName(data?.name ?? ""),
     );
+    request<Place[]>("GET", "branches").then(({ data }) => {
+      const open = (data ?? []).filter((p) => p.is_active);
+      setPlaces(open);
+      setBranchId((current) => current || (open[0]?.id ?? ""));
+    });
   }, [me, canView, request]);
+
+  async function changePlace(id: string) {
+    setBranchId(id);
+    if (!lines.length) return;
+    const params = new URLSearchParams({ branch_id: id });
+    lines.forEach((l) => params.append("ids", l.hit.variant_id));
+    const { data } = await request<Record<string, string>>(
+      "GET",
+      `variants/prices?${params}`,
+    );
+    if (data)
+      setLines((current) =>
+        current.map((l) => ({
+          ...l,
+          hit: { ...l.hit, price: data[l.hit.variant_id] ?? l.hit.price },
+        })),
+      );
+  }
+  const pricesDiffer = places.length > 1 || places.some((p) => p.price_list_id);
 
   const t = TEMPLATES[template];
   const labels = lines.flatMap((line) =>
@@ -116,6 +149,7 @@ export default function LabelsPage() {
             >
               <VariantPicker
                 shop={shop}
+                branchId={branchId || undefined}
                 onPick={(hit) =>
                   setLines((current) =>
                     current.some((l) => l.hit.variant_id === hit.variant_id)
@@ -266,6 +300,15 @@ export default function LabelsPage() {
                   ])}
                   hint="Set the same paper size in the print dialog, margins None, scale 100%."
                 />
+                {pricesDiffer && (
+                  <SelectInput
+                    label="Prices for"
+                    value={branchId}
+                    onChange={(e) => changePlace(e.target.value)}
+                    options={places.map((p) => [p.id, p.name])}
+                    hint="Locations with their own price list get their own prices."
+                  />
+                )}
                 <div>
                   <span className="text-xs font-semibold text-muted">
                     Show on the label

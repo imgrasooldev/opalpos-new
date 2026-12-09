@@ -98,7 +98,8 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | GET, PUT, DELETE | `/api/v1/products/{id}` | One item; PUT sends the whole item (`products.edit`) |
 | POST | `/api/v1/products/bulk` | Archive, restore, delete, set category / brand for many items |
 | GET, POST | `/api/v1/products/export`, `/api/v1/products/import` | CSV, one row per variant; import up to 5,000 rows |
-| GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock at a location |
+| GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock and price at a location |
+| GET | `/api/v1/variants/prices?ids=&branch_id=` | Price of each variant at a location (for labels; later checkout) |
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
 | POST | `/api/v1/inventory/adjust` | Received, restock return, recount, damaged, theft, lost (`inventory.edit`) |
 | GET | `/api/v1/inventory/history` | Every stock change with who, where and why |
@@ -345,7 +346,11 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - Per item: category (one level of sub-categories), brand, unit (Each / ml / g / oz are made for every shop; decimals
   only where the unit allows them), picture (made small in the browser: 600 px and a 96 px thumbnail), age restricted
   (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
-- **Price lists** (e.g. Wholesale): an optional price per variant; checkout will use them for customers.
+- **Price lists** (e.g. Wholesale, Premium): an optional price per variant. A location can sell at a list's prices
+  (Settings → Locations → "Prices at this location", `branches.price_list_id`, migration 0020), e.g. a store in a
+  pricier area; items not on the list keep their own price, and a list that is switched off is ignored. Use
+  `app.modules.catalog.pricing.location_prices` for the price at a location. Checkout will also let a customer's list
+  (Wholesale) come before the location's.
 - **Stock** lives in `stock_levels` (variant × location) and only changes through
   `app.modules.inventory.service.change_stock`, which also writes `stock_movements` (who, when, why, quantity after).
   Sales, refunds, purchases and transfers must use it too. Stock may go below zero.

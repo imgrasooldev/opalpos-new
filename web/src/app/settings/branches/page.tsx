@@ -22,10 +22,15 @@ type Branch = {
   postal_code: string | null;
   phone: string | null;
   hours: Hours[] | null;
+  price_list_id: string | null;
   is_active: boolean;
   created_at: string;
 };
-type BranchBody = Omit<Branch, "id" | "is_active" | "created_at">;
+type BranchBody = Omit<
+  Branch,
+  "id" | "is_active" | "created_at" | "price_list_id"
+> & { price_list_id?: string | null };
+type PriceList = { id: string; name: string; is_active: boolean };
 
 const DAYS = [
   "Sunday",
@@ -82,6 +87,9 @@ export default function LocationsPage() {
   const [editing, setEditing] = useState<Branch | "new" | null>(null);
   const canAdd = can(me, "branches.add");
   const canEdit = can(me, "branches.edit");
+  // Price lists are part of Items; without that permission the field is hidden and left as it is.
+  const seesPrices = can(me, "products.view");
+  const [priceLists, setPriceLists] = useState<PriceList[]>([]);
 
   const load = useCallback(async () => {
     const { data } = await request<Branch[]>("GET", "branches");
@@ -93,10 +101,14 @@ export default function LocationsPage() {
     request<Branch[]>("GET", "branches").then(
       ({ data }) => active && setBranches(data ?? []),
     );
+    if (seesPrices)
+      request<PriceList[]>("GET", "price-lists").then(
+        ({ data }) => active && setPriceLists(data ?? []),
+      );
     return () => {
       active = false;
     };
-  }, [request]);
+  }, [request, seesPrices]);
 
   async function toggle(branch: Branch) {
     const turningOff = branch.is_active;
@@ -176,7 +188,13 @@ export default function LocationsPage() {
                   {oneLine(branch) || "No address yet"}
                 </p>
                 <p className="mt-0.5 truncate text-xs text-muted">
-                  {[branch.phone, hoursSummary(branch.hours)]
+                  {[
+                    branch.phone,
+                    hoursSummary(branch.hours),
+                    priceLists.find((p) => p.id === branch.price_list_id)
+                      ? `Prices: ${priceLists.find((p) => p.id === branch.price_list_id)?.name}`
+                      : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -223,6 +241,7 @@ export default function LocationsPage() {
       {editing && (
         <LocationDialog
           branch={editing === "new" ? null : editing}
+          priceLists={seesPrices ? priceLists : null}
           onClose={() => setEditing(null)}
           onSaved={async (message) => {
             setEditing(null);
@@ -242,11 +261,13 @@ export default function LocationsPage() {
 
 function LocationDialog({
   branch,
+  priceLists,
   onClose,
   onSaved,
   save,
 }: {
   branch: Branch | null;
+  priceLists: PriceList[] | null;
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
   save: (body: BranchBody) => Promise<{ error: string | null }>;
@@ -284,6 +305,7 @@ function LocationDialog({
       postal_code: text("postal_code") || null,
       phone: text("phone") || null,
       hours,
+      ...(priceLists ? { price_list_id: text("price_list_id") || null } : {}),
     });
     setBusy(false);
     if (result.error) {
@@ -366,6 +388,24 @@ function LocationDialog({
             inputMode="numeric"
             className="sm:col-span-1"
           />
+          {priceLists && (
+            <SelectInput
+              label="Prices at this location"
+              name="price_list_id"
+              defaultValue={branch?.price_list_id ?? ""}
+              options={[
+                ["", "Normal item prices"],
+                ...priceLists
+                  .filter((p) => p.is_active || p.id === branch?.price_list_id)
+                  .map((p): [string, string] => [
+                    p.id,
+                    p.is_active ? p.name : `${p.name} (off)`,
+                  ]),
+              ]}
+              hint="E.g. a store in a pricier area. Items on the price list sell at its price here; the rest at their normal price. Make lists under Items → Price lists."
+              className="sm:col-span-6"
+            />
+          )}
         </div>
 
         <fieldset className="rounded-xl border border-slate-200 p-4">

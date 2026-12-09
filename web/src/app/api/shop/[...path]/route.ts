@@ -18,6 +18,7 @@ const ALLOWED = [
   /^products\/(bulk|export|import)$/,
   /^products\/[0-9a-f-]{36}$/,
   /^variants$/,
+  /^variants\/prices$/,
   /^inventory$/,
   /^inventory\/(summary|adjust|history)$/,
   /^subscription$/,

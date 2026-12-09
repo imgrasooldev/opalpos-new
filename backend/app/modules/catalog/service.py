@@ -23,6 +23,7 @@ from app.modules.catalog.models import (
     Unit,
     Variant,
 )
+from app.modules.catalog.pricing import location_prices
 from app.modules.catalog.schemas import (
     BrandIn,
     BrandOut,
@@ -271,8 +272,24 @@ async def _price_list_counts(session: AsyncSession, user: User) -> dict[uuid.UUI
     return {key: count for key, count in rows}
 
 
+async def _price_list_branches(
+    session: AsyncSession, user: User
+) -> dict[uuid.UUID, list[tuple[uuid.UUID, str]]]:
+    rows = await session.execute(
+        select(Branch.price_list_id, Branch.id, Branch.name)
+        .where(Branch.business_id == user.business_id, Branch.price_list_id.is_not(None))
+        .order_by(Branch.created_at)
+    )
+    found: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    for list_id, branch_id, name in rows:
+        if list_id is not None:
+            found.setdefault(list_id, []).append((branch_id, name))
+    return found
+
+
 async def list_price_lists(session: AsyncSession, user: User) -> list[PriceListOut]:
     counts = await _price_list_counts(session, user)
+    where = await _price_list_branches(session, user)
     rows = await session.scalars(
         select(PriceList)
         .where(PriceList.business_id == user.business_id)
@@ -280,7 +297,13 @@ async def list_price_lists(session: AsyncSession, user: User) -> list[PriceListO
     )
     return [
         PriceListOut(
-            id=p.id, name=p.name, description=p.description, is_active=p.is_active, items=counts.get(p.id, 0)
+            id=p.id,
+            name=p.name,
+            description=p.description,
+            is_active=p.is_active,
+            items=counts.get(p.id, 0),
+            branch_ids=[b for b, _ in where.get(p.id, [])],
+            locations=[n for _, n in where.get(p.id, [])],
         )
         for p in rows
     ]
@@ -298,12 +321,15 @@ async def save_price_list(
     row.name, row.description, row.is_active = data.name, data.description or None, data.is_active
     await session.commit()
     counts = await _price_list_counts(session, user)
+    where = await _price_list_branches(session, user)
     return PriceListOut(
         id=row.id,
         name=row.name,
         description=row.description,
         is_active=row.is_active,
         items=counts.get(row.id, 0),
+        branch_ids=[b for b, _ in where.get(row.id, [])],
+        locations=[n for _, n in where.get(row.id, [])],
     )
 
 
@@ -320,6 +346,8 @@ async def delete_row[T: (Category, Brand, Unit, ItemOption, PriceList)](
         await session.execute(update(Product).where(Product.brand_id == row.id).values(brand_id=None))
     elif model is Unit:
         await session.execute(update(Product).where(Product.unit_id == row.id).values(unit_id=None))
+    elif model is PriceList:
+        await session.execute(update(Branch).where(Branch.price_list_id == row.id).values(price_list_id=None))
     await session.delete(row)
     await session.commit()
 
@@ -745,6 +773,10 @@ async def find_variants(
         .order_by(case((exact, 0), else_=1), func.lower(Product.name), Variant.sort_order)
         .limit(limit)
     )
+    found = rows.all()
+    prices = await location_prices(
+        session, user.business_id, branch_id, [variant.id for variant, *_ in found]
+    )
     return [
         VariantHit(
             variant_id=variant.id,
@@ -753,7 +785,8 @@ async def find_variants(
             variant_name=variant_name(list(variant.option_values or [])),
             sku=variant.sku,
             barcode=variant.barcode,
-            price=variant.price,
+            price=prices.get(variant.id, variant.price),
+            base_price=variant.price,
             thumbnail=product.thumbnail,
             unit=unit,
             allow_decimal=bool(decimals),
@@ -761,8 +794,19 @@ async def find_variants(
             stock=Decimal(quantity) if product.track_stock else None,
             reorder_point=variant.reorder_point,
         )
-        for variant, product, unit, decimals, quantity in rows
+        for variant, product, unit, decimals, quantity in found
     ]
+
+
+async def variant_prices(
+    session: AsyncSession, user: User, *, ids: Sequence[uuid.UUID], branch_id: uuid.UUID | None
+) -> dict[uuid.UUID, Decimal]:
+    rows = await session.execute(
+        select(Variant.id, Variant.price).where(Variant.business_id == user.business_id, Variant.id.in_(ids))
+    )
+    base = {variant_id: price for variant_id, price in rows}
+    special = await location_prices(session, user.business_id, branch_id, base)
+    return {variant_id: special.get(variant_id, price) for variant_id, price in base.items()}
 
 
 async def active_product_count(session: AsyncSession, business_id: object) -> int:
