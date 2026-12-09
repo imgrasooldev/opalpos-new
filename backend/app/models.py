@@ -5,6 +5,18 @@ from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.billing.models import Invoice, Payment, Plan, SubscriptionEvent
 from app.modules.business.models import Branch, Business
+from app.modules.catalog.models import (
+    Brand,
+    Category,
+    ItemOption,
+    PriceList,
+    PriceListPrice,
+    Product,
+    ProductBranch,
+    Unit,
+    Variant,
+)
+from app.modules.inventory.models import StockLevel, StockMovement
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
@@ -13,6 +25,17 @@ from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 
 __all__ = [
+    "StockMovement",
+    "StockLevel",
+    "Variant",
+    "Unit",
+    "ProductBranch",
+    "Product",
+    "PriceListPrice",
+    "PriceList",
+    "ItemOption",
+    "Category",
+    "Brand",
     "AdminAction",
     "Announcement",
     "Base",

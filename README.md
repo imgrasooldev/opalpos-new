@@ -91,6 +91,17 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | PUT | `/api/v1/settings/{section}` | Replace one section: receipt, numbering, payments, age_check, notifications |
 | GET, POST | `/api/v1/taxes` | Tax rates (sales / excise); adding needs `settings.edit` |
 | PATCH, DELETE | `/api/v1/taxes/{id}` | Change or delete a tax rate (`settings.edit`) |
+| GET, POST | `/api/v1/categories`, `/brands`, `/units`, `/item-options`, `/price-lists` | Item library setup lists (`products.view`; add / change `products.edit`) |
+| PATCH, DELETE | `/api/v1/{categories,brands,units,item-options,price-lists}/{id}` | Change (`products.edit`) or delete (`products.delete`) |
+| GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, archived, sort |
+| POST | `/api/v1/products` | Add an item with its variants (`products.add`) |
+| GET, PUT, DELETE | `/api/v1/products/{id}` | One item; PUT sends the whole item (`products.edit`) |
+| POST | `/api/v1/products/bulk` | Archive, restore, delete, set category / brand for many items |
+| GET, POST | `/api/v1/products/export`, `/api/v1/products/import` | CSV, one row per variant; import up to 5,000 rows |
+| GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock at a location |
+| GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
+| POST | `/api/v1/inventory/adjust` | Received, restock return, recount, damaged, theft, lost (`inventory.edit`) |
+| GET | `/api/v1/inventory/history` | Every stock change with who, where and why |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
 | GET | `/api/v1/admin/auth/me` | Current admin |
 | POST | `/api/v1/admin/auth/mfa` | Second step: 6-digit app code or a recovery code |
@@ -323,6 +334,31 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   replaces one. Sales, the POS and stock will read these when they are built.
 - Not copied from the old POS on purpose: per-shop SMTP / SMS / payment keys (the platform sends email; card payments
   will come through a proper integration), theme and table-size options, empty "custom field 1–10" slots.
+
+### Items and inventory
+
+*Items* and *Inventory* in the shop menu, built like Square's item library.
+
+- **Items** have one or more **variants** (Flavor × Nicotine, up to 3 options). Price, cost, SKU, barcode, e-liquid ml
+  (for per-ml excise tax), low-stock alert and stock belong to the variant. An item with no options has one variant.
+  SKU and barcode are unique in the shop; "New" makes an in-store EAN-13 starting with 2.
+- Per item: category (one level of sub-categories), brand, unit (Each / ml / g / oz are made for every shop; decimals
+  only where the unit allows them), picture (made small in the browser: 600 px and a 96 px thumbnail), age restricted
+  (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
+- **Price lists** (e.g. Wholesale): an optional price per variant; checkout will use them for customers.
+- **Stock** lives in `stock_levels` (variant × location) and only changes through
+  `app.modules.inventory.service.change_stock`, which also writes `stock_movements` (who, when, why, quantity after).
+  Sales, refunds, purchases and transfers must use it too. Stock may go below zero.
+- **Import / export**: CSV with `Item name, Option 1 name, Option 1 value, …, SKU, Barcode, Price, Cost, Category,
+  Brand, Unit, Reorder point, E-liquid ml, Age restricted, Track stock, Active` and `Stock: <location>` columns
+  (or one `Stock` column for a chosen location). A known SKU / barcode updates that variant; other rows with the same
+  name become one new item. Missing categories, brands and units are made.
+- **Print labels**: Code 128 barcodes drawn in the browser (`web/src/lib/barcode.ts`, no outside library) on thermal
+  rolls (2 × 1, 2.25 × 1.25 in, Dymo 30252) or Avery 5160 sheets.
+- **Permissions**: `products.view / add / edit / delete` and `inventory.view / edit`. Costs and stock value at cost are
+  only shown to people with `products.edit`. New shops' Manager gets items and stock; Cashier can view them
+  (migration 0019 added the same to existing shops' Manager and Cashier roles). The plan's item limit counts active
+  items.
 
 ### Monitoring
 

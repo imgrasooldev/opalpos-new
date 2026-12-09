@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
-import { AppShell, type NavSection } from "@/components/app-shell";
+import {
+  AppShell,
+  type NavItem,
+  type NavSection,
+} from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
 import { PinSwitch } from "@/components/pin-switch";
@@ -50,16 +54,62 @@ export function can(me: Me | null, permission: string): boolean {
 
 function navFor(me: Me | null): NavSection[] {
   const people = [
-    can(me, "users.view") && { label: "Users", icon: "user" as const, href: "/users" },
-    can(me, "roles.view") && { label: "Roles", icon: "key" as const, href: "/users/roles" },
+    can(me, "users.view") && {
+      label: "Users",
+      icon: "user" as const,
+      href: "/users",
+    },
+    can(me, "roles.view") && {
+      label: "Roles",
+      icon: "key" as const,
+      href: "/users/roles",
+    },
   ].filter((item) => item !== false);
-  if (people.length === 0) return NAV;
-  return NAV.map((section) =>
+  const store: NavItem[] = [];
+  if (can(me, "products.view")) {
+    store.push({
+      label: "Items",
+      icon: "box",
+      children: [
+        { label: "Item library", icon: "box", href: "/items" },
+        { label: "Categories", icon: "layers", href: "/items/categories" },
+        { label: "Brands", icon: "sparkles", href: "/items/brands" },
+        { label: "Options", icon: "settings", href: "/items/options" },
+        { label: "Units", icon: "chart", href: "/items/units" },
+        { label: "Price lists", icon: "card", href: "/items/price-lists" },
+        { label: "Print labels", icon: "receipt", href: "/items/labels" },
+      ],
+    });
+  }
+  if (can(me, "inventory.view")) {
+    store.push({
+      label: "Inventory",
+      icon: "layers",
+      children: [
+        { label: "Stock", icon: "layers", href: "/inventory" },
+        { label: "Stock history", icon: "history", href: "/inventory/history" },
+      ],
+    });
+  }
+  const nav = NAV.map((section) =>
+    section.title === "Store"
+      ? {
+          ...section,
+          items: [section.items[0], ...store, ...section.items.slice(1)],
+        }
+      : section,
+  );
+  if (people.length === 0) return nav;
+  return nav.map((section) =>
     section.title === "Business"
       ? {
           ...section,
           items: [
-            { label: "User management", icon: "users" as const, children: people },
+            {
+              label: "User management",
+              icon: "users" as const,
+              children: people,
+            },
             ...section.items,
           ],
         }
@@ -73,9 +123,7 @@ const NAV: NavSection[] = [
     title: "Store",
     items: [
       { label: "Sales", icon: "cart", soon: true },
-      { label: "Products", icon: "box", soon: true },
       { label: "Customers", icon: "users", soon: true },
-      { label: "Inventory", icon: "layers", soon: true },
     ],
   },
   {
@@ -364,11 +412,11 @@ function PlanBanner({
         : `Free trial: ${left} day${left === 1 ? "" : "s"} left${plan ? ` on ${plan}` : ""}.`;
   } else if (status === "past_due") {
     urgent = true;
-    text =
-      "A bill is overdue. Please pay it to keep using OpalPOS.";
+    text = "A bill is overdue. Please pay it to keep using OpalPOS.";
   } else if (status === "unpaid") {
     urgent = true;
-    text = "Your bill is overdue, so the shop is paused. Pay it to start again.";
+    text =
+      "Your bill is overdue, so the shop is paused. Pay it to start again.";
   } else if (status === "expired" || status === "canceled") {
     urgent = true;
     text =

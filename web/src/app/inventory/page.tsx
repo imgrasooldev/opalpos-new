@@ -1,0 +1,481 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+
+import { AdjustStockDialog, type AdjustLine } from "@/components/adjust-stock";
+import { Card } from "@/components/app-shell";
+import { count } from "@/components/catalog-list";
+import { useFeedback } from "@/components/feedback";
+import { Icon } from "@/components/icons";
+import { NoAccess } from "@/components/no-access";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
+import {
+  itemName,
+  money,
+  qty,
+  type Category,
+  type Location,
+  type Page,
+  type StockRow,
+  type StockSummary,
+} from "@/lib/catalog";
+
+const PAGE_SIZE = 50;
+const FILTER =
+  "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
+
+export default function StockPage() {
+  const shop = useShop();
+  const { me, request } = shop;
+  const feedback = useFeedback();
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [branch, setBranch] = useState("");
+  const [typed, setTyped] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState("all");
+  const [pageNo, setPageNo] = useState(1);
+  const [page, setPage] = useState<Page<StockRow> | null>(null);
+  const [summary, setSummary] = useState<StockSummary | null>(null);
+  const [adjusting, setAdjusting] = useState<AdjustLine[] | null>(null);
+  const canView = can(me, "inventory.view");
+  const canAdjust = can(me, "inventory.edit");
+
+  useEffect(() => {
+    if (!me || !canView) return;
+    Promise.all([
+      request<Location[]>("GET", "branches"),
+      can(me, "products.view")
+        ? request<Category[]>("GET", "categories")
+        : Promise.resolve({ data: [] }),
+    ]).then(([l, c]) => {
+      setLocations((l.data ?? []).filter((x) => x.is_active));
+      setCategories((c.data as Category[]) ?? []);
+    });
+  }, [me, canView, request]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(typed);
+      setPageNo(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  const params = useCallback(() => {
+    const p = new URLSearchParams({
+      status,
+      page: String(pageNo),
+      page_size: String(PAGE_SIZE),
+    });
+    if (branch) p.set("branch_id", branch);
+    if (search.trim()) p.set("search", search.trim());
+    if (category) p.set("category_id", category);
+    return p.toString();
+  }, [branch, search, category, status, pageNo]);
+
+  const load = useCallback(async () => {
+    const [rows, totals] = await Promise.all([
+      request<Page<StockRow>>("GET", `inventory?${params()}`),
+      request<StockSummary>(
+        "GET",
+        `inventory/summary${branch ? `?branch_id=${branch}` : ""}`,
+      ),
+    ]);
+    setPage(
+      rows.data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
+    );
+    setSummary(totals.data);
+  }, [request, params, branch]);
+
+  useEffect(() => {
+    if (!me || !canView) return;
+    let live = true;
+    Promise.all([
+      request<Page<StockRow>>("GET", `inventory?${params()}`),
+      request<StockSummary>(
+        "GET",
+        `inventory/summary${branch ? `?branch_id=${branch}` : ""}`,
+      ),
+    ]).then(([rows, totals]) => {
+      if (!live) return;
+      setPage(
+        rows.data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
+      );
+      setSummary(totals.data);
+    });
+    return () => {
+      live = false;
+    };
+  }, [me, canView, request, params, branch]);
+
+  const rows = page?.items ?? [];
+  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
+  const perLocation = !branch && locations.length > 1 && locations.length <= 4;
+  const showCost = summary?.value_at_cost !== null && summary !== null;
+
+  function lineFor(row: StockRow): AdjustLine {
+    const where = branch || locations[0]?.id || "";
+    return {
+      variant_id: row.variant_id,
+      name: itemName(row.product_name, row.variant_name),
+      on_hand: Number(row.by_location[where] ?? 0),
+      decimals: false,
+      quantity: "",
+    };
+  }
+
+  return (
+    <ShopShell
+      shop={shop}
+      active="/inventory"
+      title="Stock"
+      subtitle="What you have on hand, what's running low and what it's worth."
+      breadcrumb={["Inventory", "Stock"]}
+      actions={
+        canAdjust && (
+          <button
+            onClick={() => setAdjusting([])}
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+          >
+            <Icon name="plus" className="h-4 w-4" />
+            Adjust stock
+          </button>
+        )
+      }
+    >
+      {me && !canView ? (
+        <NoAccess what="stock" />
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Tile
+              label="Items tracked"
+              value={summary ? summary.tracked.toLocaleString("en-US") : "…"}
+              hint={summary ? `${qty(summary.units)} units on hand` : ""}
+            />
+            <Tile
+              label="Low stock"
+              value={summary ? String(summary.low_stock) : "…"}
+              hint="At or below their alert"
+              tone={summary && summary.low_stock > 0 ? "amber" : undefined}
+              onClick={() => {
+                setStatus("low");
+                setPageNo(1);
+              }}
+            />
+            <Tile
+              label="Out of stock"
+              value={summary ? String(summary.out_of_stock) : "…"}
+              hint="Zero or less"
+              tone={summary && summary.out_of_stock > 0 ? "rose" : undefined}
+              onClick={() => {
+                setStatus("out");
+                setPageNo(1);
+              }}
+            />
+            <Tile
+              label={showCost ? "Stock value (cost)" : "Stock value (retail)"}
+              value={
+                summary
+                  ? money(
+                      showCost ? summary.value_at_cost : summary.value_at_price,
+                    )
+                  : "…"
+              }
+              hint={
+                summary && showCost
+                  ? `${money(summary.value_at_price)} at retail`
+                  : ""
+              }
+            />
+          </div>
+
+          <Card flush>
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-6 py-4">
+              <label className="relative min-w-[220px] flex-1">
+                <Icon
+                  name="search"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  placeholder="Search by name, SKU or barcode"
+                  aria-label="Search stock"
+                  className={`${FILTER} w-full pl-9`}
+                />
+              </label>
+              {locations.length > 1 && (
+                <select
+                  aria-label="Location"
+                  value={branch}
+                  onChange={(e) => {
+                    setBranch(e.target.value);
+                    setPageNo(1);
+                  }}
+                  className={FILTER}
+                >
+                  <option value="">All locations</option>
+                  {locations.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {categories.length > 0 && (
+                <select
+                  aria-label="Category"
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    setPageNo(1);
+                  }}
+                  className={FILTER}
+                >
+                  <option value="">All categories</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <select
+                aria-label="Stock status"
+                value={status}
+                onChange={(e) => {
+                  setStatus(e.target.value);
+                  setPageNo(1);
+                }}
+                className={FILTER}
+              >
+                <option value="all">Any stock</option>
+                <option value="in">In stock</option>
+                <option value="low">Low stock</option>
+                <option value="out">Out of stock</option>
+              </select>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[820px] text-left text-sm">
+                <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
+                  <tr>
+                    <th className="px-6 py-3">Item</th>
+                    <th className="px-4 py-3">Category</th>
+                    {perLocation &&
+                      locations.map((l) => (
+                        <th key={l.id} className="px-4 py-3 text-right">
+                          {l.name}
+                        </th>
+                      ))}
+                    <th className="px-4 py-3 text-right">
+                      {perLocation ? "Total" : "On hand"}
+                    </th>
+                    <th className="px-4 py-3 text-right">Low at</th>
+                    {showCost && <th className="px-4 py-3 text-right">Cost</th>}
+                    {showCost && (
+                      <th className="px-4 py-3 text-right">Value</th>
+                    )}
+                    <th className="px-6 py-3 text-right" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {!page && (
+                    <tr>
+                      <td colSpan={9} className="px-6 py-3">
+                        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                      </td>
+                    </tr>
+                  )}
+                  {page && rows.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="px-6 py-14 text-center">
+                        <p className="font-semibold text-navy">No items here</p>
+                        <p className="mt-1 text-sm text-muted">
+                          Items that track stock show up here.{" "}
+                          {can(me, "products.add") && (
+                            <Link
+                              href="/items/new"
+                              className="font-semibold text-accent"
+                            >
+                              Add an item
+                            </Link>
+                          )}
+                        </p>
+                      </td>
+                    </tr>
+                  )}
+                  {rows.map((row) => {
+                    const onHand = Number(row.on_hand);
+                    return (
+                      <tr key={row.variant_id}>
+                        <td className="px-6 py-3">
+                          <Link
+                            href={`/items/${row.product_id}`}
+                            className="font-semibold text-navy hover:text-accent"
+                          >
+                            {row.product_name}
+                          </Link>
+                          <p className="text-xs text-muted">
+                            {[row.variant_name, row.sku && `SKU ${row.sku}`]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-muted">
+                          {row.category ?? "—"}
+                        </td>
+                        {perLocation &&
+                          locations.map((l) => (
+                            <td
+                              key={l.id}
+                              className="px-4 py-3 text-right tabular-nums text-muted"
+                            >
+                              {qty(row.by_location[l.id] ?? 0)}
+                            </td>
+                          ))}
+                        <td
+                          className={`px-4 py-3 text-right font-semibold tabular-nums ${
+                            onHand <= 0
+                              ? "text-rose-600"
+                              : row.low
+                                ? "text-amber-600"
+                                : "text-navy"
+                          }`}
+                        >
+                          {qty(onHand)}
+                          {row.unit && row.unit !== "ea" && (
+                            <span className="ml-1 text-xs font-normal text-muted">
+                              {row.unit}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums text-muted">
+                          {qty(row.reorder_point)}
+                        </td>
+                        {showCost && (
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            {money(row.cost)}
+                          </td>
+                        )}
+                        {showCost && (
+                          <td className="px-4 py-3 text-right tabular-nums">
+                            {money(row.value)}
+                          </td>
+                        )}
+                        <td className="px-6 py-3">
+                          <div className="flex justify-end gap-2">
+                            <Link
+                              href={`/inventory/history?variant_id=${row.variant_id}`}
+                              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                            >
+                              History
+                            </Link>
+                            {canAdjust && (
+                              <button
+                                onClick={() => setAdjusting([lineFor(row)])}
+                                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50"
+                              >
+                                Adjust
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {page && (
+              <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
+                <p className="text-muted">{count(page.total, "variant")}</p>
+                {pages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted">
+                      Page {pageNo} of {pages}
+                    </span>
+                    <button
+                      disabled={pageNo <= 1}
+                      onClick={() => setPageNo(pageNo - 1)}
+                      className={PAGER}
+                    >
+                      Previous
+                    </button>
+                    <button
+                      disabled={pageNo >= pages}
+                      onClick={() => setPageNo(pageNo + 1)}
+                      className={PAGER}
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {adjusting && (
+        <AdjustStockDialog
+          shop={shop}
+          locations={locations}
+          startLocation={branch}
+          startLines={adjusting}
+          onClose={() => setAdjusting(null)}
+          onDone={async () => {
+            setAdjusting(null);
+            feedback.toast("Stock updated");
+            await load();
+          }}
+        />
+      )}
+    </ShopShell>
+  );
+}
+
+const PAGER =
+  "h-9 rounded-xl bg-white px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40";
+
+function Tile({
+  label,
+  value,
+  hint,
+  tone,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  tone?: "amber" | "rose";
+  onClick?: () => void;
+}) {
+  const color =
+    tone === "amber"
+      ? "text-amber-600"
+      : tone === "rose"
+        ? "text-rose-600"
+        : "text-navy";
+  const body = (
+    <>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+        {label}
+      </p>
+      <p className={`mt-2 text-2xl font-bold tabular-nums ${color}`}>{value}</p>
+      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+    </>
+  );
+  const style =
+    "rounded-2xl bg-white p-5 text-left shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70";
+  return onClick ? (
+    <button onClick={onClick} className={`${style} hover:ring-accent/40`}>
+      {body}
+    </button>
+  ) : (
+    <div className={style}>{body}</div>
+  );
+}

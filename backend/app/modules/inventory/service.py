@@ -1,0 +1,360 @@
+"""Stock on hand: change it (with a reason and who did it), list it, and its history.
+
+Every change goes through change_stock so the level and its history row always agree.
+"""
+
+import uuid
+from decimal import Decimal
+from typing import Literal
+
+from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.modules.auth.models import User
+from app.modules.business.models import Branch
+from app.modules.catalog.models import Category, Product, Unit, Variant
+from app.modules.inventory.models import StockLevel, StockMovement
+from app.modules.inventory.schemas import (
+    AdjustIn,
+    AdjustResult,
+    HistoryPage,
+    HistoryRow,
+    StockPage,
+    StockRow,
+    StockSummary,
+)
+
+ADDS = {"received", "returned"}
+REMOVES = {"damaged", "theft", "lost"}
+
+
+def variant_name(option_values: list[str]) -> str:
+    return " / ".join(option_values)
+
+
+async def change_stock(
+    session: AsyncSession,
+    *,
+    business_id: uuid.UUID,
+    variant_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    reason: str,
+    user_id: uuid.UUID | None,
+    change: Decimal | None = None,
+    set_to: Decimal | None = None,
+    note: str | None = None,
+) -> StockMovement:
+    """Add `change` (may be negative) or set the count to `set_to`. Stock may go below zero (sold before received)."""
+    level = await session.get(StockLevel, (variant_id, branch_id))
+    if level is None:
+        level = StockLevel(
+            variant_id=variant_id, branch_id=branch_id, business_id=business_id, quantity=Decimal(0)
+        )
+        session.add(level)
+    before = Decimal(level.quantity or 0)
+    after = set_to if set_to is not None else before + (change or Decimal(0))
+    level.quantity = after
+    movement = StockMovement(
+        business_id=business_id,
+        variant_id=variant_id,
+        branch_id=branch_id,
+        change=after - before,
+        quantity_after=after,
+        reason=reason,
+        note=note,
+        user_id=user_id,
+    )
+    session.add(movement)
+    return movement
+
+
+async def _branch(session: AsyncSession, user: User, branch_id: uuid.UUID) -> Branch:
+    branch = await session.get(Branch, branch_id)
+    if branch is None or branch.business_id != user.business_id:
+        raise AppError(404, "not_found", "Location not found.")
+    return branch
+
+
+async def adjust(session: AsyncSession, user: User, data: AdjustIn) -> AdjustResult:
+    branch = await _branch(session, user, data.branch_id)
+    if not branch.is_active:
+        raise AppError(409, "location_closed", "This location is closed.")
+    ids = {line.variant_id for line in data.lines}
+    if len(ids) != len(data.lines):
+        raise AppError(422, "duplicate_item", "An item is listed twice.")
+    rows = (
+        await session.execute(
+            select(Variant.id, Product.track_stock, Product.name, Unit.allow_decimal)
+            .join(Product, Product.id == Variant.product_id)
+            .outerjoin(Unit, Unit.id == Product.unit_id)
+            .where(Variant.business_id == user.business_id, Variant.id.in_(ids))
+        )
+    ).all()
+    found = {row[0]: row for row in rows}
+    if set(found) != ids:
+        raise AppError(404, "not_found", "Item not found.")
+    for line in data.lines:
+        _, tracked, name, decimals = found[line.variant_id]
+        if not tracked:
+            raise AppError(409, "not_tracked", f"{name} doesn't track stock. Turn on stock tracking first.")
+        if not decimals and line.quantity != line.quantity.to_integral_value():
+            raise AppError(422, "whole_numbers", f"{name} is counted in whole numbers.")
+        if data.reason != "recount" and line.quantity <= 0:
+            raise AppError(422, "quantity_required", f"Enter how many for {name}.")
+    for line in data.lines:
+        if data.reason == "recount":
+            await change_stock(
+                session,
+                business_id=user.business_id,
+                variant_id=line.variant_id,
+                branch_id=branch.id,
+                reason="recount",
+                set_to=line.quantity,
+                note=data.note,
+                user_id=user.id,
+            )
+        else:
+            sign = Decimal(1) if data.reason in ADDS else Decimal(-1)
+            await change_stock(
+                session,
+                business_id=user.business_id,
+                variant_id=line.variant_id,
+                branch_id=branch.id,
+                reason=data.reason,
+                change=sign * line.quantity,
+                note=data.note,
+                user_id=user.id,
+            )
+    await session.commit()
+    return AdjustResult(changed=len(data.lines))
+
+
+def _quantity_column(branch_id: uuid.UUID | None):  # type: ignore[no-untyped-def]
+    """Sub-query: variant id -> on hand at the branch (or everywhere)."""
+    conditions = [StockLevel.variant_id == Variant.id]
+    if branch_id:
+        conditions.append(StockLevel.branch_id == branch_id)
+    return (
+        select(func.coalesce(func.sum(StockLevel.quantity), 0))
+        .where(and_(*conditions))
+        .correlate(Variant)
+        .scalar_subquery()
+    )
+
+
+StockFilter = Literal["all", "low", "out", "in"]
+
+
+async def stock(
+    session: AsyncSession,
+    user: User,
+    *,
+    branch_id: uuid.UUID | None,
+    search: str | None,
+    category_id: uuid.UUID | None,
+    status: StockFilter,
+    show_cost: bool,
+    page: int,
+    page_size: int,
+) -> StockPage:
+    if branch_id:
+        await _branch(session, user, branch_id)
+    qty = _quantity_column(branch_id).label("qty")
+    base = (
+        select(
+            Variant.id.label("id"),
+            Variant.product_id.label("product_id"),
+            Variant.option_values.label("option_values"),
+            Variant.sku.label("sku"),
+            Variant.barcode.label("barcode"),
+            Variant.price.label("price"),
+            Variant.cost.label("cost"),
+            Variant.reorder_point.label("reorder_point"),
+            Variant.sort_order.label("sort_order"),
+            Product.name.label("product_name"),
+            Category.name.label("category"),
+            Unit.abbreviation.label("unit"),
+            qty,
+        )
+        .join(Product, Product.id == Variant.product_id)
+        .outerjoin(Category, Category.id == Product.category_id)
+        .outerjoin(Unit, Unit.id == Product.unit_id)
+        .where(
+            Variant.business_id == user.business_id,
+            Variant.is_active,
+            Product.is_active,
+            Product.track_stock,
+        )
+    )
+    if search and search.strip():
+        text = search.strip()
+        like = f"%{text.lower()}%"
+        base = base.where(
+            or_(
+                func.lower(Product.name).like(like),
+                func.lower(Variant.sku) == text.lower(),
+                Variant.barcode == text,
+            )
+        )
+    if category_id:
+        children = select(Category.id).where(Category.parent_id == category_id)
+        base = base.where(or_(Product.category_id == category_id, Product.category_id.in_(children)))
+    sub = base.subquery()
+    filtered = select(sub)
+    if status == "low":
+        filtered = filtered.where(sub.c.reorder_point.is_not(None), sub.c.qty <= sub.c.reorder_point)
+    elif status == "out":
+        filtered = filtered.where(sub.c.qty <= 0)
+    elif status == "in":
+        filtered = filtered.where(sub.c.qty > 0)
+    total = await session.scalar(select(func.count()).select_from(filtered.subquery())) or 0
+    rows = (
+        (
+            await session.execute(
+                filtered.order_by(sub.c.product_name, sub.c.product_id, sub.c.sort_order)
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        )
+        .mappings()
+        .all()
+    )
+    ids = [row["id"] for row in rows]
+    by_location: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    if ids:
+        levels = await session.execute(
+            select(StockLevel.variant_id, StockLevel.branch_id, StockLevel.quantity).where(
+                StockLevel.variant_id.in_(ids)
+            )
+        )
+        for variant_id, branch, quantity in levels:
+            by_location.setdefault(variant_id, {})[branch] = quantity
+    items = []
+    for row in rows:
+        on_hand = Decimal(row["qty"] or 0)
+        cost = row["cost"] if show_cost else None
+        items.append(
+            StockRow(
+                variant_id=row["id"],
+                product_id=row["product_id"],
+                product_name=row["product_name"],
+                variant_name=variant_name(row["option_values"] or []),
+                sku=row["sku"],
+                barcode=row["barcode"],
+                category=row["category"],
+                unit=row["unit"],
+                on_hand=on_hand,
+                reorder_point=row["reorder_point"],
+                low=row["reorder_point"] is not None and on_hand <= row["reorder_point"],
+                price=row["price"],
+                cost=cost,
+                value=(cost * on_hand) if cost is not None and on_hand > 0 else None,
+                by_location=by_location.get(row["id"], {}),
+            )
+        )
+    return StockPage(items=items, total=total, page=page, page_size=page_size)
+
+
+async def summary(
+    session: AsyncSession, user: User, *, branch_id: uuid.UUID | None, show_cost: bool
+) -> StockSummary:
+    if branch_id:
+        await _branch(session, user, branch_id)
+    qty = _quantity_column(branch_id).label("qty")
+    inner = (
+        select(Variant.price, Variant.cost, Variant.reorder_point, qty)
+        .join(Product, Product.id == Variant.product_id)
+        .where(
+            Variant.business_id == user.business_id, Variant.is_active, Product.is_active, Product.track_stock
+        )
+        .subquery()
+    )
+    positive = case((inner.c.qty > 0, inner.c.qty), else_=0)
+    row = (
+        await session.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(case((inner.c.qty <= 0, 1), else_=0)), 0),
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (
+                                and_(
+                                    inner.c.reorder_point.is_not(None), inner.c.qty <= inner.c.reorder_point
+                                ),
+                                1,
+                            ),
+                            else_=0,
+                        )
+                    ),
+                    0,
+                ),
+                func.coalesce(func.sum(positive), 0),
+                func.coalesce(func.sum(positive * func.coalesce(inner.c.cost, 0)), 0),
+                func.coalesce(func.sum(positive * inner.c.price), 0),
+            ).select_from(inner)
+        )
+    ).one()
+    return StockSummary(
+        tracked=row[0],
+        out_of_stock=int(row[1]),
+        low_stock=int(row[2]),
+        units=Decimal(row[3]),
+        value_at_cost=Decimal(row[4]).quantize(Decimal("0.01")) if show_cost else None,
+        value_at_price=Decimal(row[5]).quantize(Decimal("0.01")),
+    )
+
+
+async def history(
+    session: AsyncSession,
+    user: User,
+    *,
+    branch_id: uuid.UUID | None,
+    variant_id: uuid.UUID | None,
+    reason: str | None,
+    page: int,
+    page_size: int,
+) -> HistoryPage:
+    query = (
+        select(StockMovement, Variant.option_values, Variant.sku, Product.name, Branch.name, User.name)
+        .join(Variant, Variant.id == StockMovement.variant_id)
+        .join(Product, Product.id == Variant.product_id)
+        .join(Branch, Branch.id == StockMovement.branch_id)
+        .outerjoin(User, User.id == StockMovement.user_id)
+        .where(StockMovement.business_id == user.business_id)
+    )
+    if branch_id:
+        query = query.where(StockMovement.branch_id == branch_id)
+    if variant_id:
+        query = query.where(StockMovement.variant_id == variant_id)
+    if reason:
+        query = query.where(StockMovement.reason == reason)
+    total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = await session.execute(
+        query.order_by(StockMovement.created_at.desc(), StockMovement.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return HistoryPage(
+        items=[
+            HistoryRow(
+                id=movement.id,
+                created_at=movement.created_at,
+                variant_id=movement.variant_id,
+                product_name=product,
+                variant_name=variant_name(values or []),
+                sku=sku,
+                location=branch,
+                reason=movement.reason,
+                change=movement.change,
+                quantity_after=movement.quantity_after,
+                note=movement.note,
+                user=who,
+            )
+            for movement, values, sku, product, branch, who in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
