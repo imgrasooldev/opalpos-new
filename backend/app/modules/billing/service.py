@@ -13,6 +13,7 @@ from app.modules.auth.models import User
 from app.modules.billing import history
 from app.modules.billing.models import BLOCKED_STATUSES, Plan, SubscriptionStatus
 from app.modules.business.models import Branch, Business
+from app.modules.catalog.models import Product
 from app.modules.notifications.service import Outbox, notify_admins, notify_owners
 
 # Made the first time plans are needed (fresh database). Admins can edit them afterwards.
@@ -205,8 +206,10 @@ async def usage(session: AsyncSession, business_id: object) -> dict[Resource, in
     users = await session.scalar(
         select(func.count(User.id)).where(User.business_id == business_id, User.is_active)
     )
-    # Products come with milestone 3.
-    return {"branches": branches or 0, "users": users or 0, "products": 0}
+    products = await session.scalar(
+        select(func.count(Product.id)).where(Product.business_id == business_id, Product.is_active)
+    )
+    return {"branches": branches or 0, "users": users or 0, "products": products or 0}
 
 
 async def check_limit(

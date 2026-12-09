@@ -1,0 +1,312 @@
+"""Items and inventory: setup lists, products with variants, stock changes, import / export."""
+
+from decimal import Decimal
+from typing import Any
+
+from httpx import AsyncClient
+
+from app.modules.auth.models import Role
+from tests.test_auth import register
+from tests.test_business import add_user, bearer
+
+API = "/api/v1"
+
+
+async def _branch(client: AsyncClient, owner: dict[str, str]) -> str:
+    branches = (await client.get(f"{API}/branches", headers=bearer(owner))).json()
+    return str(branches[0]["id"])
+
+
+async def _post(
+    client: AsyncClient, who: dict[str, str], path: str, body: dict[str, Any], code: int = 201
+) -> Any:
+    response = await client.post(f"{API}/{path}", json=body, headers=bearer(who))
+    assert response.status_code == code, response.text
+    return response.json()
+
+
+async def test_setup_lists(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+
+    units = (await client.get(f"{API}/units", headers=h)).json()
+    assert [u["abbreviation"] for u in units] == ["ea", "ml", "g", "oz"]
+
+    eliquids = await _post(client, owner, "categories", {"name": "E-liquids", "color": "#3056d3"})
+    assert eliquids["color"] == "#3056D3"
+    salt = await _post(client, owner, "categories", {"name": "Salt nic", "parent_id": eliquids["id"]})
+    # Only one level of sub-categories.
+    await _post(client, owner, "categories", {"name": "Deeper", "parent_id": salt["id"]}, 422)
+    # Same name under another parent is fine; same name twice at one level is not.
+    await _post(client, owner, "categories", {"name": "Salt nic"})
+    await _post(client, owner, "categories", {"name": "salt NIC", "parent_id": eliquids["id"]}, 409)
+
+    brand = await _post(client, owner, "brands", {"name": "Naked 100", "note": "Distributor: VapeWholesale"})
+    await _post(client, owner, "brands", {"name": "naked 100"}, 409)
+    renamed = await client.patch(f"{API}/brands/{brand['id']}", json={"name": "Naked100"}, headers=h)
+    assert renamed.json()["name"] == "Naked100"
+
+    flavor = await _post(client, owner, "item-options", {"name": "Flavor", "values": ["Mango", "Mint"]})
+    assert flavor["values"] == ["Mango", "Mint"]
+    await _post(client, owner, "item-options", {"name": "Size", "values": ["30ml", "30ML"]}, 422)
+
+    wholesale = await _post(client, owner, "price-lists", {"name": "Wholesale"})
+    assert wholesale["items"] == 0 and wholesale["is_active"] is True
+
+    # Deleting a parent category keeps its children (they move to the top level).
+    gone = await client.delete(f"{API}/categories/{eliquids['id']}", headers=h)
+    assert gone.status_code == 204
+    left = {c["name"]: c for c in (await client.get(f"{API}/categories", headers=h)).json()}
+    assert left["Salt nic"]["parent_id"] is None
+
+
+async def test_products_variants_and_stock(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    branch = await _branch(client, owner)
+    category = await _post(client, owner, "categories", {"name": "Disposables"})
+    child = await _post(client, owner, "categories", {"name": "5000 puffs", "parent_id": category["id"]})
+    wholesale = await _post(client, owner, "price-lists", {"name": "Wholesale"})
+
+    simple = await _post(
+        client,
+        owner,
+        "products",
+        {
+            "name": "Zippo lighter",
+            "age_restricted": False,
+            "variants": [{"sku": "ZIP-1", "barcode": "041689000011", "price": "24.99", "cost": "12.5"}],
+        },
+    )
+    assert simple["variants"][0]["name"] == "" and simple["variants"][0]["cost"] == "12.50"
+
+    vape = await _post(
+        client,
+        owner,
+        "products",
+        {
+            "name": "Geek Bar Pulse",
+            "category_id": child["id"],
+            "option_names": ["Flavor"],
+            "variants": [
+                {
+                    "option_values": ["Mango"],
+                    "sku": "GB-MANGO",
+                    "price": "19.99",
+                    "cost": "9.00",
+                    "volume_ml": "16",
+                    "reorder_point": "5",
+                    "stock": {branch: "12"},
+                    "prices": {wholesale["id"]: "14.00"},
+                },
+                {"option_values": ["Mint"], "sku": "GB-MINT", "price": "19.99", "stock": {branch: "3"}},
+            ],
+        },
+    )
+    assert vape["age_restricted"] is True and vape["tax_ids"] is None
+    mango, mint = vape["variants"]
+    assert Decimal(mango["stock"][branch]) == 12 and Decimal(mango["prices"][wholesale["id"]]) == 14
+
+    # Rules: SKU unique in the shop, options need a value each, no options = one variant.
+    await _post(
+        client, owner, "products", {"name": "Copy", "variants": [{"sku": "gb-mango", "price": "1"}]}, 409
+    )
+    await _post(
+        client,
+        owner,
+        "products",
+        {"name": "Bad", "option_names": ["Flavor"], "variants": [{"option_values": [], "price": "1"}]},
+        422,
+    )
+    await _post(client, owner, "products", {"name": "Two", "variants": [{"price": "1"}, {"price": "2"}]}, 422)
+
+    # Find by name words, SKU or barcode (a scan).
+    hits = (await client.get(f"{API}/variants", params={"search": "041689000011"}, headers=h)).json()
+    assert hits[0]["product_name"] == "Zippo lighter"
+    hits = (
+        await client.get(f"{API}/variants", params={"search": "pulse geek", "branch_id": branch}, headers=h)
+    ).json()
+    assert [(x["variant_name"], Decimal(x["stock"])) for x in hits] == [("Mango", 12), ("Mint", 3)]
+    hits = (await client.get(f"{API}/variants", params={"search": "geek mango"}, headers=h)).json()
+    assert [x["variant_name"] for x in hits] == ["Mango"]
+
+    # List: search, category (includes sub-categories), low stock, totals.
+    page = (await client.get(f"{API}/products", headers=h)).json()
+    assert page["total"] == 2
+    row = next(r for r in page["items"] if r["name"] == "Geek Bar Pulse")
+    assert row["variants"] == 2 and Decimal(row["stock"]) == 15 and row["low_stock"] is False
+    by_parent = (
+        await client.get(f"{API}/products", params={"category_id": category["id"]}, headers=h)
+    ).json()
+    assert [r["name"] for r in by_parent["items"]] == ["Geek Bar Pulse"]
+    by_sku = (await client.get(f"{API}/products", params={"search": "zip-1"}, headers=h)).json()
+    assert [r["name"] for r in by_sku["items"]] == ["Zippo lighter"]
+
+    # Stock adjustments: received adds, damaged removes, recount sets.
+    adjust = f"{API}/inventory/adjust"
+    received = await client.post(
+        adjust,
+        json={
+            "branch_id": branch,
+            "reason": "received",
+            "lines": [{"variant_id": mint["id"], "quantity": "10"}],
+        },
+        headers=h,
+    )
+    assert received.status_code == 200, received.text
+    await client.post(
+        adjust,
+        json={
+            "branch_id": branch,
+            "reason": "damaged",
+            "note": "Leaking",
+            "lines": [{"variant_id": mango["id"], "quantity": "8"}],
+        },
+        headers=h,
+    )
+    half = await client.post(
+        adjust,
+        json={
+            "branch_id": branch,
+            "reason": "recount",
+            "lines": [{"variant_id": mint["id"], "quantity": "2.5"}],
+        },
+        headers=h,
+    )
+    assert half.status_code == 422  # "Each" is counted in whole numbers.
+    await client.post(
+        adjust,
+        json={
+            "branch_id": branch,
+            "reason": "recount",
+            "lines": [{"variant_id": mint["id"], "quantity": "11"}],
+        },
+        headers=h,
+    )
+    low = (await client.get(f"{API}/products", params={"stock": "low"}, headers=h)).json()
+    assert [r["name"] for r in low["items"]] == ["Geek Bar Pulse"]  # Mango: 4 left, alert at 5
+
+    stock = (await client.get(f"{API}/inventory", params={"branch_id": branch}, headers=h)).json()
+    levels = {(r["product_name"], r["variant_name"]): r for r in stock["items"]}
+    assert Decimal(levels[("Geek Bar Pulse", "Mango")]["on_hand"]) == 4
+    assert levels[("Geek Bar Pulse", "Mango")]["low"] is True
+    assert Decimal(levels[("Geek Bar Pulse", "Mint")]["on_hand"]) == 11
+    summary = (await client.get(f"{API}/inventory/summary", headers=h)).json()
+    assert summary["low_stock"] == 1 and Decimal(summary["value_at_cost"]) == 36  # 4 x $9
+
+    history = (
+        await client.get(f"{API}/inventory/history", params={"variant_id": mint["id"]}, headers=h)
+    ).json()
+    assert [(r["reason"], Decimal(r["change"])) for r in history["items"]] == [
+        ("recount", Decimal(-2)),
+        ("received", Decimal(10)),
+        ("initial", Decimal(3)),
+    ]
+    assert history["items"][0]["user"] == "Owner One"
+
+    # Edit: drop Mint, add Blue Razz with its own starting stock; Mango keeps its stock.
+    edited = await client.put(
+        f"{API}/products/{vape['id']}",
+        json={
+            "name": "Geek Bar Pulse",
+            "category_id": child["id"],
+            "option_names": ["Flavor"],
+            "variants": [
+                {"id": mango["id"], "option_values": ["Mango"], "sku": "GB-MANGO", "price": "21.99"},
+                {"option_values": ["Blue Razz"], "price": "21.99", "stock": {branch: "6"}},
+            ],
+        },
+        headers=h,
+    )
+    assert edited.status_code == 200, edited.text
+    variants = edited.json()["variants"]
+    assert [v["name"] for v in variants] == ["Mango", "Blue Razz"]
+    assert Decimal(variants[0]["stock"][branch]) == 4 and Decimal(variants[1]["stock"][branch]) == 6
+
+    # Bulk archive hides it from the active list.
+    done = await client.post(
+        f"{API}/products/bulk", json={"ids": [vape["id"]], "action": "archive"}, headers=h
+    )
+    assert done.json() == {"changed": 1}
+    active = (await client.get(f"{API}/products", headers=h)).json()
+    assert [r["name"] for r in active["items"]] == ["Zippo lighter"]
+    archived = (await client.get(f"{API}/products", params={"status": "archived"}, headers=h)).json()
+    assert [r["name"] for r in archived["items"]] == ["Geek Bar Pulse"]
+
+
+async def test_permissions_and_isolation(client: AsyncClient) -> None:
+    owner = await register(client)
+    product = await _post(
+        client, owner, "products", {"name": "Juul pods", "variants": [{"price": "15.99", "cost": "8"}]}
+    )
+    cashier = await add_user(client, owner, Role.Cashier)
+
+    # Cashiers see items and stock but not what the shop paid, and can't change them.
+    seen = await client.get(f"{API}/products/{product['id']}", headers=bearer(cashier))
+    assert seen.status_code == 200 and seen.json()["variants"][0]["cost"] is None
+    await _post(client, cashier, "products", {"name": "X", "variants": [{"price": "1"}]}, 403)
+    await _post(client, cashier, "brands", {"name": "X"}, 403)
+    adjust = await client.post(
+        f"{API}/inventory/adjust",
+        json={
+            "branch_id": await _branch(client, owner),
+            "reason": "received",
+            "lines": [{"variant_id": product["variants"][0]["id"], "quantity": "1"}],
+        },
+        headers=bearer(cashier),
+    )
+    assert adjust.status_code == 403
+    assert (await client.get(f"{API}/inventory/summary", headers=bearer(cashier))).json()[
+        "value_at_cost"
+    ] is None
+
+    other = await register(
+        client,
+        business_name="Other Shop",
+        username="other.owner",
+        email="other@example.com",
+        phone="2025550199",
+    )
+    assert (await client.get(f"{API}/products/{product['id']}", headers=bearer(other))).status_code == 404
+    assert (await client.get(f"{API}/products", headers=bearer(other))).json()["total"] == 0
+    hits = await client.get(f"{API}/variants", params={"search": "juul"}, headers=bearer(other))
+    assert hits.json() == []
+
+
+async def test_import_and_export(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    branch = (await client.get(f"{API}/branches", headers=h)).json()[0]
+    csv = (
+        "Item name,Option 1 name,Option 1 value,SKU,Barcode,Price,Cost,Category,Brand,Reorder point,"
+        f"Age restricted,Stock: {branch['name']}\n"
+        "Elf Bar BC5000,Flavor,Blue Razz,ELF-BR,,17.99,8.50,Disposables,Elf Bar,4,yes,20\n"
+        "Elf Bar BC5000,Flavor,Watermelon,ELF-WM,,17.99,8.50,Disposables,Elf Bar,4,yes,2\n"
+        "Rolling papers,,,RAW-1,716165177357,$2.49,,Accessories,RAW,,no,100\n"
+        ",,,,,1.00,,,,,,\n"
+        "Broken,,,BRK-1,,abc,,,,,,\n"
+    )
+    result = await client.post(f"{API}/products/import", json={"csv": csv}, headers=h)
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body["created"] == 2 and body["updated"] == 0
+    assert body["errors"] == ["Row 5: Item name is empty", "Row 6: Price must be a number"]
+    categories = {c["name"] for c in (await client.get(f"{API}/categories", headers=h)).json()}
+    assert categories == {"Disposables", "Accessories"}
+
+    # Same SKUs again: prices and counts are updated, nothing new is made.
+    again = "Item name,SKU,Price,Stock\nElf Bar BC5000,ELF-WM,18.99,9\nRolling papers,RAW-1,2.99,100\n"
+    second = (await client.post(f"{API}/products/import", json={"csv": again}, headers=h)).json()
+    assert second == {"created": 0, "updated": 2, "errors": []}
+    hits = (await client.get(f"{API}/variants", params={"search": "ELF-WM"}, headers=h)).json()
+    assert Decimal(hits[0]["price"]) == Decimal("18.99") and Decimal(hits[0]["stock"]) == 9
+
+    exported = await client.get(f"{API}/products/export", headers=h)
+    assert exported.status_code == 200 and exported.headers["content-type"].startswith("text/csv")
+    lines = exported.text.lstrip("﻿").splitlines()
+    assert (
+        lines[0].startswith("Item name,Option 1 name,Option 1 value")
+        and f"Stock: {branch['name']}" in lines[0]
+    )
+    assert len(lines) == 4
+    assert "Elf Bar BC5000,Flavor,Watermelon" in lines[2] and lines[2].endswith(",9")

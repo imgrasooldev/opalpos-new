@@ -13,6 +13,8 @@ from app.modules.team.models import BusinessRole
 # Module -> actions. A permission key is "<module>.<action>", e.g. "users.add".
 # New modules (sales, products, ...) add their rows here.
 MODULES: dict[str, tuple[str, list[str]]] = {
+    "products": ("Items (products, categories, brands, price lists)", ["view", "add", "edit", "delete"]),
+    "inventory": ("Inventory (view stock; edit = adjust stock)", ["view", "edit"]),
     "users": ("Users", ["view", "add", "edit", "delete"]),
     "roles": ("Roles", ["view", "add", "edit", "delete"]),
     "branches": ("Locations", ["add", "edit"]),
@@ -24,8 +26,20 @@ ALL_PERMISSIONS = [f"{module}.{action}" for module, (_, actions) in MODULES.item
 
 # Every new shop starts with these; it can change or delete them.
 DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
-    ("Manager", ["branches.edit", "users.view"], False),
-    ("Cashier", [], True),
+    (
+        "Manager",
+        [
+            "branches.edit",
+            "users.view",
+            "products.view",
+            "products.add",
+            "products.edit",
+            "inventory.view",
+            "inventory.edit",
+        ],
+        False,
+    ),
+    ("Cashier", ["products.view", "inventory.view"], True),
 ]
 _LEGACY = {Role.Manager: DEFAULT_ROLES[0][1], Role.Cashier: DEFAULT_ROLES[1][1]}
 

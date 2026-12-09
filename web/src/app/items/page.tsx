@@ -1,0 +1,771 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { Card } from "@/components/app-shell";
+import { count } from "@/components/catalog-list";
+import { useFeedback } from "@/components/feedback";
+import { SelectInput } from "@/components/form-bits";
+import { Icon } from "@/components/icons";
+import { Thumb } from "@/components/item-bits";
+import { NoAccess } from "@/components/no-access";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
+import {
+  money,
+  qty,
+  type Brand,
+  type Category,
+  type Location,
+  type Page,
+  type ProductRow,
+} from "@/lib/catalog";
+
+const PAGE_SIZE = 50;
+const FILTER =
+  "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
+
+type Filters = {
+  search: string;
+  category_id: string;
+  brand_id: string;
+  branch_id: string;
+  status: "active" | "archived" | "all";
+  stock: "all" | "low" | "out";
+  sort: string;
+  page: number;
+};
+
+const START: Filters = {
+  search: "",
+  category_id: "",
+  brand_id: "",
+  branch_id: "",
+  status: "active",
+  stock: "all",
+  sort: "name",
+  page: 1,
+};
+
+function query(filters: Filters): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== "" && value !== null) params.set(key, String(value));
+  }
+  params.set("page_size", String(PAGE_SIZE));
+  return params.toString();
+}
+
+export default function ItemsPage() {
+  const shop = useShop();
+  const { me, request } = shop;
+  const router = useRouter();
+  const feedback = useFeedback();
+  const [filters, setFilters] = useState<Filters>(START);
+  const [typed, setTyped] = useState("");
+  const [page, setPage] = useState<Page<ProductRow> | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [brands, setBrands] = useState<Brand[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [importing, setImporting] = useState(false);
+  const canView = can(me, "products.view");
+  const canAdd = can(me, "products.add");
+  const canEdit = can(me, "products.edit");
+  const canDelete = can(me, "products.delete");
+
+  useEffect(() => {
+    if (!me || !canView) return;
+    Promise.all([
+      request<Category[]>("GET", "categories"),
+      request<Brand[]>("GET", "brands"),
+      request<Location[]>("GET", "branches"),
+    ]).then(([c, b, l]) => {
+      setCategories(c.data ?? []);
+      setBrands(b.data ?? []);
+      setLocations((l.data ?? []).filter((x) => x.is_active));
+    });
+  }, [me, canView, request]);
+
+  const load = useCallback(async () => {
+    const { data } = await request<Page<ProductRow>>(
+      "GET",
+      `products?${query(filters)}`,
+    );
+    setPage(data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE });
+  }, [request, filters]);
+
+  useEffect(() => {
+    if (!me || !canView) return;
+    let live = true;
+    request<Page<ProductRow>>("GET", `products?${query(filters)}`).then(
+      ({ data }) => {
+        if (live)
+          setPage(
+            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
+          );
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [me, canView, request, filters]);
+
+  // Search as you type, a moment after the last key.
+  useEffect(() => {
+    const timer = setTimeout(
+      () =>
+        setFilters((f) =>
+          f.search === typed ? f : { ...f, search: typed, page: 1 },
+        ),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [typed]);
+
+  function set<K extends keyof Filters>(key: K, value: Filters[K]) {
+    setPicked([]);
+    setFilters((f) => ({
+      ...f,
+      [key]: value,
+      page: key === "page" ? (value as number) : 1,
+    }));
+  }
+
+  async function bulk(action: string, value: string | null = null) {
+    if (action === "delete") {
+      const ok = await feedback.confirm({
+        title: `Delete ${count(picked.length, "item")}?`,
+        message:
+          "Their variants, stock counts and stock history are deleted too. To keep the history, archive them instead.",
+        confirmLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    const { data, error } = await request<{ changed: number }>(
+      "POST",
+      "products/bulk",
+      {
+        ids: picked,
+        action,
+        value,
+      },
+    );
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast(`${count(data?.changed ?? 0, "item")} updated`);
+    setPicked([]);
+    await load();
+  }
+
+  async function exportCsv() {
+    const response = await fetch("/api/shop/products/export");
+    if (!response.ok) {
+      feedback.toast("Couldn't export the items.", "error");
+      return;
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `items-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const rows = page?.items ?? [];
+  const allPicked = rows.length > 0 && rows.every((r) => picked.includes(r.id));
+  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
+  const filtered =
+    filters.search ||
+    filters.category_id ||
+    filters.brand_id ||
+    filters.stock !== "all";
+
+  return (
+    <ShopShell
+      shop={shop}
+      active="/items"
+      title="Item library"
+      subtitle="Everything you sell, with variants, prices and stock."
+      breadcrumb={["Items", "Item library"]}
+      actions={
+        canView && (
+          <div className="flex flex-wrap gap-2">
+            {canEdit && canAdd && (
+              <button
+                onClick={() => setImporting(true)}
+                className="h-10 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Import
+              </button>
+            )}
+            <button
+              onClick={exportCsv}
+              className="h-10 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+            >
+              Export
+            </button>
+            {canAdd && (
+              <Link
+                href="/items/new"
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+              >
+                <Icon name="plus" className="h-4 w-4" />
+                Add item
+              </Link>
+            )}
+          </div>
+        )
+      }
+    >
+      {me && !canView ? (
+        <NoAccess what="items" />
+      ) : (
+        <Card flush>
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-6 py-4">
+            <label className="relative min-w-[220px] flex-1">
+              <Icon
+                name="search"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                placeholder="Search by name, SKU or barcode"
+                aria-label="Search items"
+                className={`${FILTER} w-full pl-9`}
+              />
+            </label>
+            <select
+              aria-label="Category"
+              value={filters.category_id}
+              onChange={(e) => set("category_id", e.target.value)}
+              className={FILTER}
+            >
+              <option value="">All categories</option>
+              {categories
+                .filter((c) => !c.parent_id)
+                .flatMap((c) => [
+                  c,
+                  ...categories.filter((s) => s.parent_id === c.id),
+                ])
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.parent_id ? `   ${c.name}` : c.name}
+                  </option>
+                ))}
+            </select>
+            <select
+              aria-label="Brand"
+              value={filters.brand_id}
+              onChange={(e) => set("brand_id", e.target.value)}
+              className={FILTER}
+            >
+              <option value="">All brands</option>
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            {locations.length > 1 && (
+              <select
+                aria-label="Location"
+                value={filters.branch_id}
+                onChange={(e) => set("branch_id", e.target.value)}
+                className={FILTER}
+              >
+                <option value="">All locations</option>
+                {locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              aria-label="Stock"
+              value={filters.stock}
+              onChange={(e) => set("stock", e.target.value as Filters["stock"])}
+              className={FILTER}
+            >
+              <option value="all">Any stock</option>
+              <option value="low">Low stock</option>
+              <option value="out">Out of stock</option>
+            </select>
+            <select
+              aria-label="Sort"
+              value={filters.sort}
+              onChange={(e) => set("sort", e.target.value)}
+              className={FILTER}
+            >
+              <option value="name">Name A–Z</option>
+              <option value="-name">Name Z–A</option>
+              <option value="price">Price, low first</option>
+              <option value="-price">Price, high first</option>
+              <option value="stock">Stock, low first</option>
+              <option value="-stock">Stock, high first</option>
+              <option value="-updated">Recently changed</option>
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+            <div className="flex rounded-xl bg-slate-100 p-1 text-sm font-semibold">
+              {(["active", "archived", "all"] as const).map((s) => (
+                <button
+                  key={s}
+                  onClick={() => set("status", s)}
+                  aria-pressed={filters.status === s}
+                  className={`rounded-lg px-3 py-1.5 capitalize ${
+                    filters.status === s
+                      ? "bg-white text-navy shadow"
+                      : "text-muted"
+                  }`}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+            {picked.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-semibold text-navy">
+                  {picked.length} selected
+                </span>
+                {canEdit && (
+                  <>
+                    <select
+                      aria-label="Move to category"
+                      value=""
+                      onChange={(e) =>
+                        e.target.value &&
+                        bulk(
+                          "set_category",
+                          e.target.value === "none" ? null : e.target.value,
+                        )
+                      }
+                      className={FILTER}
+                    >
+                      <option value="">Set category…</option>
+                      <option value="none">No category</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    {filters.status !== "archived" && (
+                      <button onClick={() => bulk("archive")} className={BULK}>
+                        Archive
+                      </button>
+                    )}
+                    {filters.status !== "active" && (
+                      <button onClick={() => bulk("activate")} className={BULK}>
+                        Restore
+                      </button>
+                    )}
+                  </>
+                )}
+                {canDelete && (
+                  <button
+                    onClick={() => bulk("delete")}
+                    className={`${BULK} text-rose-600`}
+                  >
+                    Delete
+                  </button>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">
+                {page ? count(page.total, "item") : "Loading…"}
+              </p>
+            )}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] text-left text-sm">
+              <thead className="border-y border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="w-10 py-3 pl-6">
+                    {canEdit && (
+                      <input
+                        type="checkbox"
+                        aria-label="Select all on this page"
+                        checked={allPicked}
+                        onChange={(e) =>
+                          setPicked(
+                            e.target.checked ? rows.map((r) => r.id) : [],
+                          )
+                        }
+                        className="h-4 w-4 accent-[#3056d3]"
+                      />
+                    )}
+                  </th>
+                  <th className="px-4 py-3">Item</th>
+                  <th className="px-4 py-3">Category</th>
+                  <th className="px-4 py-3 text-right">Price</th>
+                  <th className="px-4 py-3 text-right">In stock</th>
+                  <th className="px-6 py-3" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!page &&
+                  [0, 1, 2].map((i) => (
+                    <tr key={i}>
+                      <td colSpan={6} className="px-6 py-3">
+                        <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                      </td>
+                    </tr>
+                  ))}
+                {page && rows.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-6 py-14 text-center">
+                      <p className="font-semibold text-navy">
+                        {filtered ? "No items match" : "No items yet"}
+                      </p>
+                      <p className="mt-1 text-sm text-muted">
+                        {filtered
+                          ? "Try another search or filter."
+                          : "Add your first item, or import your list from a CSV file."}
+                      </p>
+                    </td>
+                  </tr>
+                )}
+                {rows.map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => router.push(`/items/${row.id}`)}
+                    className={`cursor-pointer hover:bg-slate-50 ${row.is_active ? "" : "opacity-60"}`}
+                  >
+                    <td
+                      className="py-3 pl-6"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {canEdit && (
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.name}`}
+                          checked={picked.includes(row.id)}
+                          onChange={(e) =>
+                            setPicked((list) =>
+                              e.target.checked
+                                ? [...list, row.id]
+                                : list.filter((id) => id !== row.id),
+                            )
+                          }
+                          className="h-4 w-4 accent-[#3056d3]"
+                        />
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <Thumb src={row.thumbnail} name={row.name} />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-navy">
+                            {row.name}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {row.variants > 1
+                              ? count(row.variants, "variant")
+                              : row.sku
+                                ? `SKU ${row.sku}`
+                                : (row.brand ?? "")}
+                            {row.variants > 1 && row.brand
+                              ? ` · ${row.brand}`
+                              : ""}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-muted">
+                      {row.category ?? "—"}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.price_min === row.price_max
+                        ? money(row.price_min)
+                        : `${money(row.price_min)} – ${money(row.price_max)}`}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {row.stock === null ? (
+                        <span className="text-xs text-muted">Not tracked</span>
+                      ) : (
+                        <span
+                          className={
+                            Number(row.stock) <= 0
+                              ? "font-semibold text-rose-600"
+                              : row.low_stock
+                                ? "font-semibold text-amber-600"
+                                : ""
+                          }
+                        >
+                          {qty(row.stock)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-6 py-3">
+                      <div className="flex justify-end gap-1.5">
+                        {row.low_stock && Number(row.stock) > 0 && (
+                          <Badge tone="amber">Low</Badge>
+                        )}
+                        {row.stock !== null && Number(row.stock) <= 0 && (
+                          <Badge tone="rose">Out</Badge>
+                        )}
+                        {row.age_restricted && <Badge tone="slate">21+</Badge>}
+                        {!row.is_active && <Badge tone="slate">Archived</Badge>}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {page && pages > 1 && (
+            <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
+              <p className="text-muted">
+                Page {filters.page} of {pages}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  disabled={filters.page <= 1}
+                  onClick={() => set("page", filters.page - 1)}
+                  className={BULK}
+                >
+                  Previous
+                </button>
+                <button
+                  disabled={filters.page >= pages}
+                  onClick={() => set("page", filters.page + 1)}
+                  className={BULK}
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {importing && (
+        <ImportDialog
+          locations={locations}
+          onClose={() => setImporting(false)}
+          onDone={async () => {
+            await load();
+          }}
+          send={(body) =>
+            request<{ created: number; updated: number; errors: string[] }>(
+              "POST",
+              "products/import",
+              body,
+            )
+          }
+        />
+      )}
+    </ShopShell>
+  );
+}
+
+const BULK =
+  "h-9 rounded-xl bg-white px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40";
+
+function Badge({
+  tone,
+  children,
+}: {
+  tone: "amber" | "rose" | "slate";
+  children: string;
+}) {
+  const tones = {
+    amber: "bg-amber-100 text-amber-800",
+    rose: "bg-rose-100 text-rose-700",
+    slate: "bg-slate-100 text-navy",
+  };
+  return (
+    <span
+      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tones[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+const TEMPLATE =
+  "Item name,Option 1 name,Option 1 value,SKU,Barcode,Price,Cost,Category,Brand,Unit,Reorder point,E-liquid ml,Age restricted,Track stock,Stock\n" +
+  "Geek Bar Pulse,Flavor,Mango,GB-MANGO,,19.99,9.00,Disposables,Geek Bar,Each,5,16,yes,yes,12\n" +
+  "Geek Bar Pulse,Flavor,Mint,GB-MINT,,19.99,9.00,Disposables,Geek Bar,Each,5,16,yes,yes,8\n" +
+  "Zippo lighter,,,ZIP-1,041689000011,24.99,12.50,Accessories,Zippo,Each,2,,no,yes,4\n";
+
+function ImportDialog({
+  locations,
+  onClose,
+  onDone,
+  send,
+}: {
+  locations: Location[];
+  onClose: () => void;
+  onDone: () => Promise<void>;
+  send: (body: { csv: string; branch_id: string | null }) => Promise<{
+    data: { created: number; updated: number; errors: string[] } | null;
+    error: string | null;
+  }>;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [branch, setBranch] = useState(locations[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    created: number;
+    updated: number;
+    errors: string[];
+  } | null>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  function template() {
+    const url = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "opalpos-items-template.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function start() {
+    if (!file) return;
+    if (file.size > 4_500_000) {
+      setError(
+        "The file is too big. Split it into files under 4.5 MB (about 5,000 rows).",
+      );
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const { data, error: problem } = await send({
+      csv: await file.text(),
+      branch_id: branch || null,
+    });
+    setBusy(false);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setResult(data);
+    await onDone();
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div className="dialog-in relative max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <h2 className="text-lg font-bold text-navy">Import items</h2>
+        {result ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl bg-teal/10 p-4">
+                <p className="text-2xl font-bold text-navy">{result.created}</p>
+                <p className="text-xs text-muted">new items</p>
+              </div>
+              <div className="rounded-xl bg-accent/10 p-4">
+                <p className="text-2xl font-bold text-navy">{result.updated}</p>
+                <p className="text-xs text-muted">variants updated</p>
+              </div>
+            </div>
+            {result.errors.length > 0 && (
+              <div className="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">
+                <p className="font-semibold">Skipped rows</p>
+                <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                  {result.errors.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                onClick={onClose}
+                className="h-10 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90"
+              >
+                Done
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-muted">
+              A CSV file with one row per variant. Rows whose SKU or barcode is
+              already in OpalPOS update that item&apos;s price, cost and stock;
+              the rest become new items. Rows with the same item name become one
+              item with variants.{" "}
+              <button
+                onClick={template}
+                className="font-semibold text-accent hover:underline"
+              >
+                Download the template
+              </button>
+            </p>
+            {error && (
+              <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+                {error}
+              </p>
+            )}
+            <label className="block rounded-xl border-2 border-dashed border-slate-200 p-5 text-center hover:border-accent">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="sr-only"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              />
+              <span className="text-sm font-semibold text-navy">
+                {file ? file.name : "Choose a CSV file"}
+              </span>
+              <span className="mt-1 block text-xs text-muted">
+                Up to 5,000 rows. Excel: Save as CSV UTF-8.
+              </span>
+            </label>
+            {locations.length > 1 && (
+              <SelectInput
+                label='A "Stock" column goes to'
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                options={locations.map((l) => [l.id, l.name])}
+                hint='Or use one column per location, named "Stock: Location name" (as in the export).'
+              />
+            )}
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={onClose}
+                className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={start}
+                disabled={!file || busy}
+                className="h-10 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
+              >
+                {busy ? "Importing…" : "Import"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}

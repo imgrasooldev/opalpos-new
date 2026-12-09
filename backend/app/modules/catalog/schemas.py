@@ -1,0 +1,292 @@
+"""Request and response shapes for the item library."""
+
+import re
+import uuid
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+
+from app.modules.business.schemas import LOGO_PATTERN
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Money = Annotated[Decimal, Field(ge=0, le=1_000_000, max_digits=12, decimal_places=2)]
+Quantity = Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
+COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+CODE = re.compile(r"^[A-Za-z0-9._/-]+$")
+MAX_VARIANTS = 250
+IMAGE_CHARS = 400_000
+THUMB_CHARS = 40_000
+
+
+def _blank(value: str | None) -> str | None:
+    value = (value or "").strip()
+    return value or None
+
+
+# ---------- Categories, brands, units, options, price lists ----------
+
+
+class CategoryIn(BaseModel):
+    name: Name
+    parent_id: uuid.UUID | None = None
+    color: str | None = None
+
+    @field_validator("color")
+    @classmethod
+    def _color(cls, value: str | None) -> str | None:
+        value = _blank(value)
+        if value and not COLOR.match(value):
+            raise ValueError("Use a colour like #3056D3.")
+        return value.upper() if value else None
+
+
+class CategoryOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    parent_id: uuid.UUID | None
+    color: str | None
+    products: int
+
+
+class BrandIn(BaseModel):
+    name: Name
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
+
+
+class BrandOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    note: str | None
+    products: int
+
+
+class UnitIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    abbreviation: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10)]
+    allow_decimal: bool = False
+
+
+class UnitOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    abbreviation: str
+    allow_decimal: bool
+    products: int
+
+
+OptionValue = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class OptionIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    values: list[OptionValue] = Field(min_length=1, max_length=200)
+
+    @field_validator("values")
+    @classmethod
+    def _unique(cls, values: list[str]) -> list[str]:
+        seen = {v.lower() for v in values}
+        if len(seen) != len(values):
+            raise ValueError("Each value can be listed once.")
+        return values
+
+
+class OptionOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    values: list[str]
+
+
+class PriceListIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
+    is_active: bool = True
+
+
+class PriceListOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    is_active: bool
+    items: int
+
+
+# ---------- Products ----------
+
+
+class VariantIn(BaseModel):
+    # Leave out for a new variant; an existing variant keeps its id, stock and history.
+    id: uuid.UUID | None = None
+    option_values: list[OptionValue] = Field(default_factory=list, max_length=3)
+    sku: str | None = Field(default=None, max_length=40)
+    barcode: str | None = Field(default=None, max_length=40)
+    price: Money
+    cost: Money | None = None
+    volume_ml: Annotated[Decimal, Field(gt=0, le=10_000, max_digits=8, decimal_places=2)] | None = None
+    reorder_point: Quantity | None = None
+    is_active: bool = True
+    # Only for a new variant: stock on hand to start with, per location id.
+    stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict)
+    # Price on each price list (price list id -> price). Missing = the normal price.
+    prices: dict[uuid.UUID, Money] = Field(default_factory=dict)
+
+    @field_validator("sku", "barcode")
+    @classmethod
+    def _code(cls, value: str | None) -> str | None:
+        value = _blank(value)
+        if value and not CODE.match(value):
+            raise ValueError("Use letters, numbers, dot, dash, slash or underscore only.")
+        return value
+
+
+class ProductIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] | None = None
+    category_id: uuid.UUID | None = None
+    brand_id: uuid.UUID | None = None
+    unit_id: uuid.UUID | None = None
+    image: str | None = None
+    thumbnail: str | None = None
+    option_names: list[OptionValue] = Field(default_factory=list, max_length=3)
+    age_restricted: bool = True
+    track_stock: bool = True
+    # None = every tax the shop charges; [] = no tax.
+    tax_ids: list[uuid.UUID] | None = None
+    all_locations: bool = True
+    branch_ids: list[uuid.UUID] = Field(default_factory=list)
+    is_active: bool = True
+    variants: list[VariantIn] = Field(min_length=1, max_length=MAX_VARIANTS)
+
+    @field_validator("image", "thumbnail")
+    @classmethod
+    def _picture(cls, value: str | None) -> str | None:
+        value = _blank(value)
+        if value and not LOGO_PATTERN.match(value):
+            raise ValueError("Use a PNG, JPG or WebP picture.")
+        return value
+
+    @model_validator(mode="after")
+    def _check(self) -> ProductIn:
+        if self.image and len(self.image) > IMAGE_CHARS:
+            raise ValueError("The picture is too big. Use one under 300 KB.")
+        if self.thumbnail and len(self.thumbnail) > THUMB_CHARS:
+            raise ValueError("The thumbnail is too big.")
+        names = [n.lower() for n in self.option_names]
+        if len(set(names)) != len(names):
+            raise ValueError("Each option can be used once.")
+        if not self.option_names and len(self.variants) != 1:
+            raise ValueError("Add options (e.g. Flavor) to have more than one variant.")
+        combos: set[tuple[str, ...]] = set()
+        for variant in self.variants:
+            if len(variant.option_values) != len(self.option_names):
+                raise ValueError("Every variant needs a value for each option.")
+            combo = tuple(v.lower() for v in variant.option_values)
+            if combo in combos:
+                raise ValueError(f"The variant {' / '.join(variant.option_values)} is listed twice.")
+            combos.add(combo)
+        for field in ("sku", "barcode"):
+            codes = [getattr(v, field).lower() for v in self.variants if getattr(v, field)]
+            if len(set(codes)) != len(codes):
+                raise ValueError(f"Two variants have the same {field.upper() if field == 'sku' else field}.")
+        return self
+
+
+class VariantOut(BaseModel):
+    id: uuid.UUID
+    option_values: list[str]
+    name: str
+    sku: str | None
+    barcode: str | None
+    price: Decimal
+    # None for people who can't edit products (cashiers don't see what the shop paid).
+    cost: Decimal | None
+    volume_ml: Decimal | None
+    reorder_point: Decimal | None
+    is_active: bool
+    stock: dict[uuid.UUID, Decimal]
+    prices: dict[uuid.UUID, Decimal]
+
+
+class ProductOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    category_id: uuid.UUID | None
+    brand_id: uuid.UUID | None
+    unit_id: uuid.UUID | None
+    image: str | None
+    thumbnail: str | None
+    option_names: list[str]
+    age_restricted: bool
+    track_stock: bool
+    tax_ids: list[uuid.UUID] | None
+    all_locations: bool
+    branch_ids: list[uuid.UUID]
+    is_active: bool
+    variants: list[VariantOut]
+
+
+class ProductRow(BaseModel):
+    id: uuid.UUID
+    name: str
+    thumbnail: str | None
+    category: str | None
+    brand: str | None
+    sku: str | None
+    variants: int
+    price_min: Decimal
+    price_max: Decimal
+    # Total on hand (at the chosen location, or everywhere). None when the product isn't tracked.
+    stock: Decimal | None
+    low_stock: bool
+    age_restricted: bool
+    is_active: bool
+
+
+class ProductPage(BaseModel):
+    items: list[ProductRow]
+    total: int
+    page: int
+    page_size: int
+
+
+class BulkAction(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    action: Literal["archive", "activate", "delete", "set_category", "set_brand", "age_on", "age_off"]
+    # For set_category / set_brand; null clears it.
+    value: uuid.UUID | None = None
+
+
+class BulkResult(BaseModel):
+    changed: int
+
+
+class VariantHit(BaseModel):
+    """A sellable variant, for barcode scans and item pickers (labels, stock, later the POS)."""
+
+    variant_id: uuid.UUID
+    product_id: uuid.UUID
+    product_name: str
+    variant_name: str
+    sku: str | None
+    barcode: str | None
+    price: Decimal
+    thumbnail: str | None
+    unit: str | None
+    allow_decimal: bool
+    track_stock: bool
+    # On hand at the chosen location (or everywhere); None when not tracked.
+    stock: Decimal | None
+    reorder_point: Decimal | None
+
+
+class ImportIn(BaseModel):
+    csv: str = Field(min_length=1, max_length=5_000_000)
+    # Starting stock in the file goes to this location (default: the first one).
+    branch_id: uuid.UUID | None = None
+
+
+class ImportResult(BaseModel):
+    created: int
+    updated: int
+    errors: list[str]
