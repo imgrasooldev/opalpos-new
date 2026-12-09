@@ -8,6 +8,10 @@ const ALLOWED = [
   /^business\/export$/,
   /^branches$/,
   /^branches\/[0-9a-f-]{36}$/,
+  /^settings$/,
+  /^settings\/(receipt|numbering|payments|age_check|notifications)$/,
+  /^taxes$/,
+  /^taxes\/[0-9a-f-]{36}$/,
   /^subscription$/,
   /^subscription\/plans$/,
   /^subscription\/invoices$/,
@@ -54,3 +58,5 @@ async function forward(
 export const GET = forward;
 export const POST = forward;
 export const PATCH = forward;
+export const PUT = forward;
+export const DELETE = forward;

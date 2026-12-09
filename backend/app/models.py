@@ -8,6 +8,7 @@ from app.modules.business.models import Branch, Business
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
+from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranch
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 
@@ -31,7 +32,10 @@ __all__ = [
     "PlatformSetting",
     "PlatformAdmin",
     "RefreshToken",
+    "ShopSettings",
     "SubscriptionEvent",
+    "TaxRate",
+    "TaxRateBranch",
     "Ticket",
     "TicketMessage",
     "Role",
