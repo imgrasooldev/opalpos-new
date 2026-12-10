@@ -43,6 +43,33 @@ export default function PlansPage() {
     setPlans((await getJson<Plan[]>("plans")) ?? []);
   }
 
+  const [moving, setMoving] = useState(false);
+  const feedback = useFeedback();
+
+  /** Moves a plan one place; shops see the plans in this order. */
+  async function move(index: number, step: -1 | 1) {
+    if (!plans || moving) return;
+    const order = [...plans];
+    const [plan] = order.splice(index, 1);
+    order.splice(index + step, 0, plan);
+    setPlans(order);
+    setMoving(true);
+    const changed = order
+      .map((item, position) => ({ item, position: position + 1 }))
+      .filter(({ item, position }) => item.sort_order !== position);
+    for (const { item, position } of changed) {
+      const { error } = await sendAdmin("PATCH", `plans/${item.id}`, {
+        sort_order: position,
+      });
+      if (error) {
+        feedback.toast(error, "error");
+        break;
+      }
+    }
+    setMoving(false);
+    await reload();
+  }
+
   return (
     <AdminShell
       admin={admin}
@@ -71,10 +98,13 @@ export default function PlansPage() {
               className="h-72 animate-pulse rounded-2xl bg-white/70"
             />
           ))}
-        {plans?.map((plan) => (
+        {plans?.map((plan, index) => (
           <Card key={plan.id} className={plan.is_active ? "" : "opacity-70"}>
             <div className="flex items-start justify-between gap-3">
               <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Position {index + 1}
+                </p>
                 <p className="text-lg font-bold text-navy">{plan.name}</p>
                 <p className="font-mono text-xs text-slate-400">{plan.code}</p>
               </div>
@@ -121,12 +151,32 @@ export default function PlansPage() {
                 {plan.shops === 1 ? "" : "s"}
               </span>
               {canEdit && (
-                <button
-                  onClick={() => setEditing(plan)}
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent/5"
-                >
-                  Edit
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => move(index, -1)}
+                    disabled={index === 0 || moving}
+                    title="Show earlier"
+                    aria-label={`Move ${plan.name} earlier`}
+                    className="rounded-lg p-1.5 text-muted ring-1 ring-slate-200 hover:bg-slate-50 hover:text-navy disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <Icon name="chevronLeft" className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => move(index, 1)}
+                    disabled={index === plans.length - 1 || moving}
+                    title="Show later"
+                    aria-label={`Move ${plan.name} later`}
+                    className="rounded-lg p-1.5 text-muted ring-1 ring-slate-200 hover:bg-slate-50 hover:text-navy disabled:opacity-30 disabled:hover:bg-transparent"
+                  >
+                    <Icon name="chevronRight" className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={() => setEditing(plan)}
+                    className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent/5"
+                  >
+                    Edit
+                  </button>
+                </div>
               )}
             </div>
           </Card>
