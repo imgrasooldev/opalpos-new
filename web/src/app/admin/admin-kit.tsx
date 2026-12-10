@@ -266,6 +266,43 @@ function navFor(admin: Admin | null): NavSection[] {
   ];
 }
 
+/** Extra words people type to find a page from the header search. */
+const PAGE_WORDS: Record<string, string> = {
+  "/admin": "home overview stats sign-ups",
+  "/admin/businesses":
+    "shops stores customers owners add business suspend trial open as owner",
+  "/admin/plans": "pricing packages limits price",
+  "/admin/tickets":
+    "support help tickets messages replies canned ready replies sla",
+  "/admin/announcements": "news notify notifications message all shops",
+  "/admin/shop-health": "churn risk at risk inactive usage health score",
+  "/admin/billing":
+    "invoices payments paid unpaid overdue subscriptions money charge",
+  "/admin/reports": "mrr revenue churn conversion trials growth csv export",
+  "/admin/monitoring": "server health errors jobs traffic uptime logs status",
+  "/admin/team": "admins staff members roles invite",
+  "/admin/audit-log": "audit log history activity who changed actions",
+  "/admin/emails": "email log sent mail smtp test email",
+  "/admin/settings":
+    "sign-ups free trial overdue bills maintenance banner feature flags switches",
+  "/admin/account":
+    "profile password two-step 2fa mfa authenticator recovery codes",
+};
+
+export type AdminPage = { label: string; href: string; words: string };
+
+/** Pages this admin can open, for the header search. */
+export function adminPages(admin: Admin | null): AdminPage[] {
+  return navFor(admin)
+    .flatMap((section) => section.items)
+    .filter((item) => item.href)
+    .map((item) => ({
+      label: item.label,
+      href: item.href as string,
+      words: PAGE_WORDS[item.href as string] ?? "",
+    }));
+}
+
 /**
  * The signed-in admin, kept between page changes so the role-based menu (Billing, Reports,
  * Admin team, Audit log) doesn't disappear and come back on every click. Refreshed on each page.
@@ -375,7 +412,7 @@ export function AdminShell({
   return (
     <AppShell
       headerTools={<NotificationBell base="/api/admin" />}
-      search={<GlobalSearch />}
+      search={<GlobalSearch pages={adminPages(admin)} />}
       badge="Admin"
       nav={navFor(admin)}
       navLoading={!admin}
@@ -473,15 +510,30 @@ export const HEALTH_LEVELS: Record<
   HealthLevel,
   { label: string; pill: string; bar: string }
 > = {
-  high: { label: "At risk", pill: "bg-rose-50 text-rose-600", bar: "bg-rose-500" },
-  medium: { label: "Watch", pill: "bg-amber-50 text-amber-700", bar: "bg-amber-400" },
+  high: {
+    label: "At risk",
+    pill: "bg-rose-50 text-rose-600",
+    bar: "bg-rose-500",
+  },
+  medium: {
+    label: "Watch",
+    pill: "bg-amber-50 text-amber-700",
+    bar: "bg-amber-400",
+  },
   healthy: { label: "Healthy", pill: "bg-teal/10 text-teal", bar: "bg-teal" },
 };
 
 /** Score 0-100 as a short bar with the number. */
-export function HealthScore({ health }: { health: Pick<ShopHealth, "score" | "level"> }) {
+export function HealthScore({
+  health,
+}: {
+  health: Pick<ShopHealth, "score" | "level">;
+}) {
   return (
-    <span className="flex items-center gap-2" title={`Health score ${health.score} of 100`}>
+    <span
+      className="flex items-center gap-2"
+      title={`Health score ${health.score} of 100`}
+    >
       <span className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-100">
         <span
           className={`block h-full rounded-full ${HEALTH_LEVELS[health.level].bar}`}
