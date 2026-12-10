@@ -25,6 +25,8 @@ export function GlobalSearch() {
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Hit[] | null>(null);
+  // The words those hits are for: older answers never show under newer words.
+  const [hitsFor, setHitsFor] = useState("");
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
 
@@ -50,6 +52,7 @@ export function GlobalSearch() {
         .then((r) => (r.ok ? r.json() : { hits: [] }))
         .then((body: { hits: Hit[] }) => {
           setHits(body.hits);
+          setHitsFor(q);
           setCursor(0);
         })
         .catch(() => {});
@@ -92,7 +95,9 @@ export function GlobalSearch() {
     }
   }
 
-  const showList = open && query.trim().length >= 2 && hits !== null;
+  const current = query.trim();
+  const showList = open && current.length >= 2 && hits !== null;
+  const waiting = hitsFor !== current;
 
   return (
     <div className="relative hidden md:block">
@@ -106,6 +111,7 @@ export function GlobalSearch() {
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={onKeyDown}
           placeholder="Search shops, people, invoices, tickets…"
+          title="Name, email, phone, store address, invoice or #ticket"
           aria-label="Search"
           className="min-w-0 flex-1 bg-transparent text-navy outline-none placeholder:text-slate-400"
         />
@@ -117,7 +123,7 @@ export function GlobalSearch() {
         <div className="absolute left-0 top-12 z-50 max-h-[70vh] w-[28rem] overflow-y-auto rounded-xl bg-white p-2 shadow-[0_12px_40px_rgba(15,23,42,0.16)] ring-1 ring-slate-200">
           {hits.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-muted">
-              Nothing found for “{query.trim()}”.
+              {waiting ? "Searching…" : `Nothing found for “${current}”.`}
             </p>
           ) : (
             (Object.keys(KINDS) as Hit["kind"][]).map((kind) => {
