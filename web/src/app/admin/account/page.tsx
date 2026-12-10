@@ -34,7 +34,7 @@ export default function AdminAccountPage() {
           <TwoStepCard admin={admin} onChanged={refreshAdmin} />
           <PasswordCard />
         </div>
-        <Card title="Profile">
+        <Card id="profile" title="Profile">
           {admin ? (
             <dl className="space-y-4 text-sm">
               <div>
@@ -104,6 +104,7 @@ function PasswordCard() {
 
   return (
     <Card
+      id="password"
       title="Change password"
       subtitle="At least 10 characters. Other browsers will be signed out."
     >
@@ -239,7 +240,7 @@ function TwoStepCard({
 
   if (!admin) {
     return (
-      <Card title="Two-step login">
+      <Card id="two-step" title="Two-step login">
         <div className="h-32 animate-pulse rounded-xl bg-slate-100" />
       </Card>
     );
@@ -247,6 +248,7 @@ function TwoStepCard({
 
   return (
     <Card
+      id="two-step"
       title="Two-step login"
       subtitle="A code from an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…) on every login."
       toolbar={

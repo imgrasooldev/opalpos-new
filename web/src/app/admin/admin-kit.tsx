@@ -272,8 +272,7 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/businesses":
     "shops stores customers owners add business suspend trial open as owner",
   "/admin/plans": "pricing packages limits price",
-  "/admin/tickets":
-    "support help tickets messages replies canned ready replies sla",
+  "/admin/tickets": "support help tickets messages sla",
   "/admin/announcements": "news notify notifications message all shops",
   "/admin/shop-health": "churn risk at risk inactive usage health score",
   "/admin/billing":
@@ -289,11 +288,80 @@ const PAGE_WORDS: Record<string, string> = {
     "profile password two-step 2fa mfa authenticator recovery codes",
 };
 
-export type AdminPage = { label: string; href: string; words: string };
+export type AdminPage = {
+  label: string;
+  href: string;
+  words: string;
+  /** Name of the page it sits on, for parts of a page and pages under another. */
+  under?: string;
+};
 
-/** Pages this admin can open, for the header search. */
+/** Pages under another page, and parts of a page, found from the header search. */
+const PAGE_PARTS: {
+  parent: string;
+  label: string;
+  href: string;
+  words: string;
+}[] = [
+  {
+    parent: "/admin/tickets",
+    label: "Ready replies",
+    href: "/admin/tickets/replies",
+    words: "canned saved replies templates answers",
+  },
+  {
+    parent: "/admin/settings",
+    label: "New sign-ups",
+    href: "/admin/settings#sign-ups",
+    words: "signups create account register open closed",
+  },
+  {
+    parent: "/admin/settings",
+    label: "Free trial",
+    href: "/admin/settings#free-trial",
+    words: "trial days length",
+  },
+  {
+    parent: "/admin/settings",
+    label: "Overdue bills",
+    href: "/admin/settings#overdue-bills",
+    words: "past due unpaid block grace days",
+  },
+  {
+    parent: "/admin/settings",
+    label: "Maintenance banner",
+    href: "/admin/settings#banner",
+    words: "notice downtime strip message",
+  },
+  {
+    parent: "/admin/settings",
+    label: "Feature flags",
+    href: "/admin/settings#feature-flags",
+    words: "features beta turn on off rollout",
+  },
+  {
+    parent: "/admin/account",
+    label: "Profile",
+    href: "/admin/account#profile",
+    words: "my name email",
+  },
+  {
+    parent: "/admin/account",
+    label: "Change password",
+    href: "/admin/account#password",
+    words: "my password reset",
+  },
+  {
+    parent: "/admin/account",
+    label: "Two-step login",
+    href: "/admin/account#two-step",
+    words: "2fa mfa authenticator recovery codes two factor",
+  },
+];
+
+/** Pages this admin can open, and parts of them, for the header search. */
 export function adminPages(admin: Admin | null): AdminPage[] {
-  return navFor(admin)
+  const pages = navFor(admin)
     .flatMap((section) => section.items)
     .filter((item) => item.href)
     .map((item) => ({
@@ -301,6 +369,20 @@ export function adminPages(admin: Admin | null): AdminPage[] {
       href: item.href as string,
       words: PAGE_WORDS[item.href as string] ?? "",
     }));
+  const parts = PAGE_PARTS.flatMap((part) => {
+    const parent = pages.find((page) => page.href === part.parent);
+    return parent
+      ? [
+          {
+            label: part.label,
+            href: part.href,
+            words: part.words,
+            under: parent.label,
+          },
+        ]
+      : [];
+  });
+  return [...pages, ...parts];
 }
 
 /**

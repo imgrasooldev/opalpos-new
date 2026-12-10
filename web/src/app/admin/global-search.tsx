@@ -31,11 +31,14 @@ function matchPages(pages: AdminPage[], q: string): Hit[] {
       const name = page.label.toLowerCase();
       const text = `${name} ${page.words}`;
       if (!words.every((w) => text.includes(w))) return null;
+      // Name first; then by keyword, a part of a page before the whole page.
       const score = name.startsWith(words[0])
         ? 0
         : name.includes(words[0])
           ? 1
-          : 2;
+          : page.under
+            ? 2
+            : 3;
       return { page, score };
     })
     .filter((m): m is { page: AdminPage; score: number } => m !== null)
@@ -44,9 +47,26 @@ function matchPages(pages: AdminPage[], q: string): Hit[] {
     .map(({ page }) => ({
       kind: "page" as const,
       title: page.label,
-      subtitle: null,
+      subtitle: page.under ?? null,
       link: page.href,
     }));
+}
+
+/** Sent while the search waits for a page part (#id) to appear; pages with tabs open its tab. */
+export const SHOW_PART_EVENT = "opalpos:show-part";
+
+/** Scrolls to a part of a page once it has loaded (pages fetch their data first). */
+function scrollWhenShown(id: string) {
+  let tries = 0;
+  const timer = window.setInterval(() => {
+    const element = document.getElementById(id);
+    tries += 1;
+    if (element || tries > 100) window.clearInterval(timer);
+    if (element) element.scrollIntoView({ behavior: "smooth", block: "start" });
+    else if (window.location.hash === `#${id}`) {
+      window.dispatchEvent(new Event(SHOW_PART_EVENT));
+    }
+  }, 100);
 }
 
 /** Header search: admin pages, shops, owners and staff, invoices, tickets. Ctrl+K focuses it. */
@@ -106,6 +126,8 @@ export function GlobalSearch({ pages }: { pages: AdminPage[] }) {
     setHits(null);
     (document.activeElement as HTMLElement | null)?.blur();
     router.push(hit.link);
+    const hash = hit.link.split("#")[1];
+    if (hash) scrollWhenShown(hash);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
