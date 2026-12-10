@@ -51,6 +51,8 @@ class UserIn(BaseModel):
     pin: str | None = Field(default=None, pattern=PIN)
     commission_percent: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
     admin_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
+    # Locations this person may work at; empty = every location.
+    branch_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
 
 
 class UserUpdate(BaseModel):
@@ -64,6 +66,7 @@ class UserUpdate(BaseModel):
     remove_pin: bool = False
     commission_percent: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=2)
     admin_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+    branch_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
     is_active: bool | None = None
 
 
@@ -80,6 +83,7 @@ class UserRow(BaseModel):
     has_pin: bool
     commission_percent: Decimal | None
     admins: list[PersonRef]
+    branch_ids: list[uuid.UUID] = []
     is_active: bool
     last_login_at: datetime | None
 

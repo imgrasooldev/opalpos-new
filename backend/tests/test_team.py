@@ -137,7 +137,13 @@ async def test_pin_switch_on_a_device(client: AsyncClient) -> None:
     sam_me = await me(client, sam)
     assert sam_me["username"] == "sam"
     assert sam_me["device_admin"] == "Mia Lee"
-    assert sam_me["permissions"] == ["products.view", "inventory.view", "customers.view", "customers.add"]
+    assert sam_me["permissions"] == [
+        "products.view",
+        "inventory.view",
+        "customers.view",
+        "customers.add",
+        "drawer.use",
+    ]
     kim = await client.post("/api/v1/auth/pin", json={"pin": "2222"}, headers=bearer(sam))
     assert kim.status_code == 400
 
@@ -234,7 +240,8 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
         "/api/v1/team/roles",
         json={
             "name": "Supervisor",
-            # Cashiers can see items, stock and customers, so whoever adds a cashier needs these too.
+            # Cashiers can see items, stock and customers and use the drawer,
+            # so whoever adds a cashier needs these too.
             "permissions": [
                 "users.view",
                 "users.add",
@@ -244,6 +251,7 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
                 "inventory.view",
                 "customers.view",
                 "customers.add",
+                "drawer.use",
             ],
         },
         headers=bearer(owner),
@@ -275,6 +283,7 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
         "inventory.view",
         "customers.view",
         "customers.add",
+        "drawer.use",
     }
 
     # Sue can add a cashier, but can't make a role or a person with more power than she has.

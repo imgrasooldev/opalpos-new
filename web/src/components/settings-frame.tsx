@@ -50,6 +50,22 @@ export const SECTIONS: {
     keywords: ["branch", "store", "hours", "opening", "address", "phone"],
   },
   {
+    href: "/settings/registers",
+    label: "Registers",
+    icon: "cart",
+    hint: "Shop devices, pairing codes, cash drawers",
+    keywords: [
+      "device",
+      "register",
+      "terminal",
+      "ipad",
+      "pair",
+      "code",
+      "drawer",
+      "till",
+    ],
+  },
+  {
     href: "/settings/taxes",
     label: "Taxes",
     icon: "receipt",

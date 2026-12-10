@@ -1,0 +1,689 @@
+"""Registers, cash drawers and the time clock (see models.py)."""
+
+import hashlib
+import secrets
+import uuid
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import Select, delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.modules.auth.models import Role, User
+from app.modules.business.models import Branch, Business
+from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
+from app.modules.registers.schemas import (
+    ClockResult,
+    ClockState,
+    DrawerEnd,
+    DrawerEventOut,
+    DrawerMove,
+    DrawerOut,
+    DrawerPage,
+    DrawerStart,
+    Here,
+    OpenDrawer,
+    Paired,
+    PairIn,
+    RegisterIn,
+    RegisterOut,
+    RegisterUpdate,
+    TimeEntryOut,
+    TimeEntryPage,
+    TimeEntryUpdate,
+)
+from app.modules.team.permissions import can
+
+MAX_REGISTERS = 50
+PAIR_CODE_HOURS = 24
+CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
+MAX_SHIFT = timedelta(hours=24)
+CENT = Decimal("0.01")
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _as_utc(value: datetime) -> datetime:
+    """SQLite drops the timezone; Postgres keeps it."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _clean_code(code: str) -> str:
+    return "".join(ch for ch in code.upper() if ch.isalnum())
+
+
+def _new_code(register: Register) -> str:
+    raw = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
+    register.pair_code_hash = _sha(raw)
+    register.pair_code_expires_at = datetime.now(UTC) + timedelta(hours=PAIR_CODE_HOURS)
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+# ---------- who may work where ----------
+
+
+async def branch_ids_of(session: AsyncSession, user: User) -> list[uuid.UUID]:
+    """The person's locations; empty means every location."""
+    if user.role == Role.Owner:
+        return []
+    return list(await session.scalars(select(UserBranch.branch_id).where(UserBranch.user_id == user.id)))
+
+
+async def branch_ids_for(
+    session: AsyncSession, user_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[uuid.UUID]]:
+    if not user_ids:
+        return {}
+    found: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for user_id, branch_id in await session.execute(
+        select(UserBranch.user_id, UserBranch.branch_id).where(UserBranch.user_id.in_(user_ids))
+    ):
+        found.setdefault(user_id, []).append(branch_id)
+    return found
+
+
+async def works_at(session: AsyncSession, user: User, branch_id: uuid.UUID) -> bool:
+    ids = await branch_ids_of(session, user)
+    return not ids or branch_id in ids
+
+
+async def set_user_branches(
+    session: AsyncSession, business_id: uuid.UUID, user: User, branch_ids: list[uuid.UUID]
+) -> None:
+    wanted = set(branch_ids)
+    if wanted:
+        owned = set(
+            await session.scalars(
+                select(Branch.id).where(Branch.business_id == business_id, Branch.id.in_(wanted))
+            )
+        )
+        if owned != wanted:
+            raise AppError(422, "bad_branch", "Pick locations of your own business.")
+    await session.execute(delete(UserBranch).where(UserBranch.user_id == user.id))
+    for branch_id in wanted:
+        session.add(UserBranch(user_id=user.id, branch_id=branch_id))
+
+
+# ---------- registers (back office) ----------
+
+
+async def _branch(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID) -> Branch:
+    branch = await session.get(Branch, branch_id)
+    if branch is None or branch.business_id != business_id:
+        raise AppError(422, "bad_branch", "Pick one of your locations.")
+    return branch
+
+
+async def _register(session: AsyncSession, actor: User, register_id: uuid.UUID) -> Register:
+    register = await session.get(Register, register_id)
+    if register is None or register.business_id != actor.business_id:
+        raise AppError(404, "not_found", "Register not found.")
+    return register
+
+
+async def _open_session(session: AsyncSession, register_id: uuid.UUID) -> DrawerSession | None:
+    found: DrawerSession | None = await session.scalar(
+        select(DrawerSession).where(DrawerSession.open_register_id == register_id)
+    )
+    return found
+
+
+async def _moves(
+    session: AsyncSession, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[Decimal, Decimal]]:
+    """Per drawer: (paid in, paid out), both positive."""
+    if not session_ids:
+        return {}
+    found: dict[uuid.UUID, tuple[Decimal, Decimal]] = {}
+    for session_id, kind, total in await session.execute(
+        select(DrawerEvent.session_id, DrawerEvent.kind, func.sum(DrawerEvent.amount))
+        .where(DrawerEvent.session_id.in_(session_ids))
+        .group_by(DrawerEvent.session_id, DrawerEvent.kind)
+    ):
+        pay_in, pay_out = found.get(session_id, (Decimal(0), Decimal(0)))
+        amount = Decimal(total or 0)
+        if kind == "pay_in":
+            pay_in += amount
+        else:
+            pay_out -= amount
+        found[session_id] = (pay_in, pay_out)
+    return found
+
+
+async def _names(session: AsyncSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    wanted = {i for i in ids if i}
+    if not wanted:
+        return {}
+    return {i: n for i, n in await session.execute(select(User.id, User.name).where(User.id.in_(wanted)))}
+
+
+async def _register_rows(session: AsyncSession, registers: list[Register]) -> list[RegisterOut]:
+    branches = {
+        b.id: b.name
+        for b in await session.scalars(select(Branch).where(Branch.id.in_({r.branch_id for r in registers})))
+    }
+    drawers = {
+        d.register_id: d
+        for d in await session.scalars(
+            select(DrawerSession).where(DrawerSession.open_register_id.in_([r.id for r in registers]))
+        )
+    }
+    moves = await _moves(session, [d.id for d in drawers.values()])
+    names = await _names(session, {d.opened_by_id for d in drawers.values()})
+    rows = []
+    for r in registers:
+        drawer = drawers.get(r.id)
+        open_drawer = None
+        if drawer is not None:
+            pay_in, pay_out = moves.get(drawer.id, (Decimal(0), Decimal(0)))
+            open_drawer = OpenDrawer(
+                id=drawer.id,
+                opened_at=_as_utc(drawer.opened_at),
+                opened_by=names.get(drawer.opened_by_id) if drawer.opened_by_id else None,
+                opening_cash=drawer.opening_cash,
+                expected_cash=drawer.opening_cash + pay_in - pay_out,
+            )
+        rows.append(
+            RegisterOut(
+                id=r.id,
+                name=r.name,
+                branch_id=r.branch_id,
+                branch_name=branches.get(r.branch_id, ""),
+                is_active=r.is_active,
+                paired=r.device_token_hash is not None,
+                device_name=r.device_name,
+                paired_at=r.paired_at,
+                last_seen_at=r.last_seen_at,
+                drawer=open_drawer,
+            )
+        )
+    return rows
+
+
+async def list_registers(session: AsyncSession, actor: User) -> list[RegisterOut]:
+    registers = list(
+        await session.scalars(
+            select(Register)
+            .where(Register.business_id == actor.business_id)
+            .order_by(Register.is_active.desc(), Register.name)
+        )
+    )
+    return await _register_rows(session, registers)
+
+
+async def _check_name(session: AsyncSession, actor: User, name: str, skip: uuid.UUID | None) -> None:
+    query = select(Register.id).where(
+        Register.business_id == actor.business_id, func.lower(Register.name) == name.lower()
+    )
+    if skip:
+        query = query.where(Register.id != skip)
+    if await session.scalar(query):
+        raise AppError(409, "name_taken", "Another register already has this name.")
+
+
+async def create_register(session: AsyncSession, actor: User, data: RegisterIn) -> RegisterOut:
+    branch = await _branch(session, actor.business_id, data.branch_id)
+    if not branch.is_active:
+        raise AppError(422, "bad_branch", "This location is closed.")
+    name = data.name.strip()
+    await _check_name(session, actor, name, None)
+    count = await session.scalar(
+        select(func.count(Register.id)).where(Register.business_id == actor.business_id)
+    )
+    if (count or 0) >= MAX_REGISTERS:
+        raise AppError(422, "too_many", f"A business can have up to {MAX_REGISTERS} registers.")
+    register = Register(business_id=actor.business_id, branch_id=branch.id, name=name)
+    session.add(register)
+    code = _new_code(register)
+    await session.commit()
+    return await _with_code(session, register, code)
+
+
+async def _with_code(session: AsyncSession, register: Register, code: str) -> RegisterOut:
+    row = (await _register_rows(session, [register]))[0]
+    row.pair_code = code
+    row.pair_code_expires_at = register.pair_code_expires_at
+    return row
+
+
+async def update_register(
+    session: AsyncSession, actor: User, register_id: uuid.UUID, data: RegisterUpdate
+) -> RegisterOut:
+    register = await _register(session, actor, register_id)
+    open_drawer = await _open_session(session, register.id)
+    if data.name is not None:
+        await _check_name(session, actor, data.name.strip(), register.id)
+        register.name = data.name.strip()
+    if data.branch_id is not None and data.branch_id != register.branch_id:
+        if open_drawer:
+            raise AppError(409, "drawer_open", "End this register's cash drawer before moving it.")
+        branch = await _branch(session, actor.business_id, data.branch_id)
+        if not branch.is_active:
+            raise AppError(422, "bad_branch", "This location is closed.")
+        register.branch_id = branch.id
+    if data.is_active is not None and data.is_active != register.is_active:
+        if not data.is_active:
+            if open_drawer:
+                raise AppError(409, "drawer_open", "End this register's cash drawer before turning it off.")
+            _unpair(register)
+        register.is_active = data.is_active
+    await session.commit()
+    return (await _register_rows(session, [register]))[0]
+
+
+def _unpair(register: Register) -> None:
+    register.device_token_hash = None
+    register.device_name = None
+    register.paired_at = None
+    register.pair_code_hash = None
+    register.pair_code_expires_at = None
+
+
+async def new_code(session: AsyncSession, actor: User, register_id: uuid.UUID) -> RegisterOut:
+    """A fresh pairing code. The device paired now keeps working until another one uses the code."""
+    register = await _register(session, actor, register_id)
+    if not register.is_active:
+        raise AppError(422, "register_off", "Turn this register on first.")
+    code = _new_code(register)
+    await session.commit()
+    return await _with_code(session, register, code)
+
+
+async def unpair(session: AsyncSession, actor: User, register_id: uuid.UUID) -> RegisterOut:
+    register = await _register(session, actor, register_id)
+    _unpair(register)
+    await session.commit()
+    return (await _register_rows(session, [register]))[0]
+
+
+async def delete_register(session: AsyncSession, actor: User, register_id: uuid.UUID) -> None:
+    register = await _register(session, actor, register_id)
+    if await session.scalar(
+        select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
+    ):
+        raise AppError(409, "has_history", "This register has cash drawer history. Turn it off instead.")
+    await session.delete(register)
+    await session.commit()
+
+
+# ---------- the paired device ----------
+
+
+async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
+    register = await session.scalar(
+        select(Register).where(
+            Register.business_id == user.business_id,
+            Register.pair_code_hash == _sha(_clean_code(data.code)),
+        )
+    )
+    expires = register.pair_code_expires_at if register else None
+    if register is None or not register.is_active or expires is None or _as_utc(expires) < datetime.now(UTC):
+        raise AppError(
+            400, "bad_code", "This code is wrong or has expired. Make a new one under Settings → Registers."
+        )
+    token = secrets.token_urlsafe(32)
+    register.device_token_hash = _sha(token)
+    register.device_name = (data.device_name or "").strip() or None
+    register.paired_at = register.last_seen_at = datetime.now(UTC)
+    register.pair_code_hash = None
+    register.pair_code_expires_at = None
+    await session.commit()
+    return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
+
+
+async def device_register(session: AsyncSession, user: User, token: str | None) -> Register:
+    """The register this device is paired as, or 409 not_paired."""
+    register = (
+        await session.scalar(select(Register).where(Register.device_token_hash == _sha(token)))
+        if token
+        else None
+    )
+    if register is None or register.business_id != user.business_id or not register.is_active:
+        raise AppError(409, "not_paired", "This device isn't a register yet. Pair it with a code.")
+    register.last_seen_at = datetime.now(UTC)
+    return register
+
+
+async def _clock_state(session: AsyncSession, user: User) -> ClockState:
+    entry = await session.scalar(select(TimeEntry).where(TimeEntry.open_user_id == user.id))
+    if entry is None:
+        return ClockState(clocked_in=False, since=None, branch_name=None)
+    branch = await session.get(Branch, entry.branch_id)
+    return ClockState(
+        clocked_in=True, since=_as_utc(entry.clock_in), branch_name=branch.name if branch else None
+    )
+
+
+async def here(session: AsyncSession, user: User, token: str | None) -> Here:
+    register = await device_register(session, user, token)
+    await session.commit()
+    return Here(
+        device=(await _register_rows(session, [register]))[0],
+        allowed_here=await works_at(session, user, register.branch_id),
+        can_use_drawer=await can(session, user, "drawer.use"),
+        clock=await _clock_state(session, user),
+    )
+
+
+async def _for_drawer(session: AsyncSession, user: User, token: str | None) -> Register:
+    register = await device_register(session, user, token)
+    if not await can(session, user, "drawer.use"):
+        raise AppError(403, "forbidden", "You don't have permission to use the cash drawer.")
+    if not await works_at(session, user, register.branch_id):
+        raise AppError(403, "not_this_location", "You aren't set up to work at this location.")
+    return register
+
+
+async def start_drawer(session: AsyncSession, user: User, token: str | None, data: DrawerStart) -> Here:
+    register = await _for_drawer(session, user, token)
+    if await _open_session(session, register.id):
+        raise AppError(409, "drawer_open", "This register's drawer is already started.")
+    session.add(
+        DrawerSession(
+            business_id=user.business_id,
+            branch_id=register.branch_id,
+            register_id=register.id,
+            open_register_id=register.id,
+            opened_by_id=user.id,
+            opened_at=datetime.now(UTC),
+            opening_cash=data.opening_cash,
+        )
+    )
+    try:
+        await session.commit()
+    except IntegrityError as exc:  # started at the same moment on another tab
+        await session.rollback()
+        raise AppError(409, "drawer_open", "This register's drawer is already started.") from exc
+    return await here(session, user, token)
+
+
+async def move_cash(session: AsyncSession, user: User, token: str | None, data: DrawerMove) -> Here:
+    register = await _for_drawer(session, user, token)
+    drawer = await _open_session(session, register.id)
+    if drawer is None:
+        raise AppError(409, "drawer_closed", "Start the cash drawer first.")
+    amount = data.amount if data.kind == "pay_in" else -data.amount
+    if data.kind == "pay_out":
+        pay_in, pay_out = (await _moves(session, [drawer.id])).get(drawer.id, (Decimal(0), Decimal(0)))
+        if drawer.opening_cash + pay_in - pay_out < data.amount:
+            raise AppError(422, "not_enough_cash", "There isn't that much cash in the drawer.")
+    session.add(
+        DrawerEvent(
+            session_id=drawer.id, kind=data.kind, amount=amount, note=data.note.strip(), user_id=user.id
+        )
+    )
+    await session.commit()
+    return await here(session, user, token)
+
+
+async def end_drawer(session: AsyncSession, user: User, token: str | None, data: DrawerEnd) -> DrawerOut:
+    register = await _for_drawer(session, user, token)
+    drawer = await _open_session(session, register.id)
+    if drawer is None:
+        raise AppError(409, "drawer_closed", "This register's drawer isn't started.")
+    pay_in, pay_out = (await _moves(session, [drawer.id])).get(drawer.id, (Decimal(0), Decimal(0)))
+    drawer.expected_cash = drawer.opening_cash + pay_in - pay_out
+    drawer.counted_cash = data.counted_cash
+    drawer.closed_at = datetime.now(UTC)
+    drawer.closed_by_id = user.id
+    drawer.open_register_id = None
+    drawer.note = (data.note or "").strip() or None
+    await session.commit()
+    return await drawer_detail(session, user, drawer.id)
+
+
+async def clock(session: AsyncSession, user: User, token: str | None, action: str) -> ClockResult:
+    register = await device_register(session, user, token)
+    now = datetime.now(UTC)
+    current = await session.scalar(select(TimeEntry).where(TimeEntry.open_user_id == user.id))
+    ended_elsewhere = None
+    if action == "out":
+        if current is None:
+            raise AppError(409, "not_clocked_in", "You aren't clocked in.")
+        current.clock_out = now
+        current.open_user_id = None
+    else:
+        if not await works_at(session, user, register.branch_id):
+            raise AppError(403, "not_this_location", "You aren't set up to work at this location.")
+        if current is not None:
+            if current.branch_id == register.branch_id:
+                raise AppError(409, "clocked_in", "You're already clocked in here.")
+            # Moved to another store mid-day: the shift there ends now, a new one starts here.
+            other = await session.get(Branch, current.branch_id)
+            ended_elsewhere = other.name if other else "another location"
+            current.clock_out = now
+            current.open_user_id = None
+            await session.flush()
+        session.add(
+            TimeEntry(
+                business_id=user.business_id,
+                user_id=user.id,
+                branch_id=register.branch_id,
+                register_id=register.id,
+                open_user_id=user.id,
+                clock_in=now,
+            )
+        )
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise AppError(409, "clocked_in", "You're already clocked in.") from exc
+    return ClockResult(clock=await _clock_state(session, user), ended_elsewhere=ended_elsewhere)
+
+
+# ---------- reports (back office) ----------
+
+
+async def _day_bounds(session: AsyncSession, business_id: uuid.UUID, day: date, end: bool) -> datetime:
+    """Start of a day (or of the next day) in the shop's time zone, in UTC."""
+    business = await session.get(Business, business_id)
+    zone = ZoneInfo(business.timezone if business else "America/New_York")
+    local = datetime.combine(day + timedelta(days=1) if end else day, time(), zone)
+    return local.astimezone(UTC)
+
+
+def _drawer_out(
+    d: DrawerSession,
+    registers: dict[uuid.UUID, str],
+    branches: dict[uuid.UUID, str],
+    names: dict[uuid.UUID, str],
+    moves: tuple[Decimal, Decimal],
+) -> DrawerOut:
+    pay_in, pay_out = moves
+    expected = d.expected_cash if d.expected_cash is not None else d.opening_cash + pay_in - pay_out
+    return DrawerOut(
+        id=d.id,
+        register_id=d.register_id,
+        register_name=registers.get(d.register_id, ""),
+        branch_id=d.branch_id,
+        branch_name=branches.get(d.branch_id, ""),
+        opened_at=_as_utc(d.opened_at),
+        opened_by=names.get(d.opened_by_id) if d.opened_by_id else None,
+        opening_cash=d.opening_cash,
+        pay_in=pay_in,
+        pay_out=pay_out,
+        expected_cash=expected,
+        closed_at=_as_utc(d.closed_at) if d.closed_at else None,
+        closed_by=names.get(d.closed_by_id) if d.closed_by_id else None,
+        counted_cash=d.counted_cash,
+        difference=(d.counted_cash - expected).quantize(CENT) if d.counted_cash is not None else None,
+        note=d.note,
+    )
+
+
+async def _drawer_rows(session: AsyncSession, drawers: list[DrawerSession]) -> list[DrawerOut]:
+    registers = {
+        i: n
+        for i, n in await session.execute(
+            select(Register.id, Register.name).where(Register.id.in_({d.register_id for d in drawers}))
+        )
+    }
+    branches = {
+        i: n
+        for i, n in await session.execute(
+            select(Branch.id, Branch.name).where(Branch.id.in_({d.branch_id for d in drawers}))
+        )
+    }
+    names = await _names(session, {d.opened_by_id for d in drawers} | {d.closed_by_id for d in drawers})
+    moves = await _moves(session, [d.id for d in drawers])
+    zero = (Decimal(0), Decimal(0))
+    return [_drawer_out(d, registers, branches, names, moves.get(d.id, zero)) for d in drawers]
+
+
+async def list_drawers(
+    session: AsyncSession,
+    actor: User,
+    *,
+    branch_id: uuid.UUID | None,
+    register_id: uuid.UUID | None,
+    status: str | None,
+    date_from: date | None,
+    date_to: date | None,
+    limit: int,
+    offset: int,
+) -> DrawerPage:
+    query: Select[DrawerSession] = select(DrawerSession).where(DrawerSession.business_id == actor.business_id)
+    if branch_id:
+        query = query.where(DrawerSession.branch_id == branch_id)
+    if register_id:
+        query = query.where(DrawerSession.register_id == register_id)
+    if status == "open":
+        query = query.where(DrawerSession.closed_at.is_(None))
+    elif status == "closed":
+        query = query.where(DrawerSession.closed_at.is_not(None))
+    if date_from:
+        query = query.where(
+            DrawerSession.opened_at >= await _day_bounds(session, actor.business_id, date_from, False)
+        )
+    if date_to:
+        query = query.where(
+            DrawerSession.opened_at < await _day_bounds(session, actor.business_id, date_to, True)
+        )
+    total = await session.scalar(select(func.count()).select_from(query.subquery()))
+    drawers = list(
+        await session.scalars(query.order_by(DrawerSession.opened_at.desc()).limit(limit).offset(offset))
+    )
+    return DrawerPage(items=await _drawer_rows(session, drawers), total=total or 0)
+
+
+async def drawer_detail(session: AsyncSession, actor: User, drawer_id: uuid.UUID) -> DrawerOut:
+    drawer = await session.get(DrawerSession, drawer_id)
+    if drawer is None or drawer.business_id != actor.business_id:
+        raise AppError(404, "not_found", "Cash drawer not found.")
+    row = (await _drawer_rows(session, [drawer]))[0]
+    events = list(
+        await session.scalars(
+            select(DrawerEvent).where(DrawerEvent.session_id == drawer.id).order_by(DrawerEvent.created_at)
+        )
+    )
+    names = await _names(session, {e.user_id for e in events})
+    row.events = [
+        DrawerEventOut(
+            id=e.id,
+            kind=e.kind,
+            amount=e.amount,
+            note=e.note,
+            user_name=names.get(e.user_id) if e.user_id else None,
+            created_at=_as_utc(e.created_at),
+        )
+        for e in events
+    ]
+    return row
+
+
+def _hours(entry: TimeEntry) -> Decimal | None:
+    if entry.clock_out is None:
+        return None
+    seconds = (_as_utc(entry.clock_out) - _as_utc(entry.clock_in)).total_seconds()
+    return (Decimal(seconds) / Decimal(3600)).quantize(CENT)
+
+
+async def list_time_entries(
+    session: AsyncSession,
+    actor: User,
+    *,
+    user_id: uuid.UUID | None,
+    branch_id: uuid.UUID | None,
+    date_from: date | None,
+    date_to: date | None,
+) -> TimeEntryPage:
+    query: Select[TimeEntry] = select(TimeEntry).where(TimeEntry.business_id == actor.business_id)
+    if user_id:
+        query = query.where(TimeEntry.user_id == user_id)
+    if branch_id:
+        query = query.where(TimeEntry.branch_id == branch_id)
+    if date_from:
+        query = query.where(
+            TimeEntry.clock_in >= await _day_bounds(session, actor.business_id, date_from, False)
+        )
+    if date_to:
+        query = query.where(TimeEntry.clock_in < await _day_bounds(session, actor.business_id, date_to, True))
+    entries = list(await session.scalars(query.order_by(TimeEntry.clock_in.desc()).limit(1000)))
+    names = await _names(session, {e.user_id for e in entries})
+    branches = {
+        i: n
+        for i, n in await session.execute(
+            select(Branch.id, Branch.name).where(Branch.id.in_({e.branch_id for e in entries}))
+        )
+    }
+    items = [
+        TimeEntryOut(
+            id=e.id,
+            user_id=e.user_id,
+            user_name=names.get(e.user_id, ""),
+            branch_id=e.branch_id,
+            branch_name=branches.get(e.branch_id, ""),
+            clock_in=_as_utc(e.clock_in),
+            clock_out=_as_utc(e.clock_out) if e.clock_out else None,
+            hours=_hours(e),
+            note=e.note,
+            edited=e.edited_by_id is not None,
+        )
+        for e in entries
+    ]
+    total = sum((i.hours or Decimal(0) for i in items), Decimal(0))
+    return TimeEntryPage(items=items, total_hours=total)
+
+
+async def _entry(session: AsyncSession, actor: User, entry_id: uuid.UUID) -> TimeEntry:
+    entry = await session.get(TimeEntry, entry_id)
+    if entry is None or entry.business_id != actor.business_id:
+        raise AppError(404, "not_found", "Time entry not found.")
+    return entry
+
+
+async def update_time_entry(
+    session: AsyncSession, actor: User, entry_id: uuid.UUID, data: TimeEntryUpdate
+) -> None:
+    """A manager fixes a forgotten clock-out or a wrong time; the entry is marked as edited."""
+    entry = await _entry(session, actor, entry_id)
+    if data.clock_out is None and entry.clock_out is not None:
+        raise AppError(422, "bad_time", "Give a clock-out time.")
+    clock_in = _as_utc(data.clock_in)
+    if clock_in > datetime.now(UTC):
+        raise AppError(422, "bad_time", "Clock-in can't be in the future.")
+    if data.clock_out is not None:
+        clock_out = _as_utc(data.clock_out)
+        if clock_out <= clock_in:
+            raise AppError(422, "bad_time", "Clock-out must be after clock-in.")
+        if clock_out - clock_in > MAX_SHIFT:
+            raise AppError(422, "bad_time", "A shift can't be longer than 24 hours.")
+        if clock_out > datetime.now(UTC):
+            raise AppError(422, "bad_time", "Clock-out can't be in the future.")
+        entry.clock_out = clock_out
+        entry.open_user_id = None
+    entry.clock_in = clock_in
+    entry.note = (data.note or "").strip() or None
+    entry.edited_by_id = actor.id
+    await session.commit()
+
+
+async def delete_time_entry(session: AsyncSession, actor: User, entry_id: uuid.UUID) -> None:
+    await session.delete(await _entry(session, actor, entry_id))
+    await session.commit()

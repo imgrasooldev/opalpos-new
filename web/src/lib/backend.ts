@@ -5,6 +5,8 @@ const API_URL = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
 
 export const ACCESS_COOKIE = "opalpos_access";
 export const REFRESH_COOKIE = "opalpos_refresh";
+/** Set on a shop device paired as a register (see app/api/device). */
+export const REGISTER_COOKIE = "opalpos_register";
 
 export type TokenResponse = {
   access_token: string;
@@ -13,9 +15,14 @@ export type TokenResponse = {
   expires_in: number;
 };
 
-export type ApiError = { error: { code: string; message: string; details?: unknown } };
+export type ApiError = {
+  error: { code: string; message: string; details?: unknown };
+};
 
-export async function callApi(path: string, init: RequestInit = {}): Promise<Response> {
+export async function callApi(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
   return fetch(`${API_URL}/api/v1${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...init.headers },
@@ -50,7 +57,10 @@ export async function clearTokens(): Promise<void> {
 }
 
 /** Call the API as the logged-in user; refresh the access token once if it has expired. */
-export async function callApiAsUser(path: string, init: RequestInit = {}): Promise<Response> {
+export async function callApiAsUser(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
   const jar = await cookies();
   const access = jar.get(ACCESS_COOKIE)?.value;
   if (access) {
@@ -65,7 +75,10 @@ export async function callApiAsUser(path: string, init: RequestInit = {}): Promi
 
   const refresh = jar.get(REFRESH_COOKIE)?.value;
   if (!refresh) {
-    return Response.json({ error: { code: "not_authenticated", message: "Please log in." } }, { status: 401 });
+    return Response.json(
+      { error: { code: "not_authenticated", message: "Please log in." } },
+      { status: 401 },
+    );
   }
   const refreshed = await callApi("/auth/refresh", {
     method: "POST",
@@ -79,6 +92,9 @@ export async function callApiAsUser(path: string, init: RequestInit = {}): Promi
   await saveTokens(tokens);
   return callApi(path, {
     ...init,
-    headers: { ...init.headers, Authorization: `Bearer ${tokens.access_token}` },
+    headers: {
+      ...init.headers,
+      Authorization: `Bearer ${tokens.access_token}`,
+    },
   });
 }

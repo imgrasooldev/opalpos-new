@@ -108,6 +108,14 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | POST | `/api/v1/customers/bulk` | Delete, add to / remove from a group |
 | GET, POST | `/api/v1/customers/export`, `/api/v1/customers/import` | CSV with Square's column names (`customers.edit`) |
 | GET, PUT | `/api/v1/customers/signup-form` | Public sign-up form on / off; `GET /customers/qr?url=` gives its QR code (SVG) |
+| GET, POST | `/api/v1/registers` | Registers (shop devices) with paired device and open drawer (`registers.view`; add `registers.edit`, comes back with a pairing code) |
+| PATCH, DELETE | `/api/v1/registers/{id}` | Rename, move, turn off; `POST .../code` new pairing code, `POST .../unpair` |
+| POST | `/api/v1/registers/pair` | Make this device a register with a code (any shop user); returns the device token |
+| GET | `/api/v1/register` | On a paired device (`X-Register-Token`): register, open drawer, may I work here, my clock |
+| POST | `/api/v1/register/drawer/start`, `/move`, `/end` | Cash drawer: starting cash, pay in / out, end with counted cash (`drawer.use`) |
+| POST | `/api/v1/register/clock` | Clock in / out here; clocking in at another location ends the open shift there |
+| GET | `/api/v1/drawers`, `/api/v1/drawers/{id}` | Cash drawer history with expected, counted and difference (`registers.view`) |
+| GET, PUT, DELETE | `/api/v1/timecards`, `/api/v1/timecards/{id}` | Shifts and hours; fix or delete (`timecards.view` / `timecards.edit`) |
 | GET, POST, PATCH, DELETE | `/api/v1/customer-groups` | Customer groups |
 | GET, POST | `/api/v1/stores/{slug}/join` | Public: the shop's sign-up form (21+, no login) |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
@@ -391,6 +399,22 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - **Permissions**: `customers.view / add / edit / delete`. Cashier gets view and add (look up and add at checkout);
   Manager gets view, add and edit (migration 0021 adds them to existing shops' roles). Export needs `customers.edit`.
 - Visits, total spent and purchase history come with POS sales.
+
+### Registers, cash drawers and time clock
+
+Like Square / Clover / Lightspeed:
+
+- **Every device is its own register** at one location, with its own cash drawer. Add it under Settings → Registers,
+  then open `/registers` on the device and type the 8-letter pairing code (works once, 24 hours). The device keeps a
+  secret token in the httpOnly cookie `opalpos_register`; the web proxy sends it to the API as `X-Register-Token`.
+- **People are not tied to a device.** Anyone switches in with their PIN on any register at a location they may work
+  at (Users → Works at; empty = every location; the owner always everywhere).
+- **The drawer belongs to the register**, shared by everyone on it: start with starting cash, pay in / pay out with a
+  reason, end with the counted cash → expected and difference are saved. Cash sales and refunds join it with checkout.
+- **Time clock** is separate: clock in / out on a register. Moving to another store mid-day = clock in there; the open
+  shift at the first store ends at that moment. Managers fix times under Registers → Timecards (marked "Edited").
+- **Permissions**: `registers.view / edit`, `drawer.use`, `timecards.view / edit`. Cashier gets `drawer.use`; Manager
+  gets `registers.view`, `drawer.use` and both timecard permissions (migration 0022 adds them to existing shops' roles).
 
 ### Monitoring
 

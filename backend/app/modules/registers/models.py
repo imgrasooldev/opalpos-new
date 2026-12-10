@@ -1,0 +1,104 @@
+"""Registers (shop devices), their cash drawers, and staff time clock.
+
+Like Square / Clover: every device is its own register at one location, with its own cash drawer.
+People are not tied to a device: anyone allowed at the location switches in with their PIN.
+"""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import DateTime, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
+
+MONEY = Numeric(12, 2)
+
+
+class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    __tablename__ = "registers"
+    __table_args__ = (UniqueConstraint("business_id", "name", name="uq_registers_name"),)
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    # One-time code typed on a device to make it this register (sha256; expires).
+    pair_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    pair_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The paired device keeps a secret token (in an httpOnly cookie); only its sha256 is stored.
+    device_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    device_name: Mapped[str | None] = mapped_column(String(100))
+    paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+
+class DrawerSession(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """One cash drawer from start (starting cash) to end (counted cash). Shared by everyone on the register."""
+
+    __tablename__ = "drawer_sessions"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
+    register_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("registers.id", ondelete="CASCADE"), index=True)
+    # = register_id while the drawer is open, NULL after: the unique key allows one open drawer per register.
+    open_register_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    opened_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    opening_cash: Mapped[Decimal] = mapped_column(MONEY)
+    closed_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Worked out when the drawer ends, so later changes can't move it.
+    expected_cash: Mapped[Decimal | None] = mapped_column(MONEY)
+    counted_cash: Mapped[Decimal | None] = mapped_column(MONEY)
+    note: Mapped[str | None] = mapped_column(String(500))
+
+
+class DrawerEvent(IdMixin, TimestampMixin, Base):
+    """Cash in or out of a drawer: pay in / pay out now; cash sales and refunds come with checkout."""
+
+    __tablename__ = "drawer_events"
+
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("drawer_sessions.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(20))  # pay_in | pay_out
+    # Positive into the drawer, negative out of it.
+    amount: Mapped[Decimal] = mapped_column(MONEY)
+    note: Mapped[str | None] = mapped_column(String(200))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class TimeEntry(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """A shift on the time clock: clock in at a location, clock out (there or anywhere)."""
+
+    __tablename__ = "time_entries"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
+    register_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("registers.id", ondelete="SET NULL"))
+    # = user_id while clocked in, NULL after: one open shift per person.
+    open_user_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    clock_in: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    clock_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(String(200))
+    edited_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class UserBranch(Base):
+    """Locations a person may work at. None listed = every location (the owner always has all)."""
+
+    __tablename__ = "user_branches"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("branches.id", ondelete="CASCADE"), primary_key=True, index=True
+    )

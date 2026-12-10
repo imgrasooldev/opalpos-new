@@ -1,0 +1,152 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field
+
+Cash = Annotated[Decimal, Field(ge=0, le=1_000_000, decimal_places=2)]
+CashMoved = Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=2)]
+
+
+class RegisterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    branch_id: uuid.UUID
+
+
+class RegisterUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    branch_id: uuid.UUID | None = None
+    is_active: bool | None = None
+
+
+class OpenDrawer(BaseModel):
+    id: uuid.UUID
+    opened_at: datetime
+    opened_by: str | None
+    opening_cash: Decimal
+    expected_cash: Decimal
+
+
+class RegisterOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    branch_id: uuid.UUID
+    branch_name: str
+    is_active: bool
+    paired: bool
+    device_name: str | None
+    paired_at: datetime | None
+    last_seen_at: datetime | None
+    # Shown once, right after it is made.
+    pair_code: str | None = None
+    pair_code_expires_at: datetime | None = None
+    drawer: OpenDrawer | None
+
+
+class PairIn(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+    device_name: str | None = Field(default=None, max_length=100)
+
+
+class Paired(BaseModel):
+    device_token: str
+    device: RegisterOut
+
+
+class ClockState(BaseModel):
+    clocked_in: bool
+    since: datetime | None
+    branch_name: str | None
+
+
+class Here(BaseModel):
+    """What a paired device shows: its register, the drawer, and the person using it."""
+
+    device: RegisterOut
+    allowed_here: bool
+    can_use_drawer: bool
+    clock: ClockState
+
+
+class DrawerStart(BaseModel):
+    opening_cash: Cash
+
+
+class DrawerMove(BaseModel):
+    kind: Literal["pay_in", "pay_out"]
+    amount: CashMoved
+    note: str = Field(min_length=1, max_length=200)
+
+
+class DrawerEnd(BaseModel):
+    counted_cash: Cash
+    note: str | None = Field(default=None, max_length=500)
+
+
+class DrawerEventOut(BaseModel):
+    id: uuid.UUID
+    kind: str
+    amount: Decimal
+    note: str | None
+    user_name: str | None
+    created_at: datetime
+
+
+class DrawerOut(BaseModel):
+    id: uuid.UUID
+    register_id: uuid.UUID
+    register_name: str
+    branch_id: uuid.UUID
+    branch_name: str
+    opened_at: datetime
+    opened_by: str | None
+    opening_cash: Decimal
+    pay_in: Decimal
+    pay_out: Decimal
+    expected_cash: Decimal
+    closed_at: datetime | None
+    closed_by: str | None
+    counted_cash: Decimal | None
+    difference: Decimal | None
+    note: str | None
+    events: list[DrawerEventOut] = []
+
+
+class DrawerPage(BaseModel):
+    items: list[DrawerOut]
+    total: int
+
+
+class ClockIn(BaseModel):
+    action: Literal["in", "out"]
+
+
+class ClockResult(BaseModel):
+    clock: ClockState
+    # Set when clocking in here ended a shift still open at another location.
+    ended_elsewhere: str | None = None
+
+
+class TimeEntryOut(BaseModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    user_name: str
+    branch_id: uuid.UUID
+    branch_name: str
+    clock_in: datetime
+    clock_out: datetime | None
+    hours: Decimal | None
+    note: str | None
+    edited: bool
+
+
+class TimeEntryPage(BaseModel):
+    items: list[TimeEntryOut]
+    total_hours: Decimal
+
+
+class TimeEntryUpdate(BaseModel):
+    clock_in: datetime
+    clock_out: datetime | None
+    note: str | None = Field(default=None, max_length=200)
