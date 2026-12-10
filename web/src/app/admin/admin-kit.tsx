@@ -163,6 +163,7 @@ const ACTION_LABELS: Record<string, string> = {
   signed_out_everyone: "Signed everyone out",
   changed_subscription: "Changed the plan",
   opened_as_owner: "Opened the shop as owner",
+  deleted_test_data: "Deleted admin test data",
   created_business: "Added the business",
   signed_in: "Signed in",
   changed_own_password: "Changed own password",

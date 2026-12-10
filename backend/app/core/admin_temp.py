@@ -5,10 +5,11 @@ row whose table has the admin_temp_until column (AdminTempMixin) is stamped with
 The clean-up job deletes stamped rows once the time has passed.
 """
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, event
+from sqlalchemy import ColumnElement, Table, delete, event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -39,4 +40,45 @@ async def delete_expired_admin_rows(session: AsyncSession) -> int:
         result = await session.execute(delete(table).where(column.is_not(None), column <= now))
         deleted += result.rowcount or 0  # type: ignore[attr-defined]
     await session.commit()
+    return deleted
+
+
+def _temp_tables() -> list[Table]:
+    """Tables with admin-made rows, children before parents."""
+    return [t for t in reversed(Base.metadata.sorted_tables) if "admin_temp_until" in t.columns]
+
+
+def _of_business(table: Table, business_id: uuid.UUID) -> ColumnElement[bool] | None:
+    """Rows of one business: by business_id, or through the parent row that has it (ticket messages)."""
+    if "business_id" in table.columns:
+        return table.c.business_id == business_id
+    for fk in table.foreign_keys:
+        parent = fk.column.table
+        if "business_id" in parent.columns:
+            return fk.parent.in_(select(fk.column).where(parent.c.business_id == business_id))
+    return None
+
+
+async def count_admin_rows(session: AsyncSession, business_id: uuid.UUID) -> int:
+    """How many admin-made rows one shop still has."""
+    total = 0
+    for table in _temp_tables():
+        shop = _of_business(table, business_id)
+        if shop is None:
+            continue
+        where = table.c.admin_temp_until.is_not(None) & shop
+        total += await session.scalar(select(func.count()).select_from(table).where(where)) or 0
+    return total
+
+
+async def delete_admin_rows(session: AsyncSession, business_id: uuid.UUID) -> int:
+    """Delete one shop's admin-made rows now, whatever their time. The caller commits."""
+    deleted = 0
+    for table in _temp_tables():
+        shop = _of_business(table, business_id)
+        if shop is None:
+            continue
+        where = table.c.admin_temp_until.is_not(None) & shop
+        result = await session.execute(delete(table).where(where))
+        deleted += result.rowcount or 0  # type: ignore[attr-defined]
     return deleted

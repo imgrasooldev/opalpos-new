@@ -58,6 +58,8 @@ export default function BusinessDetailPage() {
   );
 }
 
+type TestData = { rows: number; hours: number };
+
 function BusinessDetailView() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -66,14 +68,18 @@ function BusinessDetailView() {
   const [business, setBusiness] = useState<BusinessDetail | null>(null);
   const [activity, setActivity] = useState<AdminAction[] | null>(null);
   const [missing, setMissing] = useState(false);
+  // Rows admins added while open as the owner, not deleted yet.
+  const [testData, setTestData] = useState<TestData | null>(null);
 
   const reload = useCallback(async () => {
-    const [detail, actions] = await Promise.all([
+    const [detail, actions, test] = await Promise.all([
       getJson<BusinessDetail>(`businesses/${id}`),
       getJson<AdminAction[]>(`businesses/${id}/activity`),
+      getJson<TestData>(`businesses/${id}/test-data`),
     ]);
     setBusiness(detail);
     setActivity(actions ?? []);
+    setTestData(test);
     setMissing(detail === null);
   }, [getJson, id]);
 
@@ -83,10 +89,12 @@ function BusinessDetailView() {
     Promise.all([
       getJson<BusinessDetail>(`businesses/${id}`),
       getJson<AdminAction[]>(`businesses/${id}/activity`),
-    ]).then(([detail, actions]) => {
+      getJson<TestData>(`businesses/${id}/test-data`),
+    ]).then(([detail, actions, test]) => {
       if (active) {
         setBusiness(detail);
         setActivity(actions ?? []);
+        setTestData(test);
         setMissing(detail === null);
       }
     });
@@ -130,9 +138,13 @@ function BusinessDetailView() {
       danger: true,
     });
     if (!ok) return;
-    const { error } = await sendAdmin("POST", `businesses/${business.id}/deletion`, {
-      days: 30,
-    });
+    const { error } = await sendAdmin(
+      "POST",
+      `businesses/${business.id}/deletion`,
+      {
+        days: 30,
+      },
+    );
     if (error) {
       feedback.toast(error, "error");
       return;
@@ -143,12 +155,36 @@ function BusinessDetailView() {
 
   async function cancelDeletion() {
     if (!business) return;
-    const { error } = await sendAdmin("DELETE", `businesses/${business.id}/deletion`);
+    const { error } = await sendAdmin(
+      "DELETE",
+      `businesses/${business.id}/deletion`,
+    );
     if (error) {
       feedback.toast(error, "error");
       return;
     }
     feedback.toast("Deletion canceled");
+    await reload();
+  }
+
+  async function deleteTestData() {
+    if (!business || !testData?.rows) return;
+    const ok = await feedback.confirm({
+      title: "Delete admin test data now?",
+      message: `${testData.rows} row(s) that admins added while open as the owner (items, customers, stock, drawers…) are deleted now instead of ${testData.hours} hours after they were made. The shop's own data stays.`,
+      confirmLabel: "Delete test data",
+      danger: true,
+    });
+    if (!ok) return;
+    const { data, error } = await sendAdmin<TestData>(
+      "DELETE",
+      `businesses/${business.id}/test-data`,
+    );
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast(`Deleted ${data?.rows ?? 0} row(s) of test data`);
     await reload();
   }
 
@@ -304,6 +340,17 @@ function BusinessDetailView() {
                     }
                     onClick={toggle}
                     tone={business.is_active ? "danger" : "accent"}
+                  />
+                  <DangerButton
+                    icon="trash"
+                    label="Delete test data now"
+                    hint={
+                      testData?.rows
+                        ? `${testData.rows} row(s) left; auto in ${testData.hours} h`
+                        : "None left from open as owner"
+                    }
+                    onClick={deleteTestData}
+                    disabled={!testData?.rows}
                   />
                   <DangerButton
                     icon="logout"
@@ -940,17 +987,20 @@ function DangerButton({
   hint,
   onClick,
   tone = "danger",
+  disabled = false,
 }: {
   icon: IconName;
   label: string;
   hint: string;
   onClick: () => void;
   tone?: "danger" | "accent";
+  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-50"
+      disabled={disabled}
+      className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
     >
       <span
         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${

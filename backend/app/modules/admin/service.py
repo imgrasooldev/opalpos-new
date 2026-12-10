@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.admin_temp import count_admin_rows, delete_admin_rows
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import create_access_token, hash_password
@@ -301,6 +302,20 @@ async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id
         expires_in=settings.impersonation_minutes * 60,
         temp_data_hours=settings.admin_temp_data_hours,
     )
+
+
+async def admin_test_rows(session: AsyncSession, business_id: uuid.UUID) -> int:
+    business = await _get_business(session, business_id)
+    return await count_admin_rows(session, business.id)
+
+
+async def delete_admin_test_data(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> int:
+    """Delete now what admins added while open as the owner, instead of waiting for its time."""
+    business = await _get_business(session, business_id)
+    deleted = await delete_admin_rows(session, business.id)
+    _log(session, admin, business, "deleted_test_data", f"{deleted} row(s)")
+    await session.commit()
+    return deleted
 
 
 async def delete_business(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> None:
