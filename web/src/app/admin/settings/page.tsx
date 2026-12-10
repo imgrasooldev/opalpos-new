@@ -14,6 +14,7 @@ import {
   useAdmin,
   type Plan,
 } from "../admin-kit";
+import { SHOW_PART_EVENT } from "../global-search";
 import { ShopPicker, type ShopRef } from "../shop-picker";
 
 type Settings = {
@@ -50,6 +51,15 @@ const TABS: [Tab, string][] = [
   ["flags", "Feature flags"],
 ];
 
+/** Which tab holds each part the header search can open (settings#part). */
+const PART_TABS: Record<string, Tab> = {
+  "sign-ups": "general",
+  "free-trial": "general",
+  "overdue-bills": "general",
+  banner: "banner",
+  "feature-flags": "flags",
+};
+
 const ROLLOUTS: [Rollout, string][] = [
   ["nobody", "Off"],
   ["selected", "Selected shops"],
@@ -65,6 +75,21 @@ export default function SettingsPage() {
   useEffect(() => {
     getJson<Settings>("settings").then(setSettings);
   }, [getJson]);
+
+  // Open the tab the header search (or a link) points at, then let the search scroll to it.
+  useEffect(() => {
+    function showPart() {
+      const part = PART_TABS[window.location.hash.slice(1)];
+      if (part) setTab(part);
+    }
+    showPart();
+    window.addEventListener("hashchange", showPart);
+    window.addEventListener(SHOW_PART_EVENT, showPart);
+    return () => {
+      window.removeEventListener("hashchange", showPart);
+      window.removeEventListener(SHOW_PART_EVENT, showPart);
+    };
+  }, []);
 
   return (
     <AdminShell
@@ -215,7 +240,11 @@ function GeneralTab({
 
   return (
     <div className="grid gap-6 lg:grid-cols-2">
-      <Card title="New sign-ups" subtitle="The public “Create account” page">
+      <Card
+        id="sign-ups"
+        title="New sign-ups"
+        subtitle="The public “Create account” page"
+      >
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="flex items-center gap-2 text-sm font-semibold text-navy">
@@ -243,7 +272,11 @@ function GeneralTab({
         </div>
       </Card>
 
-      <Card title="Free trial" subtitle="For every new sign-up from now on">
+      <Card
+        id="free-trial"
+        title="Free trial"
+        subtitle="For every new sign-up from now on"
+      >
         <form
           key={`${settings.trial_days}-${settings.trial_plan_code}-${plans?.length}`}
           onSubmit={submitTrial}
@@ -292,6 +325,7 @@ function GeneralTab({
       </Card>
 
       <Card
+        id="overdue-bills"
         title="Overdue bills"
         subtitle="Checked every hour. The owner gets an email at each step."
       >
@@ -381,6 +415,7 @@ function BannerTab({
   return (
     <div className="grid gap-6 lg:grid-cols-5">
       <Card
+        id="banner"
         title="Maintenance banner"
         subtitle="A strip across the top of every shop's screens"
         className="lg:col-span-3"
@@ -539,6 +574,7 @@ function FlagsTab({
   return (
     <>
       <Card
+        id="feature-flags"
         title="Feature flags"
         subtitle="Turn a feature on for every shop, no shop, or only the shops you pick"
         flush
