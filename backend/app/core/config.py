@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # "Open as owner": how long the SaaS admin's shop session lasts (no refresh), and how long
     # rows the admin creates inside the shop are kept before the clean-up job deletes them.
     impersonation_minutes: int = 30
-    admin_temp_data_hours: int = 24
+    admin_temp_data_hours: int = 2
 
     # Email (password reset codes). Empty smtp_host: emails are only logged (local / test).
     smtp_host: str = ""

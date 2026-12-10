@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
+from app.core.config import get_settings
 from app.modules.admin import account, health, search, service, team
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
@@ -30,6 +31,7 @@ from app.modules.admin.schemas import (
     PlatformStats,
     RecoveryCodesOut,
     SignedOut,
+    TestData,
     TotpDisable,
     TotpSetupOut,
 )
@@ -229,6 +231,21 @@ async def sign_out_everyone(business_id: uuid.UUID, admin: SupportAdmin, session
 async def open_as_owner(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> OwnerSession:
     """Short shop session as the owner. Rows created in it are deleted after admin_temp_data_hours."""
     return await service.open_as_owner(session, admin, business_id)
+
+
+@router.get("/businesses/{business_id}/test-data", response_model=TestData)
+async def test_data(business_id: uuid.UUID, _: CurrentAdmin, session: SessionDep) -> TestData:
+    """Rows admins added while open as the owner that are not deleted yet."""
+    return TestData(
+        rows=await service.admin_test_rows(session, business_id), hours=get_settings().admin_temp_data_hours
+    )
+
+
+@router.delete("/businesses/{business_id}/test-data", response_model=TestData)
+async def delete_test_data(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> TestData:
+    """Delete those rows now. Comes back with how many were deleted."""
+    rows = await service.delete_admin_test_data(session, admin, business_id)
+    return TestData(rows=rows, hours=get_settings().admin_temp_data_hours)
 
 
 @router.get("/businesses/{business_id}/activity", response_model=list[ActionOut])

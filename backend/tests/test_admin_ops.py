@@ -114,7 +114,7 @@ async def test_open_as_owner(client: AsyncClient) -> None:
     assert me.status_code == 200
     assert me.json()["username"] == "owner.one"
     assert me.json()["admin_view"]["admin_name"] == "Platform Admin"
-    assert me.json()["admin_view"]["temp_data_hours"] == 24
+    assert me.json()["admin_view"]["temp_data_hours"] == 2
 
     activity = (await client.get(f"{API}/{business_id}/activity", headers=headers)).json()
     assert activity[0]["action"] == "opened_as_owner"
@@ -160,3 +160,26 @@ async def test_admin_rows_are_stamped_and_cleaned_up() -> None:
         assert await delete_expired_admin_rows(session) == 1
         left = sorted((await session.scalars(select(TempNote.text))).all())
     assert left == ["admin, still shown", "normal"]
+
+
+async def test_delete_test_data_now(client: AsyncClient) -> None:
+    headers, business_id, tokens = await setup(client)
+    owner = {"Authorization": f"Bearer {tokens['access_token']}"}
+    real = await client.post("/api/v1/customers", json={"first_name": "Real"}, headers=owner)
+    assert real.status_code == 201, real.text
+
+    opened = (await client.post(f"{API}/{business_id}/open-as-owner", headers=headers)).json()
+    as_admin = {"Authorization": f"Bearer {opened['access_token']}"}
+    test = await client.post("/api/v1/customers", json={"first_name": "Test"}, headers=as_admin)
+    assert test.status_code == 201, test.text
+
+    count = (await client.get(f"{API}/{business_id}/test-data", headers=headers)).json()
+    assert count == {"rows": 1, "hours": 2}
+
+    deleted = await client.delete(f"{API}/{business_id}/test-data", headers=headers)
+    assert deleted.json()["rows"] == 1
+    assert (await client.get(f"{API}/{business_id}/test-data", headers=headers)).json()["rows"] == 0
+    names = [c["name"] for c in (await client.get("/api/v1/customers", headers=owner)).json()["items"]]
+    assert names == ["Real"]
+    activity = (await client.get(f"{API}/{business_id}/activity", headers=headers)).json()
+    assert activity[0]["action"] == "deleted_test_data"

@@ -148,7 +148,9 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | PATCH | `/api/v1/admin/businesses/{id}/owner` | Edit the owner |
 | POST | `/api/v1/admin/businesses/{id}/owner/password` | Set a new owner password |
 | POST | `/api/v1/admin/businesses/{id}/sign-out` | Sign everyone in the shop out |
-| POST | `/api/v1/admin/businesses/{id}/open-as-owner` | 30-min owner session; rows made in it are deleted after 24 h |
+| POST | `/api/v1/admin/businesses/{id}/open-as-owner` | 30-min owner session; rows made in it are deleted after 2 h (`ADMIN_TEMP_DATA_HOURS`) |
+| GET | `/api/v1/admin/businesses/{id}/test-data` | How many rows admins added while open as owner are still there |
+| DELETE | `/api/v1/admin/businesses/{id}/test-data` | Delete those rows now (support and super admins) |
 | GET | `/api/v1/admin/businesses/{id}/activity` | What admins did to this business |
 | GET / PATCH | `/api/v1/admin/settings` | Sign-ups on/off, trial days and plan, maintenance banner (change: super admin) |
 | GET / POST | `/api/v1/admin/feature-flags` | Feature flags with their shops; add one (super admin) |

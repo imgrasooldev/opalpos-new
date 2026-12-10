@@ -245,5 +245,12 @@ class SignedOut(BaseModel):
     sessions: int
 
 
+class TestData(BaseModel):
+    """Rows admins added while open as the owner; each is deleted this many hours after it was made."""
+
+    rows: int
+    hours: int
+
+
 class DeletionSchedule(BaseModel):
     days: int = Field(default=30, ge=1, le=90)
