@@ -5,22 +5,52 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 
+import type { AdminPage } from "./admin-kit";
+
 type Hit = {
-  kind: "shop" | "person" | "invoice" | "ticket";
+  kind: "page" | "shop" | "person" | "invoice" | "ticket";
   title: string;
   subtitle: string | null;
   link: string;
 };
 
 const KINDS: Record<Hit["kind"], [string, IconName]> = {
+  page: ["Pages", "layers"],
   shop: ["Shops", "store"],
   person: ["People", "user"],
   invoice: ["Invoices", "receipt"],
   ticket: ["Tickets", "mail"],
 };
 
-/** Header search: shops, owners and staff, invoices, tickets. Ctrl+K focuses it. */
-export function GlobalSearch() {
+/** Pages whose name or keywords hold every typed word, best first. */
+function matchPages(pages: AdminPage[], q: string): Hit[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return pages
+    .map((page) => {
+      const name = page.label.toLowerCase();
+      const text = `${name} ${page.words}`;
+      if (!words.every((w) => text.includes(w))) return null;
+      const score = name.startsWith(words[0])
+        ? 0
+        : name.includes(words[0])
+          ? 1
+          : 2;
+      return { page, score };
+    })
+    .filter((m): m is { page: AdminPage; score: number } => m !== null)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 4)
+    .map(({ page }) => ({
+      kind: "page" as const,
+      title: page.label,
+      subtitle: null,
+      link: page.href,
+    }));
+}
+
+/** Header search: admin pages, shops, owners and staff, invoices, tickets. Ctrl+K focuses it. */
+export function GlobalSearch({ pages }: { pages: AdminPage[] }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -66,6 +96,7 @@ export function GlobalSearch() {
   function change(value: string) {
     setQuery(value);
     setOpen(true);
+    setCursor(0);
     if (value.trim().length < 2) setHits(null);
   }
 
@@ -81,23 +112,28 @@ export function GlobalSearch() {
     if (event.key === "Escape") {
       setOpen(false);
       input.current?.blur();
-    } else if (!hits?.length) {
+    } else if (!found.length) {
       return;
     } else if (event.key === "ArrowDown") {
       event.preventDefault();
-      setCursor((c) => (c + 1) % hits.length);
+      setCursor((c) => (c + 1) % found.length);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setCursor((c) => (c - 1 + hits.length) % hits.length);
+      setCursor((c) => (c - 1 + found.length) % found.length);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      go(hits[cursor]);
+      go(found[Math.min(cursor, found.length - 1)]);
     }
   }
 
   const current = query.trim();
-  const showList = open && current.length >= 2 && hits !== null;
   const waiting = hitsFor !== current;
+  // Pages answer at once, from the first letter; the server's hits join them.
+  const found: Hit[] = [
+    ...matchPages(pages, current),
+    ...(current.length >= 2 && !waiting ? (hits ?? []) : []),
+  ];
+  const showList = open && (current.length >= 2 || found.length > 0);
 
   return (
     <div className="relative hidden md:block">
@@ -110,8 +146,8 @@ export function GlobalSearch() {
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={onKeyDown}
-          placeholder="Search shops, people, invoices, tickets…"
-          title="Name, email, phone, store address, invoice or #ticket"
+          placeholder="Search pages, shops, people, invoices…"
+          title="A page (billing, audit log…), or a name, email, phone, store address, invoice or #ticket"
           aria-label="Search"
           className="min-w-0 flex-1 bg-transparent text-navy outline-none placeholder:text-slate-400"
         />
@@ -121,13 +157,15 @@ export function GlobalSearch() {
       </label>
       {showList && (
         <div className="absolute left-0 top-12 z-50 max-h-[70vh] w-[28rem] overflow-y-auto rounded-xl bg-white p-2 shadow-[0_12px_40px_rgba(15,23,42,0.16)] ring-1 ring-slate-200">
-          {hits.length === 0 ? (
+          {found.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-muted">
-              {waiting ? "Searching…" : `Nothing found for “${current}”.`}
+              {waiting || current.length < 2
+                ? "Searching…"
+                : `Nothing found for “${current}”.`}
             </p>
           ) : (
             (Object.keys(KINDS) as Hit["kind"][]).map((kind) => {
-              const group = hits.filter((h) => h.kind === kind);
+              const group = found.filter((h) => h.kind === kind);
               if (!group.length) return null;
               const [label, icon] = KINDS[kind];
               return (
@@ -136,7 +174,7 @@ export function GlobalSearch() {
                     {label}
                   </p>
                   {group.map((hit) => {
-                    const index = hits.indexOf(hit);
+                    const index = found.indexOf(hit);
                     return (
                       <button
                         key={`${hit.kind}-${hit.link}-${hit.title}`}
