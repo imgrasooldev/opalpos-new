@@ -102,6 +102,32 @@ function navFor(me: Me | null): NavSection[] {
       ],
     });
   }
+  // Every shop person works on a register; reports need their own permissions.
+  store.push({
+    label: "Registers",
+    icon: "cart",
+    children: [
+      { label: "This register", icon: "cart", href: "/registers" },
+      ...(can(me, "registers.view")
+        ? [
+            {
+              label: "Cash drawers",
+              icon: "card" as const,
+              href: "/registers/drawers",
+            },
+          ]
+        : []),
+      ...(can(me, "timecards.view")
+        ? [
+            {
+              label: "Timecards",
+              icon: "clock" as const,
+              href: "/registers/timecards",
+            },
+          ]
+        : []),
+    ],
+  });
   const nav = NAV.map((section) =>
     section.title === "Store"
       ? {

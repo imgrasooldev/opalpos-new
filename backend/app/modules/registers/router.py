@@ -1,0 +1,174 @@
+import uuid
+from datetime import date
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Header, Query, status
+
+from app.modules.auth.deps import CurrentUser, SessionDep
+from app.modules.auth.models import User
+from app.modules.registers import service
+from app.modules.registers.schemas import (
+    ClockIn,
+    ClockResult,
+    DrawerEnd,
+    DrawerMove,
+    DrawerOut,
+    DrawerPage,
+    DrawerStart,
+    Here,
+    Paired,
+    PairIn,
+    RegisterIn,
+    RegisterOut,
+    RegisterUpdate,
+    TimeEntryPage,
+    TimeEntryUpdate,
+)
+from app.modules.team.permissions import allowed
+
+router = APIRouter(tags=["registers"])
+
+View = Annotated[User, allowed("registers.view")]
+Edit = Annotated[User, allowed("registers.edit")]
+Timecards = Annotated[User, allowed("timecards.view")]
+FixTimecards = Annotated[User, allowed("timecards.edit")]
+# The paired device's secret (the web app keeps it in an httpOnly cookie and adds this header).
+DeviceToken = Annotated[str | None, Header(alias="X-Register-Token")]
+
+
+# ---------- registers (back office) ----------
+
+
+@router.get("/registers", response_model=list[RegisterOut])
+async def list_registers(user: View, session: SessionDep) -> list[RegisterOut]:
+    return await service.list_registers(session, user)
+
+
+@router.post("/registers", response_model=RegisterOut, status_code=status.HTTP_201_CREATED)
+async def create_register(data: RegisterIn, user: Edit, session: SessionDep) -> RegisterOut:
+    """Comes back with a one-time pairing code (valid 24 hours) to type on the device."""
+    return await service.create_register(session, user, data)
+
+
+@router.post("/registers/pair", response_model=Paired)
+async def pair(data: PairIn, user: CurrentUser, session: SessionDep) -> Paired:
+    """Make this device a register with the code from Settings → Registers."""
+    return await service.pair(session, user, data)
+
+
+@router.patch("/registers/{register_id}", response_model=RegisterOut)
+async def update_register(
+    register_id: uuid.UUID, data: RegisterUpdate, user: Edit, session: SessionDep
+) -> RegisterOut:
+    return await service.update_register(session, user, register_id, data)
+
+
+@router.post("/registers/{register_id}/code", response_model=RegisterOut)
+async def new_code(register_id: uuid.UUID, user: Edit, session: SessionDep) -> RegisterOut:
+    return await service.new_code(session, user, register_id)
+
+
+@router.post("/registers/{register_id}/unpair", response_model=RegisterOut)
+async def unpair(register_id: uuid.UUID, user: Edit, session: SessionDep) -> RegisterOut:
+    return await service.unpair(session, user, register_id)
+
+
+@router.delete("/registers/{register_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_register(register_id: uuid.UUID, user: Edit, session: SessionDep) -> None:
+    await service.delete_register(session, user, register_id)
+
+
+# ---------- on the paired device ----------
+
+
+@router.get("/register", response_model=Here)
+async def here(user: CurrentUser, session: SessionDep, token: DeviceToken = None) -> Here:
+    return await service.here(session, user, token)
+
+
+@router.post("/register/drawer/start", response_model=Here)
+async def start_drawer(
+    data: DrawerStart, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> Here:
+    return await service.start_drawer(session, user, token, data)
+
+
+@router.post("/register/drawer/move", response_model=Here)
+async def move_cash(
+    data: DrawerMove, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> Here:
+    """Pay in / pay out: cash put in or taken out of the drawer, with a reason."""
+    return await service.move_cash(session, user, token, data)
+
+
+@router.post("/register/drawer/end", response_model=DrawerOut)
+async def end_drawer(
+    data: DrawerEnd, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> DrawerOut:
+    return await service.end_drawer(session, user, token, data)
+
+
+@router.post("/register/clock", response_model=ClockResult)
+async def clock(
+    data: ClockIn, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> ClockResult:
+    return await service.clock(session, user, token, data.action)
+
+
+# ---------- reports ----------
+
+
+@router.get("/drawers", response_model=DrawerPage)
+async def list_drawers(
+    user: View,
+    session: SessionDep,
+    branch_id: uuid.UUID | None = None,
+    register_id: uuid.UUID | None = None,
+    status: Literal["open", "closed"] | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DrawerPage:
+    return await service.list_drawers(
+        session,
+        user,
+        branch_id=branch_id,
+        register_id=register_id,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/drawers/{drawer_id}", response_model=DrawerOut)
+async def drawer_detail(drawer_id: uuid.UUID, user: View, session: SessionDep) -> DrawerOut:
+    return await service.drawer_detail(session, user, drawer_id)
+
+
+@router.get("/timecards", response_model=TimeEntryPage)
+async def list_timecards(
+    user: Timecards,
+    session: SessionDep,
+    user_id: uuid.UUID | None = None,
+    branch_id: uuid.UUID | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+) -> TimeEntryPage:
+    return await service.list_time_entries(
+        session, user, user_id=user_id, branch_id=branch_id, date_from=date_from, date_to=date_to
+    )
+
+
+@router.put("/timecards/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def update_timecard(
+    entry_id: uuid.UUID, data: TimeEntryUpdate, user: FixTimecards, session: SessionDep
+) -> None:
+    await service.update_time_entry(session, user, entry_id, data)
+
+
+@router.delete("/timecards/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_timecard(entry_id: uuid.UUID, user: FixTimecards, session: SessionDep) -> None:
+    await service.delete_time_entry(session, user, entry_id)

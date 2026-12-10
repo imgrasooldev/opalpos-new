@@ -24,9 +24,13 @@ type User = {
   has_pin: boolean;
   commission_percent: string | null;
   admins: Person[];
+  /** Locations they may work at; empty = every location. */
+  branch_ids: string[];
   is_active: boolean;
   last_login_at: string | null;
 };
+
+type Place = { id: string; name: string; is_active: boolean };
 
 const BUTTON =
   "rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-slate-200 hover:bg-slate-50";
@@ -48,6 +52,7 @@ export default function UsersPage() {
   const [users, setUsers] = useState<User[] | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [admins, setAdmins] = useState<Person[]>([]);
+  const [places, setPlaces] = useState<Place[]>([]);
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
@@ -71,8 +76,10 @@ export default function UsersPage() {
       request<User[]>("GET", "team/users"),
       request<Role[]>("GET", "team/roles"),
       request<Person[]>("GET", "team/admins"),
-    ]).then(([list, roleList, adminList]) => {
+      request<Place[]>("GET", "branches"),
+    ]).then(([list, roleList, adminList, placeList]) => {
       if (!active) return;
+      setPlaces(placeList.data ?? []);
       setUsers(list.data ?? []);
       setRoles(roleList.data ?? []);
       setAdmins(adminList.data ?? []);
@@ -203,7 +210,7 @@ export default function UsersPage() {
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
+            <table className="w-full min-w-[1000px] text-left text-sm">
               <thead className="border-y border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
                 <tr>
                   <th className="px-6 py-3">Username</th>
@@ -212,6 +219,7 @@ export default function UsersPage() {
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3 text-right">Sales commission (%)</th>
                   <th className="px-4 py-3">Assigned admin</th>
+                  <th className="px-4 py-3">Locations</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-6 py-3 text-right">Action</th>
                 </tr>
@@ -220,7 +228,7 @@ export default function UsersPage() {
                 {!shown &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
-                      <td colSpan={8} className="px-6 py-3">
+                      <td colSpan={9} className="px-6 py-3">
                         <div className="h-8 animate-pulse rounded-lg bg-slate-100" />
                       </td>
                     </tr>
@@ -228,7 +236,7 @@ export default function UsersPage() {
                 {shown?.length === 0 && (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-6 py-10 text-center text-muted"
                     >
                       {needle
@@ -299,6 +307,16 @@ export default function UsersPage() {
                           <span className="text-slate-300">—</span>
                         )}
                       </td>
+                      <td className="px-4 py-3 text-xs">
+                        {user.branch_ids.length === 0 ? (
+                          <span className="text-muted">All</span>
+                        ) : (
+                          places
+                            .filter((p) => user.branch_ids.includes(p.id))
+                            .map((p) => p.name)
+                            .join(", ")
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         {canEdit && !user.is_owner && !self ? (
                           <button
@@ -361,6 +379,7 @@ export default function UsersPage() {
           user={editing === "new" ? null : editing}
           roles={roles}
           admins={admins}
+          places={places}
           onClose={() => setEditing(null)}
           onSaved={async (message) => {
             setEditing(null);
@@ -383,6 +402,7 @@ function UserDialog({
   user,
   roles,
   admins,
+  places,
   onClose,
   onSaved,
   save,
@@ -391,6 +411,7 @@ function UserDialog({
   user: User | null;
   roles: Role[];
   admins: Person[];
+  places: Place[];
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
   save: (body: Record<string, unknown>) => Promise<{ error: string | null }>;
@@ -403,6 +424,7 @@ function UserDialog({
   const [assigned, setAssigned] = useState<string[]>(
     user?.admins.map((a) => a.id) ?? [],
   );
+  const [worksAt, setWorksAt] = useState<string[]>(user?.branch_ids ?? []);
   const self = user?.id === me.id;
   // Only these fields when someone edits their own account without users.edit, or edits the owner.
   const limited = Boolean(user?.is_owner) || (self && !can(me, "users.edit"));
@@ -433,6 +455,7 @@ function UserDialog({
       body.role_id = roleId;
       body.commission_percent = text("commission") || null;
       body.admin_ids = pinLogin ? assigned : [];
+      body.branch_ids = worksAt;
       if (user && !self) body.is_active = form.get("is_active") === "on";
     }
     setBusy(true);
@@ -615,6 +638,50 @@ function UserDialog({
                   Nobody logs in with a password yet.
                 </span>
               )}
+            </div>
+          </fieldset>
+        )}
+
+        {!limited && places.length > 1 && (
+          <fieldset className="rounded-xl border border-slate-200 p-4">
+            <legend className="px-1 text-xs font-semibold text-muted">
+              Works at
+            </legend>
+            <p className="mb-3 text-xs text-slate-400">
+              The locations where they can use a register and clock in. They
+              switch in with their PIN on any register there.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {[{ id: "", name: "All locations", is_active: true }, ...places]
+                .filter((p) => p.is_active || worksAt.includes(p.id))
+                .map((p) => {
+                  const on = p.id
+                    ? worksAt.includes(p.id)
+                    : worksAt.length === 0;
+                  return (
+                    <button
+                      key={p.id || "all"}
+                      type="button"
+                      onClick={() =>
+                        setWorksAt(
+                          !p.id
+                            ? []
+                            : on
+                              ? worksAt.filter((id) => id !== p.id)
+                              : [...worksAt, p.id],
+                        )
+                      }
+                      aria-pressed={on}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ${
+                        on
+                          ? "bg-accent text-white ring-accent"
+                          : "text-navy ring-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
             </div>
           </fieldset>
         )}

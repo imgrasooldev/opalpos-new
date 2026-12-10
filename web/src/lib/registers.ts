@@ -1,0 +1,106 @@
+/** Registers, cash drawers and the time clock (see backend app/modules/registers). */
+
+export type OpenDrawer = {
+  id: string;
+  opened_at: string;
+  opened_by: string | null;
+  opening_cash: string;
+  expected_cash: string;
+};
+
+export type Register = {
+  id: string;
+  name: string;
+  branch_id: string;
+  branch_name: string;
+  is_active: boolean;
+  paired: boolean;
+  device_name: string | null;
+  paired_at: string | null;
+  last_seen_at: string | null;
+  pair_code: string | null;
+  pair_code_expires_at: string | null;
+  drawer: OpenDrawer | null;
+};
+
+export type ClockState = {
+  clocked_in: boolean;
+  since: string | null;
+  branch_name: string | null;
+};
+
+export type Here = {
+  device: Register;
+  allowed_here: boolean;
+  can_use_drawer: boolean;
+  clock: ClockState;
+};
+
+export type DrawerEvent = {
+  id: string;
+  kind: "pay_in" | "pay_out";
+  amount: string;
+  note: string | null;
+  user_name: string | null;
+  created_at: string;
+};
+
+export type Drawer = {
+  id: string;
+  register_id: string;
+  register_name: string;
+  branch_id: string;
+  branch_name: string;
+  opened_at: string;
+  opened_by: string | null;
+  opening_cash: string;
+  pay_in: string;
+  pay_out: string;
+  expected_cash: string;
+  closed_at: string | null;
+  closed_by: string | null;
+  counted_cash: string | null;
+  difference: string | null;
+  note: string | null;
+  events: DrawerEvent[];
+};
+
+export type TimeEntry = {
+  id: string;
+  user_id: string;
+  user_name: string;
+  branch_id: string;
+  branch_name: string;
+  clock_in: string;
+  clock_out: string | null;
+  hours: string | null;
+  note: string | null;
+  edited: boolean;
+};
+
+/** "Dec 10, 2:05 PM" in this browser's time. */
+export function dateTime(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** Value for <input type="datetime-local"> in this browser's time. */
+export function localInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Short: under / over / even, for a drawer's counted minus expected. */
+export function differenceTone(value: string | null): string {
+  const n = Number(value ?? 0);
+  if (n < 0) return "text-rose-600";
+  if (n > 0) return "text-amber-600";
+  return "text-teal";
+}

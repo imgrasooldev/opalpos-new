@@ -1,4 +1,6 @@
-import { callApiAsUser } from "@/lib/backend";
+import { cookies } from "next/headers";
+
+import { callApiAsUser, REGISTER_COOKIE } from "@/lib/backend";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -26,6 +28,16 @@ const ALLOWED = [
   /^variants\/prices$/,
   /^inventory$/,
   /^inventory\/(summary|adjust|history)$/,
+  /^registers$/,
+  /^registers\/[0-9a-f-]{36}$/,
+  /^registers\/[0-9a-f-]{36}\/(code|unpair)$/,
+  /^register$/,
+  /^register\/drawer\/(start|move|end)$/,
+  /^register\/clock$/,
+  /^drawers$/,
+  /^drawers\/[0-9a-f-]{36}$/,
+  /^timecards$/,
+  /^timecards\/[0-9a-f-]{36}$/,
   /^subscription$/,
   /^subscription\/plans$/,
   /^subscription\/invoices$/,
@@ -53,9 +65,12 @@ async function forward(
   }
   const search = new URL(request.url).search;
   const body = request.method === "GET" ? undefined : await request.text();
+  // A paired register keeps its secret in an httpOnly cookie; the API reads it from this header.
+  const device = (await cookies()).get(REGISTER_COOKIE)?.value;
   const response = await callApiAsUser(`/${path}${search}`, {
     method: request.method,
     body,
+    headers: device ? { "X-Register-Token": device } : undefined,
   });
   if (response.status === 204) {
     return new Response(null, { status: 204 });

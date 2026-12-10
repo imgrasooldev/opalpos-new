@@ -21,11 +21,17 @@ from app.modules.inventory.models import StockLevel, StockMovement
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
+from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
 from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranch
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 
 __all__ = [
+    "DrawerEvent",
+    "DrawerSession",
+    "Register",
+    "TimeEntry",
+    "UserBranch",
     "Customer",
     "CustomerGroup",
     "CustomerGroupMember",

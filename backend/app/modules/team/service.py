@@ -23,6 +23,8 @@ from app.core.security import hash_password
 from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.billing.service import check_limit
 from app.modules.notifications.models import Notification
+from app.modules.registers.models import UserBranch
+from app.modules.registers.service import branch_ids_for, set_user_branches
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 from app.modules.team.permissions import ALL_PERMISSIONS, permissions_of
@@ -183,10 +185,22 @@ async def list_users(session: AsyncSession, actor: User) -> list[UserRow]:
         )
     }
     admins = await _admins_of(session, [u.id for u in users])
-    return [_row(u, roles.get(u.role_id) if u.role_id else None, admins.get(u.id, [])) for u in users]
+    places = await branch_ids_for(session, [u.id for u in users])
+    return [
+        _row(u, roles.get(u.role_id) if u.role_id else None, admins.get(u.id, []), places.get(u.id, []))
+        for u in users
+    ]
 
 
-def _row(user: User, role: BusinessRole | None, admins: list[PersonRef]) -> UserRow:
+async def _one_row(session: AsyncSession, user: User, role: BusinessRole | None) -> UserRow:
+    admins = (await _admins_of(session, [user.id])).get(user.id, [])
+    places = (await branch_ids_for(session, [user.id])).get(user.id, [])
+    return _row(user, role, admins, places)
+
+
+def _row(
+    user: User, role: BusinessRole | None, admins: list[PersonRef], branch_ids: list[uuid.UUID]
+) -> UserRow:
     owner = user.role == Role.Owner
     return UserRow(
         id=user.id,
@@ -201,6 +215,7 @@ def _row(user: User, role: BusinessRole | None, admins: list[PersonRef]) -> User
         has_pin=user.pin_hash is not None,
         commission_percent=user.commission_percent,
         admins=admins,
+        branch_ids=[] if owner else sorted(branch_ids, key=str),
         is_active=user.is_active,
         last_login_at=user.last_login_at,
     )
@@ -315,8 +330,9 @@ async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserR
     if data.pin:
         await _set_pin(session, user, data.pin)
     await _set_admins(session, actor, user, data.admin_ids)
+    await set_user_branches(session, actor.business_id, user, data.branch_ids)
     await session.commit()
-    return _row(user, role, (await _admins_of(session, [user.id])).get(user.id, []))
+    return await _one_row(session, user, role)
 
 
 async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, data: UserUpdate) -> UserRow:
@@ -332,7 +348,7 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
         ("role_id" in fields and data.role_id != user.role_id) or data.is_active is False
     ):
         raise AppError(403, "own_account", "You can't change your own role or turn off your own account.")
-    if owner and ({"role_id", "admin_ids", "is_active"} & fields):
+    if owner and ({"role_id", "admin_ids", "is_active"} & fields or data.branch_ids):
         raise AppError(403, "forbidden", "The owner has no role and can't be turned off.")
 
     await _check_unique(
@@ -374,6 +390,8 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
             await _sign_out(session, user)
     if data.admin_ids is not None:
         await _set_admins(session, actor, user, data.admin_ids)
+    if data.branch_ids is not None and not owner:
+        await set_user_branches(session, actor.business_id, user, data.branch_ids)
     if data.is_active is not None and data.is_active != user.is_active:
         if data.is_active:
             await check_limit(session, actor.business_id, "users")
@@ -381,7 +399,7 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
             await _sign_out(session, user)
         user.is_active = data.is_active
     await session.commit()
-    return _row(user, role, (await _admins_of(session, [user.id])).get(user.id, []))
+    return await _one_row(session, user, role)
 
 
 async def delete_user(session: AsyncSession, actor: User, user_id: uuid.UUID) -> None:
@@ -398,6 +416,7 @@ async def delete_user(session: AsyncSession, actor: User, user_id: uuid.UUID) ->
     await session.execute(
         delete(RefreshToken).where(or_(RefreshToken.user_id == user.id, RefreshToken.via_user_id == user.id))
     )
+    await session.execute(delete(UserBranch).where(UserBranch.user_id == user.id))
     await session.execute(delete(Notification).where(Notification.user_id == user.id))
     await session.execute(update(Ticket).where(Ticket.created_by_id == user.id).values(created_by_id=None))
     await session.execute(update(TicketMessage).where(TicketMessage.user_id == user.id).values(user_id=None))

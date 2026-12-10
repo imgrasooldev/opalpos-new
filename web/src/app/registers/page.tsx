@@ -1,0 +1,576 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+
+import { Card } from "@/components/app-shell";
+import { useFeedback } from "@/components/feedback";
+import { SaveButton, TextInput } from "@/components/form-bits";
+import { Icon } from "@/components/icons";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { money } from "@/lib/catalog";
+import {
+  dateTime,
+  differenceTone,
+  type Drawer,
+  type Here,
+} from "@/lib/registers";
+
+type Dialog = "pay_in" | "pay_out" | "start" | "end" | null;
+
+async function call<T>(
+  method: "GET" | "POST",
+  path: string,
+  body?: unknown,
+): Promise<{ data: T | null; status: number; error: string | null }> {
+  try {
+    const response = await fetch(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const json = await response.json().catch(() => null);
+    if (response.ok)
+      return { data: json as T, status: response.status, error: null };
+    return {
+      data: null,
+      status: response.status,
+      error:
+        json?.error?.details?.[0]?.message ??
+        json?.error?.message ??
+        "Something went wrong.",
+    };
+  } catch {
+    return { data: null, status: 0, error: "Cannot reach the server." };
+  }
+}
+
+export default function RegisterPage() {
+  const shop = useShop();
+  const { me } = shop;
+  const feedback = useFeedback();
+  // undefined = loading, null = this device isn't a register.
+  const [here, setHere] = useState<Here | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [ended, setEnded] = useState<Drawer | null>(null);
+
+  const load = useCallback(async () => {
+    const result = await call<Here>("GET", "/api/shop/register");
+    if (result.status === 409) {
+      setHere(null);
+    } else if (result.data) {
+      setHere(result.data);
+      setError(null);
+    } else {
+      setError(result.error);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    call<Here>("GET", "/api/shop/register").then((result) => {
+      if (!active) return;
+      if (result.status === 409) setHere(null);
+      else if (result.data) setHere(result.data);
+      else setError(result.error);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function clock(action: "in" | "out") {
+    const result = await call<{
+      clock: Here["clock"];
+      ended_elsewhere: string | null;
+    }>("POST", "/api/shop/register/clock", { action });
+    if (!result.data) {
+      feedback.toast(result.error ?? "Couldn't clock you", "error");
+      return;
+    }
+    feedback.toast(
+      action === "out"
+        ? "Clocked out"
+        : result.data.ended_elsewhere
+          ? `Clocked in here. Your shift at ${result.data.ended_elsewhere} ended.`
+          : "Clocked in",
+    );
+    await load();
+  }
+
+  async function forget() {
+    const ok = await feedback.confirm({
+      title: "Forget this device?",
+      message:
+        "This browser stops being a register. To use it again, make a new code under Settings → Registers.",
+      confirmLabel: "Forget device",
+      danger: true,
+    });
+    if (!ok) return;
+    await fetch("/api/device/forget", { method: "POST" });
+    setHere(null);
+  }
+
+  const device = here?.device;
+  const drawer = device?.drawer;
+  const drawerOk = Boolean(here?.allowed_here && here.can_use_drawer);
+
+  return (
+    <ShopShell
+      shop={shop}
+      active="/registers"
+      title={device ? device.name : "This register"}
+      subtitle={
+        device
+          ? `${device.branch_name}${device.device_name ? ` · ${device.device_name}` : ""}`
+          : "Pair this device as one of your shop's registers."
+      }
+      breadcrumb={["Home", "Registers", "This register"]}
+    >
+      {error && (
+        <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+          {error}
+        </p>
+      )}
+      {here === undefined && !error && (
+        <Card>
+          <div className="h-24 animate-pulse rounded-lg bg-slate-100" />
+        </Card>
+      )}
+      {here === null && <PairForm onPaired={load} />}
+      {here && device && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-6">
+            {!here.allowed_here && (
+              <p className="flex items-start gap-3 rounded-2xl bg-amber-50 px-5 py-4 text-sm text-amber-900 ring-1 ring-amber-200">
+                <Icon name="lock" className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {me?.name ?? "You"} isn&apos;t set up to work at{" "}
+                  {device.branch_name}. Switch in with another PIN, or ask the
+                  owner to add this location under Users.
+                </span>
+              </p>
+            )}
+            <Card
+              title="Cash drawer"
+              subtitle="One drawer for this register, shared by everyone who works on it."
+              toolbar={
+                drawerOk &&
+                (drawer ? (
+                  <button
+                    onClick={() => setDialog("end")}
+                    className="h-10 rounded-xl bg-navy px-4 text-sm font-semibold text-white hover:bg-navy/90"
+                  >
+                    End drawer
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => setDialog("start")}
+                    className="h-10 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+                  >
+                    Start drawer
+                  </button>
+                ))
+              }
+            >
+              {drawer ? (
+                <div className="space-y-5">
+                  <dl className="grid gap-4 sm:grid-cols-3">
+                    <Figure
+                      label="Starting cash"
+                      value={money(drawer.opening_cash)}
+                    />
+                    <Figure
+                      label="Paid in / out"
+                      value={money(
+                        Number(drawer.expected_cash) -
+                          Number(drawer.opening_cash),
+                      )}
+                    />
+                    <Figure
+                      label="Expected in drawer"
+                      value={money(drawer.expected_cash)}
+                      strong
+                    />
+                  </dl>
+                  <p className="text-xs text-muted">
+                    Started {dateTime(drawer.opened_at)}
+                    {drawer.opened_by && ` by ${drawer.opened_by}`}. Cash sales
+                    are added here once checkout is on.
+                  </p>
+                  {drawerOk && (
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => setDialog("pay_in")}
+                        className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                      >
+                        Pay in
+                      </button>
+                      <button
+                        onClick={() => setDialog("pay_out")}
+                        className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                      >
+                        Pay out
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-muted">
+                  The drawer isn&apos;t started. Count the cash and start it
+                  before the first sale.
+                </p>
+              )}
+              {here.allowed_here && !here.can_use_drawer && (
+                <p className="mt-4 text-xs text-muted">
+                  Your role can&apos;t use the cash drawer.
+                </p>
+              )}
+            </Card>
+          </div>
+
+          <div className="space-y-6">
+            <Card title="Time clock">
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <span
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${here.clock.clocked_in ? "bg-teal/10 text-teal" : "bg-slate-100 text-muted"}`}
+                  >
+                    <Icon name="clock" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-semibold text-navy">{me?.name}</p>
+                    <p className="text-xs text-muted">
+                      {here.clock.clocked_in
+                        ? `Clocked in at ${here.clock.branch_name} since ${dateTime(here.clock.since)}`
+                        : "Not clocked in"}
+                    </p>
+                  </div>
+                </div>
+                {here.clock.clocked_in &&
+                here.clock.branch_name === device.branch_name ? (
+                  <button
+                    onClick={() => clock("out")}
+                    className="h-11 w-full rounded-xl text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                  >
+                    Clock out
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => clock("in")}
+                    disabled={!here.allowed_here}
+                    className="h-11 w-full rounded-xl bg-accent text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-40"
+                  >
+                    {here.clock.clocked_in
+                      ? `Clock in here (ends ${here.clock.branch_name})`
+                      : "Clock in"}
+                  </button>
+                )}
+                <p className="text-xs text-muted">
+                  Someone else? Use{" "}
+                  <span className="font-semibold">Switch user</span> at the top
+                  and type their PIN.
+                </p>
+              </div>
+            </Card>
+            {can(me, "registers.edit") && (
+              <button
+                onClick={forget}
+                className="text-xs font-semibold text-muted hover:text-rose-600"
+              >
+                Forget this device
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {dialog && device && (
+        <DrawerDialog
+          kind={dialog}
+          expected={drawer?.expected_cash ?? null}
+          onClose={() => setDialog(null)}
+          onDone={async (result) => {
+            setDialog(null);
+            if (result) setEnded(result);
+            else feedback.toast("Saved");
+            await load();
+          }}
+        />
+      )}
+      {ended && <EndedDialog drawer={ended} onClose={() => setEnded(null)} />}
+    </ShopShell>
+  );
+}
+
+function Figure({
+  label,
+  value,
+  strong,
+}: {
+  label: string;
+  value: string;
+  strong?: boolean;
+}) {
+  return (
+    <div className="rounded-xl bg-slate-50 px-4 py-3">
+      <dt className="text-xs font-semibold text-muted">{label}</dt>
+      <dd
+        className={`mt-1 tabular-nums ${strong ? "text-xl font-bold text-navy" : "text-lg font-semibold text-navy"}`}
+      >
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function PairForm({ onPaired }: { onPaired: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    setError(null);
+    const result = await call("POST", "/api/device/pair", {
+      code: String(form.get("code") ?? "").trim(),
+      device_name: String(form.get("device_name") ?? "").trim() || null,
+    });
+    setBusy(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    await onPaired();
+  }
+
+  return (
+    <Card title="Pair this device">
+      <form onSubmit={submit} className="max-w-md space-y-4">
+        <p className="text-sm text-muted">
+          Ask the owner or a manager for a pairing code from{" "}
+          <span className="font-semibold text-navy">Settings → Registers</span>.
+          After that, anyone allowed at that location switches in here with
+          their PIN.
+        </p>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <TextInput
+          label="Pairing code"
+          name="code"
+          required
+          minLength={8}
+          maxLength={12}
+          autoFocus
+          autoComplete="off"
+          placeholder="ABCD-EFGH"
+          className="[&_input]:font-mono [&_input]:uppercase [&_input]:tracking-widest"
+        />
+        <TextInput
+          label="Device name (optional)"
+          name="device_name"
+          maxLength={100}
+          placeholder="e.g. Counter iPad"
+        />
+        <SaveButton busy={busy}>Pair device</SaveButton>
+      </form>
+    </Card>
+  );
+}
+
+function DrawerDialog({
+  kind,
+  expected,
+  onClose,
+  onDone,
+}: {
+  kind: Exclude<Dialog, null>;
+  expected: string | null;
+  onClose: () => void;
+  onDone: (ended: Drawer | null) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const titles = {
+    start: "Start cash drawer",
+    pay_in: "Pay in",
+    pay_out: "Pay out",
+    end: "End cash drawer",
+  };
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const amount = String(form.get("amount") ?? "");
+    const note = String(form.get("note") ?? "").trim();
+    setBusy(true);
+    setError(null);
+    const result =
+      kind === "start"
+        ? await call("POST", "/api/shop/register/drawer/start", {
+            opening_cash: amount,
+          })
+        : kind === "end"
+          ? await call<Drawer>("POST", "/api/shop/register/drawer/end", {
+              counted_cash: amount,
+              note: note || null,
+            })
+          : await call("POST", "/api/shop/register/drawer/move", {
+              kind,
+              amount,
+              note,
+            });
+    setBusy(false);
+    if (result.error) {
+      setError(result.error);
+      return;
+    }
+    await onDone(kind === "end" ? (result.data as Drawer) : null);
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <form
+        onSubmit={submit}
+        className="dialog-in relative w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+      >
+        <h2 className="text-lg font-bold text-navy">{titles[kind]}</h2>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <TextInput
+          label={
+            kind === "start"
+              ? "Starting cash ($)"
+              : kind === "end"
+                ? "Cash counted in the drawer ($)"
+                : "Amount ($)"
+          }
+          name="amount"
+          type="number"
+          min={kind === "pay_in" || kind === "pay_out" ? 0.01 : 0}
+          step="0.01"
+          required
+          autoFocus
+          inputMode="decimal"
+          hint={
+            kind === "end"
+              ? "Count everything in the drawer. You see the difference after you end it."
+              : undefined
+          }
+        />
+        {kind !== "start" && (
+          <TextInput
+            label={kind === "end" ? "Note (optional)" : "Reason"}
+            name="note"
+            required={kind !== "end"}
+            maxLength={kind === "end" ? 500 : 200}
+            placeholder={
+              kind === "pay_out"
+                ? "e.g. Ice for the cooler"
+                : kind === "pay_in"
+                  ? "e.g. Change from the bank"
+                  : undefined
+            }
+          />
+        )}
+        {kind === "pay_out" && expected && (
+          <p className="text-xs text-muted">
+            In the drawer now: {money(expected)}
+          </p>
+        )}
+        <div className="flex justify-end gap-3 pt-1">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <SaveButton busy={busy}>{titles[kind]}</SaveButton>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
+function EndedDialog({
+  drawer,
+  onClose,
+}: {
+  drawer: Drawer;
+  onClose: () => void;
+}) {
+  const diff = Number(drawer.difference ?? 0);
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div className="dialog-in relative w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+        <h2 className="text-lg font-bold text-navy">Drawer ended</h2>
+        <dl className="divide-y divide-slate-100 text-sm">
+          {(
+            [
+              ["Starting cash", money(drawer.opening_cash)],
+              ["Paid in", money(drawer.pay_in)],
+              ["Paid out", money(drawer.pay_out)],
+              ["Expected", money(drawer.expected_cash)],
+              ["Counted", money(drawer.counted_cash)],
+            ] as const
+          ).map(([label, value]) => (
+            <div key={label} className="flex justify-between py-2">
+              <dt className="text-muted">{label}</dt>
+              <dd className="font-semibold tabular-nums text-navy">{value}</dd>
+            </div>
+          ))}
+          <div className="flex justify-between py-2">
+            <dt className="font-semibold text-navy">
+              {diff < 0 ? "Short" : diff > 0 ? "Over" : "Difference"}
+            </dt>
+            <dd
+              className={`font-bold tabular-nums ${differenceTone(drawer.difference)}`}
+            >
+              {money(drawer.difference)}
+            </dd>
+          </div>
+        </dl>
+        <button
+          onClick={onClose}
+          className="h-10 w-full rounded-xl bg-accent text-sm font-semibold text-white hover:bg-accent/90"
+        >
+          Done
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}

@@ -1,0 +1,345 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { Card } from "@/components/app-shell";
+import { NoAccess } from "@/components/no-access";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { money } from "@/lib/catalog";
+import { dateTime, differenceTone, type Drawer } from "@/lib/registers";
+
+type Place = { id: string; name: string };
+type Page = { items: Drawer[]; total: number };
+
+const PAGE = 50;
+const FILTER =
+  "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
+
+export default function DrawersPage() {
+  const shop = useShop();
+  const { request, me } = shop;
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [branchId, setBranchId] = useState("");
+  const [status, setStatus] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState<Page | null>(null);
+  const [open, setOpen] = useState<Drawer | null>(null);
+  const allowed = can(me, "registers.view");
+
+  useEffect(() => {
+    if (!me || !allowed) return;
+    let active = true;
+    request<Place[]>("GET", "branches").then(
+      ({ data }) => active && setPlaces(data ?? []),
+    );
+    return () => {
+      active = false;
+    };
+  }, [request, me, allowed]);
+
+  useEffect(() => {
+    if (!me || !allowed) return;
+    let active = true;
+    const query = new URLSearchParams({
+      limit: String(PAGE),
+      offset: String(offset),
+    });
+    if (branchId) query.set("branch_id", branchId);
+    if (status) query.set("status", status);
+    if (from) query.set("date_from", from);
+    if (to) query.set("date_to", to);
+    request<Page>("GET", `drawers?${query}`).then(
+      ({ data }) => active && setPage(data ?? { items: [], total: 0 }),
+    );
+    return () => {
+      active = false;
+    };
+  }, [request, me, allowed, branchId, status, from, to, offset]);
+
+  async function show(drawer: Drawer) {
+    const { data } = await request<Drawer>("GET", `drawers/${drawer.id}`);
+    if (data) setOpen(data);
+  }
+
+  function filter(set: (value: string) => void) {
+    return (value: string) => {
+      set(value);
+      setOffset(0);
+    };
+  }
+
+  return (
+    <ShopShell
+      shop={shop}
+      active="/registers/drawers"
+      title="Cash drawers"
+      subtitle="Every drawer: who started and ended it, what was expected and what was counted."
+      breadcrumb={["Home", "Registers", "Cash drawers"]}
+    >
+      {me && !allowed ? (
+        <NoAccess what="cash drawer history" />
+      ) : (
+        <Card flush>
+          <div className="flex flex-wrap items-center gap-3 px-6 py-4">
+            <select
+              value={branchId}
+              onChange={(e) => filter(setBranchId)(e.target.value)}
+              aria-label="Location"
+              className={FILTER}
+            >
+              <option value="">All locations</option>
+              {places.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={status}
+              onChange={(e) => filter(setStatus)(e.target.value)}
+              aria-label="Status"
+              className={FILTER}
+            >
+              <option value="">Open and ended</option>
+              <option value="open">Open now</option>
+              <option value="closed">Ended</option>
+            </select>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              From
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => filter(setFrom)(e.target.value)}
+                className={FILTER}
+              />
+            </label>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              To
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => filter(setTo)(e.target.value)}
+                className={FILTER}
+              />
+            </label>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="border-y border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-6 py-3">Register</th>
+                  <th className="px-4 py-3">Started</th>
+                  <th className="px-4 py-3">Ended</th>
+                  <th className="px-4 py-3 text-right">Starting</th>
+                  <th className="px-4 py-3 text-right">Expected</th>
+                  <th className="px-4 py-3 text-right">Counted</th>
+                  <th className="px-6 py-3 text-right">Difference</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!page &&
+                  [0, 1, 2].map((i) => (
+                    <tr key={i}>
+                      <td colSpan={7} className="px-6 py-3">
+                        <div className="h-8 animate-pulse rounded-lg bg-slate-100" />
+                      </td>
+                    </tr>
+                  ))}
+                {page?.items.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-6 py-10 text-center text-muted"
+                    >
+                      No cash drawers yet. A drawer is started on a register
+                      (Registers → This register).
+                    </td>
+                  </tr>
+                )}
+                {page?.items.map((d) => (
+                  <tr
+                    key={d.id}
+                    onClick={() => show(d)}
+                    className="cursor-pointer hover:bg-slate-50"
+                  >
+                    <td className="px-6 py-3">
+                      <p className="font-semibold text-navy">
+                        {d.register_name}
+                      </p>
+                      <p className="text-xs text-muted">{d.branch_name}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p>{dateTime(d.opened_at)}</p>
+                      <p className="text-xs text-muted">{d.opened_by ?? "—"}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      {d.closed_at ? (
+                        <>
+                          <p>{dateTime(d.closed_at)}</p>
+                          <p className="text-xs text-muted">
+                            {d.closed_by ?? "—"}
+                          </p>
+                        </>
+                      ) : (
+                        <span className="rounded-full bg-teal/10 px-2.5 py-1 text-xs font-semibold text-teal">
+                          Open
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {money(d.opening_cash)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {money(d.expected_cash)}
+                    </td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {money(d.counted_cash)}
+                    </td>
+                    <td
+                      className={`px-6 py-3 text-right font-semibold tabular-nums ${d.difference === null ? "text-muted" : differenceTone(d.difference)}`}
+                    >
+                      {money(d.difference)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {page && page.total > PAGE && (
+            <div className="flex items-center justify-between px-6 py-4 text-sm">
+              <span className="text-muted">
+                {offset + 1}–{Math.min(offset + PAGE, page.total)} of{" "}
+                {page.total}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - PAGE))}
+                  className="h-9 rounded-xl px-3 font-semibold text-navy ring-1 ring-slate-200 disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  disabled={offset + PAGE >= page.total}
+                  onClick={() => setOffset(offset + PAGE)}
+                  className="h-9 rounded-xl px-3 font-semibold text-navy ring-1 ring-slate-200 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+      {open && <DrawerDetail drawer={open} onClose={() => setOpen(null)} />}
+    </ShopShell>
+  );
+}
+
+function DrawerDetail({
+  drawer,
+  onClose,
+}: {
+  drawer: Drawer;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const lines: [string, string][] = [
+    ["Starting cash", money(drawer.opening_cash)],
+    ["Paid in", money(drawer.pay_in)],
+    ["Paid out", money(drawer.pay_out)],
+    ["Expected", money(drawer.expected_cash)],
+    ["Counted", money(drawer.counted_cash)],
+  ];
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div className="dialog-in relative max-h-[90vh] w-full max-w-lg space-y-5 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div>
+          <h2 className="text-lg font-bold text-navy">
+            {drawer.register_name} · {drawer.branch_name}
+          </h2>
+          <p className="text-xs text-muted">
+            {dateTime(drawer.opened_at)} by {drawer.opened_by ?? "—"}
+            {drawer.closed_at
+              ? ` → ${dateTime(drawer.closed_at)} by ${drawer.closed_by ?? "—"}`
+              : " · still open"}
+          </p>
+        </div>
+        <dl className="divide-y divide-slate-100 text-sm">
+          {lines.map(([label, value]) => (
+            <div key={label} className="flex justify-between py-2">
+              <dt className="text-muted">{label}</dt>
+              <dd className="font-semibold tabular-nums text-navy">{value}</dd>
+            </div>
+          ))}
+          {drawer.difference !== null && (
+            <div className="flex justify-between py-2">
+              <dt className="font-semibold text-navy">Difference</dt>
+              <dd
+                className={`font-bold tabular-nums ${differenceTone(drawer.difference)}`}
+              >
+                {money(drawer.difference)}
+              </dd>
+            </div>
+          )}
+        </dl>
+        {drawer.note && (
+          <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-navy">
+            {drawer.note}
+          </p>
+        )}
+        <div>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+            Pay in / out
+          </h3>
+          {drawer.events.length === 0 ? (
+            <p className="text-sm text-muted">None.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {drawer.events.map((e) => (
+                <li
+                  key={e.id}
+                  className="flex items-start justify-between gap-4 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-navy">{e.note}</p>
+                    <p className="text-xs text-muted">
+                      {e.kind === "pay_in" ? "Pay in" : "Pay out"} ·{" "}
+                      {dateTime(e.created_at)} · {e.user_name ?? "—"}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-semibold tabular-nums text-navy">
+                    {money(e.amount)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <button
+          onClick={onClose}
+          className="h-10 w-full rounded-xl text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+        >
+          Close
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
