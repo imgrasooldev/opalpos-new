@@ -218,7 +218,7 @@ export function AppShell({
           onScroll={(e) => {
             navScroll[scrollKey] = e.currentTarget.scrollTop;
           }}
-          className="relative flex-1 overflow-y-auto px-4 py-4"
+          className="sidebar-scroll relative flex-1 overflow-y-auto py-4 pl-4 pr-2.5"
         >
           {navLoading && (
             <div className="space-y-2" aria-hidden="true">
