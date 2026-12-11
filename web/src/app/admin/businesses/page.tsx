@@ -7,6 +7,11 @@ import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, US_TIMEZONES } from "@/components/form-bits";
 import { SortTh, TablePager } from "@/components/data-table";
+import {
+  ALL_TIME,
+  DateRangePicker,
+  type DateRange,
+} from "@/components/date-range-picker";
 import { Icon } from "@/components/icons";
 import { StoreAddressPreview } from "@/components/store-address-preview";
 import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
@@ -56,6 +61,7 @@ function BusinessesView() {
   });
   const [pageNumber, setPageNumber] = useState(1);
   const [sort, setSort] = useState("-created");
+  const [joined, setJoined] = useState<DateRange>(ALL_TIME);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -72,6 +78,10 @@ function BusinessesView() {
     if (search.trim()) {
       query.set("search", search.trim());
     }
+    if (joined.from && joined.to) {
+      query.set("from", joined.from);
+      query.set("to", joined.to);
+    }
     if (status === "trialing" || status === "expired") {
       query.set("plan_status", status);
     } else if (status) {
@@ -81,7 +91,7 @@ function BusinessesView() {
       getJson<BusinessPage>(`businesses?${query}`).then(setPage);
     }, 250);
     return () => clearTimeout(timer);
-  }, [getJson, search, status, pageNumber, sort]);
+  }, [getJson, search, status, pageNumber, sort, joined]);
 
   async function toggle(business: BusinessRow) {
     setSavingId(business.id);
@@ -140,7 +150,7 @@ function BusinessesView() {
       }
     >
       <Card flush>
-        <div className="flex flex-col gap-4 border-b border-slate-100 px-6 pt-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col-reverse gap-4 border-b border-slate-100 px-6 pt-5">
           <div className="flex gap-6 overflow-x-auto">
             {tabs.map((tab) => (
               <button
@@ -168,20 +178,31 @@ function BusinessesView() {
               </button>
             ))}
           </div>
-          <div className="relative pb-4 lg:w-80">
-            <Icon
-              name="search"
-              className="pointer-events-none absolute left-3 top-[calc(50%-8px)] h-4 w-4 -translate-y-1/2 text-slate-400"
-            />
-            <input
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <DateRangePicker
+              value={joined}
+              onChange={(range) => {
+                setJoined(range);
                 setPageNumber(1);
               }}
-              placeholder="Search name, email, phone, owner"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+              allowAll
+              label="Joined"
             />
+            <div className="relative w-full sm:w-72">
+              <Icon
+                name="search"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPageNumber(1);
+                }}
+                placeholder="Search name, email, phone, owner"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+              />
+            </div>
           </div>
         </div>
 
