@@ -5,6 +5,7 @@ type Context = { params: Promise<{ path: string[] }> };
 /** Only these admin API paths can be reached from the browser. */
 const ID = "[0-9a-f-]{36}";
 const ALLOWED = [
+  /^dashboard-layout$/,
   /^auth\/me$/,
   /^stats$/,
   /^trends$/,
@@ -78,5 +79,6 @@ async function forward(
 
 export const GET = forward;
 export const PATCH = forward;
+export const PUT = forward;
 export const POST = forward;
 export const DELETE = forward;

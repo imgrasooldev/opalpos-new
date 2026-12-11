@@ -206,14 +206,47 @@ async def test_business_list_sorts_on_the_server(client: AsyncClient) -> None:
     assert (names(page), page["total"]) == (["Zulu Smoke"], 3)
 
 
-async def test_dashboard_trends_cover_each_range(client: AsyncClient) -> None:
+async def test_dashboard_trends_follow_the_date_range(client: AsyncClient) -> None:
     headers = await admin_headers(client)
     await register(client)
-    for range_, buckets in (("30d", 30), ("90d", 13), ("12m", 12)):
-        response = await client.get(f"/api/v1/admin/trends?range={range_}", headers=headers)
-        assert response.status_code == 200
+    today = datetime.now(UTC).date()
+    for days, unit, buckets in ((7, "day", 7), (30, "day", 30), (90, "week", None), (365, "month", None)):
+        start = today - timedelta(days=days - 1)
+        response = await client.get(f"/api/v1/admin/trends?from={start}&to={today}", headers=headers)
+        assert response.status_code == 200, response.text
         body = response.json()
-        assert len(body["points"]) == buckets
+        assert body["unit"] == unit
+        if buckets:
+            assert len(body["points"]) == buckets
+        assert body["points"][0]["start"] == str(start)
         assert body["current"]["signups"] >= 1
-        assert body["points"][-1]["signups"] >= 1
-    assert (await client.get("/api/v1/admin/trends?range=7y", headers=headers)).status_code == 422
+    default = (await client.get("/api/v1/admin/trends", headers=headers)).json()
+    assert len(default["points"]) == 30
+    bad = await client.get(
+        f"/api/v1/admin/trends?from={today}&to={today - timedelta(days=3)}", headers=headers
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "bad_range"
+    long = await client.get(
+        f"/api/v1/admin/trends?from={today - timedelta(days=900)}&to={today}", headers=headers
+    )
+    assert long.json()["error"]["code"] == "range_too_long"
+
+
+async def test_admin_saves_own_dashboard_layout(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    url = "/api/v1/admin/dashboard-layout"
+    assert (await client.get(url, headers=headers)).json() == {"widgets": None}
+    layout = {
+        "widgets": [
+            {"id": "signups", "size": "full", "hidden": False},
+            {"id": "plans", "size": "third", "hidden": True},
+        ]
+    }
+    assert (await client.put(url, headers=headers, json=layout)).status_code == 200
+    assert (await client.get(url, headers=headers)).json() == layout
+    assert (
+        await client.put(url, headers=headers, json={"widgets": [{"id": "Bad Id!", "size": "full"}]})
+    ).status_code == 422
+    await client.put(url, headers=headers, json={"widgets": None})
+    assert (await client.get(url, headers=headers)).json() == {"widgets": None}

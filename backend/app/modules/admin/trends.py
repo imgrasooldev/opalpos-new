@@ -1,20 +1,18 @@
-"""Platform trends for the admin dashboard charts: growth, use, money and support over a chosen range."""
+"""Platform trends for the admin dashboard charts: growth, use, money and support from one day to another."""
 
 from collections import Counter
 from collections.abc import Iterable
-from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from datetime import UTC, date, datetime
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.periods import Period, Unit, local_day, make_period, since, zone
 from app.modules.auth.models import RefreshToken, User
 from app.modules.billing.models import Payment, Plan, SubscriptionStatus
 from app.modules.business.models import Business
 from app.modules.support.models import Ticket
-
-TrendRange = Literal["30d", "90d", "12m"]
 
 
 class TrendPoint(BaseModel):
@@ -42,92 +40,54 @@ class PlanMix(BaseModel):
 
 
 class PlatformTrends(BaseModel):
-    range: TrendRange
+    start: date
+    end: date
+    unit: Unit
     points: list[TrendPoint]
     current: PeriodTotals
     previous: PeriodTotals
     plans: list[PlanMix]
 
 
-def _buckets(range_: TrendRange, today: date) -> list[date]:
-    """Start date of every bucket, oldest first: 30 days, 13 weeks (Mon) or 12 months."""
-    if range_ == "30d":
-        return [today - timedelta(days=offset) for offset in range(29, -1, -1)]
-    if range_ == "90d":
-        monday = today - timedelta(days=today.weekday())
-        return [monday - timedelta(weeks=offset) for offset in range(12, -1, -1)]
-    months: list[date] = []
-    year, month = today.year, today.month
-    for _ in range(12):
-        months.append(date(year, month, 1))
-        year, month = (year, month - 1) if month > 1 else (year - 1, 12)
-    return months[::-1]
-
-
-def _label(range_: TrendRange, start: date) -> str:
-    if range_ == "12m":
-        return start.strftime("%b %y") if start.month == 1 else start.strftime("%b")
-    return f"{start.strftime('%b')} {start.day}"
-
-
-def _day(value: datetime | date) -> date:
-    if isinstance(value, datetime):
-        aware = value if value.tzinfo else value.replace(tzinfo=UTC)
-        return aware.astimezone(UTC).date()
-    return value
-
-
-def _bucket_of(starts: list[date], day: date) -> int | None:
-    """Index of the last bucket that starts on or before the day."""
-    if day < starts[0]:
-        return None
-    index = 0
-    for i, start in enumerate(starts):
-        if start <= day:
-            index = i
-        else:
-            break
-    return index
-
-
-def _count(starts: list[date], days: Iterable[date]) -> Counter[int]:
+def _count(period: Period, days: Iterable[date]) -> Counter[int]:
     counts: Counter[int] = Counter()
     for day in days:
-        if (index := _bucket_of(starts, day)) is not None:
+        if (index := period.bucket(day)) is not None:
             counts[index] += 1
     return counts
 
 
 async def platform_trends(
-    session: AsyncSession, range_: TrendRange, now: datetime | None = None
+    session: AsyncSession, start: date | None, end: date | None, now: datetime | None = None
 ) -> PlatformTrends:
     now = now or datetime.now(UTC)
-    today = now.date()
-    starts = _buckets(range_, today)
-    span = today - starts[0] + timedelta(days=1)
-    prev_start = starts[0] - span
-    since = datetime.combine(prev_start, datetime.min.time(), tzinfo=UTC)
-    current_from = starts[0]
+    period = make_period(start, end, now.date())
+    utc = zone("UTC")
+    after = since(period, utc)
+
+    def day(value: datetime | date) -> date:
+        return local_day(value, utc)
 
     signup_days = [
-        _day(d)
-        for d in await session.scalars(select(Business.created_at).where(Business.created_at >= since))
+        day(d) for d in await session.scalars(select(Business.created_at).where(Business.created_at >= after))
     ]
     payments = [
-        (_day(day), cents)
-        for day, cents in (
+        (day(d), cents)
+        for d, cents in (
             await session.execute(
-                select(Payment.received_on, Payment.amount_cents).where(Payment.received_on >= prev_start)
+                select(Payment.received_on, Payment.amount_cents).where(
+                    Payment.received_on >= period.prev_start
+                )
             )
         ).all()
     ]
     opened_days = [
-        _day(d) for d in await session.scalars(select(Ticket.created_at).where(Ticket.created_at >= since))
+        day(d) for d in await session.scalars(select(Ticket.created_at).where(Ticket.created_at >= after))
     ]
     closed_days = [
-        _day(d)
+        day(d)
         for d in await session.scalars(
-            select(Ticket.closed_at).where(Ticket.closed_at.is_not(None), Ticket.closed_at >= since)
+            select(Ticket.closed_at).where(Ticket.closed_at.is_not(None), Ticket.closed_at >= after)
         )
         if d is not None
     ]
@@ -135,41 +95,41 @@ async def platform_trends(
         await session.execute(
             select(User.business_id, RefreshToken.created_at)
             .join(User, User.id == RefreshToken.user_id)
-            .where(RefreshToken.created_at >= datetime.combine(current_from, datetime.min.time(), tzinfo=UTC))
+            .where(RefreshToken.created_at >= after)
         )
     ).all()
 
-    signups = _count(starts, signup_days)
-    opened = _count(starts, opened_days)
-    closed = _count(starts, closed_days)
+    signups = _count(period, signup_days)
+    opened = _count(period, opened_days)
+    closed = _count(period, closed_days)
     collected: Counter[int] = Counter()
-    for day, cents in payments:
-        if (index := _bucket_of(starts, day)) is not None:
+    for d, cents in payments:
+        if (index := period.bucket(d)) is not None:
             collected[index] += cents
     active: dict[int, set[object]] = {}
     for business_id, created in logins:
-        if business_id is not None and (index := _bucket_of(starts, _day(created))) is not None:
+        if business_id is not None and (index := period.bucket(day(created))) is not None:
             active.setdefault(index, set()).add(business_id)
 
     points = [
         TrendPoint(
-            start=start,
-            label=_label(range_, start),
+            start=bucket_start,
+            label=period.label(i),
             signups=signups[i],
             active_shops=len(active.get(i, ())),
             collected_cents=collected[i],
             tickets_opened=opened[i],
             tickets_closed=closed[i],
         )
-        for i, start in enumerate(starts)
+        for i, bucket_start in enumerate(period.starts)
     ]
 
     def before(days: Iterable[date]) -> int:
-        return sum(1 for d in days if prev_start <= d < current_from)
+        return sum(1 for d in days if period.in_previous(d))
 
     previous = PeriodTotals(
         signups=before(signup_days),
-        collected_cents=sum(c for d, c in payments if prev_start <= d < current_from),
+        collected_cents=sum(c for d, c in payments if period.in_previous(d)),
         tickets_opened=before(opened_days),
         tickets_closed=before(closed_days),
     )
@@ -200,5 +160,11 @@ async def platform_trends(
             mix.trialing += count
 
     return PlatformTrends(
-        range=range_, points=points, current=current, previous=previous, plans=list(plans.values())
+        start=period.start,
+        end=period.end,
+        unit=period.unit,
+        points=points,
+        current=current,
+        previous=previous,
+        plans=list(plans.values()),
     )

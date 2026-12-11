@@ -1,11 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
-import { BarChart, BLUE, HBars, Legend, ROSE, TEAL } from "@/components/charts";
+import { BLUE, HBars, Legend, ROSE, TEAL } from "@/components/charts";
+import {
+  CustomizeButtons,
+  DashboardGrid,
+  DateRangePicker,
+  DEFAULT_RANGE,
+  rangeQuery,
+  rangeWords,
+  useDashboardLayout,
+  type DateRange,
+  type Slot,
+  type Widget,
+} from "@/components/dashboard-builder";
 import { Icon } from "@/components/icons";
+import { Change, PeriodBars, type Unit } from "@/components/trend-bits";
 
 import {
   AdminShell,
@@ -14,6 +27,7 @@ import {
   SUBSCRIPTION_LABELS,
   formatMoney,
   formatPhone,
+  sendAdmin,
   HEALTH_LEVELS,
   HealthScore,
   timeAgo,
@@ -30,12 +44,12 @@ export default function AdminDashboardPage() {
   const [recent, setRecent] = useState<BusinessPage | null>(null);
   const [suspended, setSuspended] = useState<BusinessPage | null>(null);
   const [health, setHealth] = useState<HealthPage | null>(null);
-  const [range, setRange] = useState<Range>("30d");
+  const [range, setRange] = useState<DateRange>(DEFAULT_RANGE);
   const [trends, setTrends] = useState<Trends | null>(null);
 
   useEffect(() => {
     let active = true;
-    getJson<Trends>(`trends?range=${range}`).then((data) => {
+    getJson<Trends>(`trends?${rangeQuery(range)}`).then((data) => {
       if (active) setTrends(data);
     });
     return () => {
@@ -60,28 +74,12 @@ export default function AdminDashboardPage() {
     ? Math.round((stats.businesses_active / stats.businesses_total) * 100)
     : 0;
 
-  return (
-    <AdminShell
-      admin={admin}
-      onLogout={logout}
-      active="/admin"
-      title={
-        admin ? `Welcome back, ${admin.name.split(" ")[0]}` : "SaaS Dashboard"
-      }
-      subtitle="Every shop on OpalPOS, at a glance."
-      breadcrumb={["Admin", "Dashboard"]}
-      actions={
-        <div className="flex gap-3">
-          <HeroStat label="New this week" value={stats?.new_businesses_7d} />
-          <HeroStat label="On trial" value={stats?.businesses_trialing} />
-          <HeroStat
-            label="Monthly revenue"
-            value={stats ? formatMoney(stats.mrr_cents) : undefined}
-          />
-        </div>
-      }
-    >
-      <div className="space-y-6">
+  const widgets: Widget[] = [
+    {
+      id: "key-numbers",
+      title: "Key numbers",
+      size: "full",
+      render: () => (
         <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
           <StatTile
             label="Businesses"
@@ -121,312 +119,332 @@ export default function AdminDashboardPage() {
             }
           />
         </div>
+      ),
+    },
+    {
+      id: "signups",
+      title: "Sign-ups",
+      size: "half",
+      render: () => (
+        <Card
+          title="Sign-ups"
+          subtitle="New businesses in this period"
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold text-navy">Trends</h2>
-            <p className="text-xs text-muted">
-              Point at a bar to see its numbers. Changes are against the{" "}
-              {RANGE_WORDS[range].replace("in the last", "")} before.
-            </p>
-          </div>
-          <div
-            role="group"
-            aria-label="Time range"
-            className="inline-flex rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200"
-          >
-            {(Object.keys(RANGE_LABELS) as Range[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={range === key}
-                onClick={() => setRange(key)}
-                className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
-                  range === key
-                    ? "bg-accent text-white shadow"
-                    : "text-muted hover:text-navy"
-                }`}
-              >
-                {RANGE_LABELS[key]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card
-            title="Sign-ups"
-            subtitle={`New businesses ${RANGE_WORDS[range]}`}
-            className="lg:col-span-2"
-            toolbar={
-              trends && (
-                <Change
-                  now={trends.current.signups}
-                  before={trends.previous.signups}
-                  range={range}
-                />
-              )
-            }
-          >
-            <TrendBars
-              trends={trends}
-              name="Sign-ups"
-              pick={(p) => p.signups}
-            />
-          </Card>
-
-          <Card title="Business status" subtitle="Active vs suspended">
-            <Donut
-              active={stats?.businesses_active ?? 0}
-              suspended={stats?.businesses_suspended ?? 0}
-            />
-          </Card>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card
-            title="Shops in use"
-            subtitle={`Shops where someone logged in, per ${range === "30d" ? "day" : range === "90d" ? "week" : "month"}`}
-            toolbar={
-              trends && (
-                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-navy">
-                  Latest: {trends.points.at(-1)?.active_shops ?? 0}
-                </span>
-              )
-            }
-          >
-            <TrendBars
-              trends={trends}
-              name="Shops in use"
-              pick={(p) => p.active_shops}
-            />
-          </Card>
-          <Card
-            title="Money collected"
-            subtitle={`Payments received ${RANGE_WORDS[range]}`}
-            toolbar={
-              trends && (
-                <Change
-                  now={trends.current.collected_cents}
-                  before={trends.previous.collected_cents}
-                  range={range}
-                  money
-                />
-              )
-            }
-          >
-            <TrendBars
-              trends={trends}
-              name="Collected"
-              pick={(p) => p.collected_cents}
-              format={money}
-            />
-          </Card>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card
-            title="Support load"
-            subtitle="Tickets opened and closed"
-            toolbar={
-              trends && (
-                <Legend
-                  items={[
-                    [`Opened · ${trends.current.tickets_opened}`, BLUE],
-                    [`Closed · ${trends.current.tickets_closed}`, TEAL],
-                  ]}
-                />
-              )
-            }
-          >
-            <TrendBars
-              trends={trends}
-              series={[
-                ["Opened", BLUE, (p) => p.tickets_opened],
-                ["Closed", TEAL, (p) => p.tickets_closed],
-              ]}
-            />
-          </Card>
-          <Card
-            title="Monthly revenue by plan"
-            subtitle="Paying shops on each plan; trials shown beside"
-            toolbar={
-              stats && (
-                <span className="rounded-lg bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
-                  {money(stats.mrr_cents)} / month
-                </span>
-              )
-            }
-          >
-            {!trends ? (
-              <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
-            ) : trends.plans.length === 0 ? (
-              <p className="py-12 text-center text-sm text-muted">
-                No shop is on a plan yet.
-              </p>
-            ) : (
-              <HBars
+          toolbar={
+            trends && (
+              <Change
+                now={trends.current.signups}
+                before={trends.previous.signups}
+                words={words}
+              />
+            )
+          }
+        >
+          <PeriodBars data={trends} name="Sign-ups" pick={(p) => p.signups} />
+        </Card>
+      ),
+    },
+    {
+      id: "business-status",
+      title: "Business status",
+      size: "third",
+      render: () => (
+        <Card title="Business status" subtitle="Active vs suspended">
+          <Donut
+            active={stats?.businesses_active ?? 0}
+            suspended={stats?.businesses_suspended ?? 0}
+          />
+        </Card>
+      ),
+    },
+    {
+      id: "shops-in-use",
+      title: "Shops in use",
+      size: "third",
+      render: () => (
+        <Card
+          title="Shops in use"
+          subtitle={`Shops where someone logged in, per ${trends?.unit ?? "day"}`}
+          toolbar={
+            trends && (
+              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-navy">
+                Latest: {trends.points.at(-1)?.active_shops ?? 0}
+              </span>
+            )
+          }
+        >
+          <PeriodBars
+            data={trends}
+            name="Shops in use"
+            pick={(p) => p.active_shops}
+          />
+        </Card>
+      ),
+    },
+    {
+      id: "money-collected",
+      title: "Money collected",
+      size: "half",
+      render: () => (
+        <Card
+          title="Money collected"
+          subtitle="Payments received in this period"
+          toolbar={
+            trends && (
+              <Change
+                now={trends.current.collected_cents}
+                before={trends.previous.collected_cents}
+                words={words}
                 format={money}
-                rows={trends.plans.map((plan) => ({
-                  label: plan.plan,
-                  value: plan.mrr_cents,
-                  note: `${plan.paying} paying · ${plan.trialing} on trial`,
-                }))}
               />
-            )}
-          </Card>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card
-            title="Shops by plan status"
-            subtitle="Where every shop stands today"
-          >
-            {!stats ? (
-              <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
-            ) : (
-              <HBars
-                rows={STATUS_ROWS.map(([status, color]) => ({
-                  label: SUBSCRIPTION_LABELS[status],
-                  value: stats.status_counts?.[status] ?? 0,
-                  color,
-                  href:
-                    status === "trialing" || status === "expired"
-                      ? `/admin/businesses?status=${status}`
-                      : undefined,
-                }))}
+            )
+          }
+        >
+          <PeriodBars
+            data={trends}
+            name="Collected"
+            pick={(p) => p.collected_cents}
+            format={money}
+          />
+        </Card>
+      ),
+    },
+    {
+      id: "support-load",
+      title: "Support load",
+      size: "half",
+      render: () => (
+        <Card
+          title="Support load"
+          subtitle="Tickets opened and closed"
+          toolbar={
+            trends && (
+              <Legend
+                items={[
+                  [`Opened · ${trends.current.tickets_opened}`, BLUE],
+                  [`Closed · ${trends.current.tickets_closed}`, TEAL],
+                ]}
               />
-            )}
-          </Card>
-          <Card
-            title="Trials"
-            subtitle="Free trials running and ending soon"
-            className="lg:col-span-2"
-          >
-            {!stats ? (
-              <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <TrialFact
-                  label="On trial now"
-                  value={stats.businesses_trialing}
-                />
-                <TrialFact
-                  label="Ending in 3 days"
-                  value={stats.trials_ending_3d}
-                  tone={stats.trials_ending_3d ? "warn" : undefined}
-                />
-                <TrialFact
-                  label="Ended without paying"
-                  value={stats.businesses_expired}
-                  tone={stats.businesses_expired ? "bad" : undefined}
-                />
-                <p className="text-xs text-muted sm:col-span-3">
-                  Trial conversion and churn by month are under{" "}
-                  <Link
-                    href="/admin/reports"
-                    className="font-semibold text-accent hover:underline"
-                  >
-                    Reports
-                  </Link>
-                  .
-                </p>
-              </div>
-            )}
-          </Card>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-3">
-          <Card
-            title="Recent sign-ups"
-            subtitle="Newest shops first"
-            className="lg:col-span-2"
-            flush
-            toolbar={
-              <Link
-                href="/admin/businesses"
-                className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
-              >
-                View all
-                <Icon name="arrowRight" className="h-4 w-4" />
-              </Link>
-            }
-          >
-            <ul className="divide-y divide-slate-100">
-              {recent?.items.map((b) => (
-                <li key={b.id} className="flex items-center gap-4 px-6 py-3.5">
+            )
+          }
+        >
+          <PeriodBars
+            data={trends}
+            series={[
+              ["Opened", BLUE, (p) => p.tickets_opened],
+              ["Closed", TEAL, (p) => p.tickets_closed],
+            ]}
+          />
+        </Card>
+      ),
+    },
+    {
+      id: "revenue-by-plan",
+      title: "Monthly revenue by plan",
+      size: "half",
+      render: () => (
+        <Card
+          title="Monthly revenue by plan"
+          subtitle="Paying shops on each plan; trials shown beside"
+          toolbar={
+            stats && (
+              <span className="rounded-lg bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
+                {money(stats.mrr_cents)} / month
+              </span>
+            )
+          }
+        >
+          {!trends ? (
+            <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+          ) : trends.plans.length === 0 ? (
+            <p className="py-12 text-center text-sm text-muted">
+              No shop is on a plan yet.
+            </p>
+          ) : (
+            <HBars
+              format={money}
+              rows={trends.plans.map((plan) => ({
+                label: plan.plan,
+                value: plan.mrr_cents,
+                note: `${plan.paying} paying · ${plan.trialing} on trial`,
+              }))}
+            />
+          )}
+        </Card>
+      ),
+    },
+    {
+      id: "plan-status",
+      title: "Shops by plan status",
+      size: "third",
+      render: () => (
+        <Card
+          title="Shops by plan status"
+          subtitle="Where every shop stands today"
+        >
+          {!stats ? (
+            <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+          ) : (
+            <HBars
+              rows={STATUS_ROWS.map(([status, color]) => ({
+                label: SUBSCRIPTION_LABELS[status],
+                value: stats.status_counts?.[status] ?? 0,
+                color,
+                href:
+                  status === "trialing" || status === "expired"
+                    ? `/admin/businesses?status=${status}`
+                    : undefined,
+              }))}
+            />
+          )}
+        </Card>
+      ),
+    },
+    {
+      id: "trials",
+      title: "Trials",
+      size: "third",
+      render: () => (
+        <Card title="Trials" subtitle="Free trials running and ending soon">
+          {!stats ? (
+            <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TrialFact
+                label="On trial now"
+                value={stats.businesses_trialing}
+              />
+              <TrialFact
+                label="Ending in 3 days"
+                value={stats.trials_ending_3d}
+                tone={stats.trials_ending_3d ? "warn" : undefined}
+              />
+              <TrialFact
+                label="Ended without paying"
+                value={stats.businesses_expired}
+                tone={stats.businesses_expired ? "bad" : undefined}
+              />
+              <p className="text-xs text-muted sm:col-span-3">
+                Trial conversion and churn by month are under{" "}
+                <Link
+                  href="/admin/reports"
+                  className="font-semibold text-accent hover:underline"
+                >
+                  Reports
+                </Link>
+                .
+              </p>
+            </div>
+          )}
+        </Card>
+      ),
+    },
+    {
+      id: "needs-attention",
+      title: "Needs attention",
+      size: "third",
+      render: () => (
+        <Card title="Needs attention" subtitle="Suspended shops">
+          {suspended && suspended.items.length === 0 ? (
+            <div className="flex flex-col items-center py-6 text-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal/10 text-teal">
+                <Icon name="check" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-navy">
+                All shops are active
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Nothing to look at right now.
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-3">
+              {suspended?.items.map((b) => (
+                <li
+                  key={b.id}
+                  className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"
+                >
                   <BusinessAvatar name={b.name} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-navy">{b.name}</p>
+                    <p className="truncate text-sm font-semibold text-navy">
+                      {b.name}
+                    </p>
                     <p className="truncate text-xs text-muted">
-                      {b.owner_name}
-                      {b.owner_username && ` · @${b.owner_username}`}
+                      {b.email ?? formatPhone(b.phone) ?? "No contact"}
                     </p>
                   </div>
-                  <span className="hidden text-xs text-muted sm:block">
-                    {timeAgo(b.created_at)}
-                  </span>
-                  <StatusPill active={b.is_active} />
                 </li>
               ))}
-              {recent && recent.items.length === 0 && (
-                <li className="px-6 py-12 text-center text-sm text-muted">
-                  No shops have signed up yet.
-                </li>
+              {suspended && suspended.total > suspended.items.length && (
+                <Link
+                  href="/admin/businesses?status=suspended"
+                  className="block text-center text-sm font-semibold text-accent hover:underline"
+                >
+                  See all {suspended.total}
+                </Link>
               )}
-              {!recent &&
-                [0, 1, 2].map((i) => (
-                  <li key={i} className="px-6 py-3.5">
-                    <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
-                  </li>
-                ))}
             </ul>
-          </Card>
+          )}
+        </Card>
+      ),
+    },
+    {
+      id: "recent-signups",
+      title: "Recent sign-ups",
+      size: "third",
+      render: () => (
+        <Card
+          title="Recent sign-ups"
+          subtitle="Newest shops first"
 
-          <Card title="Needs attention" subtitle="Suspended shops">
-            {suspended && suspended.items.length === 0 ? (
-              <div className="flex flex-col items-center py-6 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal/10 text-teal">
-                  <Icon name="check" />
+          flush
+          toolbar={
+            <Link
+              href="/admin/businesses"
+              className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
+            >
+              View all
+              <Icon name="arrowRight" className="h-4 w-4" />
+            </Link>
+          }
+        >
+          <ul className="divide-y divide-slate-100">
+            {recent?.items.map((b) => (
+              <li key={b.id} className="flex items-center gap-4 px-6 py-3.5">
+                <BusinessAvatar name={b.name} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-navy">{b.name}</p>
+                  <p className="truncate text-xs text-muted">
+                    {b.owner_name}
+                    {b.owner_username && ` · @${b.owner_username}`}
+                  </p>
+                </div>
+                <span className="hidden text-xs text-muted sm:block">
+                  {timeAgo(b.created_at)}
                 </span>
-                <p className="mt-3 text-sm font-semibold text-navy">
-                  All shops are active
-                </p>
-                <p className="mt-1 text-xs text-muted">
-                  Nothing to look at right now.
-                </p>
-              </div>
-            ) : (
-              <ul className="space-y-3">
-                {suspended?.items.map((b) => (
-                  <li
-                    key={b.id}
-                    className="flex items-center gap-3 rounded-xl bg-slate-50 p-3"
-                  >
-                    <BusinessAvatar name={b.name} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-navy">
-                        {b.name}
-                      </p>
-                      <p className="truncate text-xs text-muted">
-                        {b.email ?? formatPhone(b.phone) ?? "No contact"}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-                {suspended && suspended.total > suspended.items.length && (
-                  <Link
-                    href="/admin/businesses?status=suspended"
-                    className="block text-center text-sm font-semibold text-accent hover:underline"
-                  >
-                    See all {suspended.total}
-                  </Link>
-                )}
-              </ul>
+                <StatusPill active={b.is_active} />
+              </li>
+            ))}
+            {recent && recent.items.length === 0 && (
+              <li className="px-6 py-12 text-center text-sm text-muted">
+                No shops have signed up yet.
+              </li>
             )}
-          </Card>
-        </div>
-
+            {!recent &&
+              [0, 1, 2].map((i) => (
+                <li key={i} className="px-6 py-3.5">
+                  <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
+                </li>
+              ))}
+          </ul>
+        </Card>
+      ),
+    },
+    {
+      id: "shops-at-risk",
+      title: "Shops at risk",
+      size: "full",
+      render: () => (
         <Card
           title="Shops at risk"
           subtitle="Little or no use lately: worth a call before they leave"
@@ -479,10 +497,78 @@ export default function AdminDashboardPage() {
             ))}
           </ul>
         </Card>
+      ),
+    },
+  ];
+
+  widgets.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+
+  const loadLayout = useCallback(
+    () => getJson<{ widgets: Slot[] | null }>("dashboard-layout"),
+    [getJson],
+  );
+  const saveLayout = useCallback(async (slots: Slot[] | null) => {
+    const { error } = await sendAdmin("PUT", "dashboard-layout", {
+      widgets: slots,
+    });
+    return error;
+  }, []);
+  const layout = useDashboardLayout(widgets, loadLayout, saveLayout);
+  const words = rangeWords(range);
+
+  return (
+    <AdminShell
+      admin={admin}
+      onLogout={logout}
+      active="/admin"
+      title={
+        admin ? `Welcome back, ${admin.name.split(" ")[0]}` : "SaaS Dashboard"
+      }
+      subtitle="Every shop on OpalPOS, at a glance."
+      breadcrumb={["Admin", "Dashboard"]}
+      actions={
+        <div className="flex gap-3">
+          <HeroStat label="New this week" value={stats?.new_businesses_7d} />
+          <HeroStat label="On trial" value={stats?.businesses_trialing} />
+          <HeroStat
+            label="Monthly revenue"
+            value={stats ? formatMoney(stats.mrr_cents) : undefined}
+          />
+        </div>
+      }
+    >
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <DateRangePicker value={range} onChange={setRange} />
+          <CustomizeButtons widgets={widgets} layout={layout} />
+        </div>
+        {layout.editing && (
+          <p className="rounded-xl bg-accent/5 px-4 py-3 text-sm text-navy ring-1 ring-accent/20">
+            Drag a card to move it, or use the arrows. Pick a width or hide a
+            card, then press Save layout.
+          </p>
+        )}
+        <DashboardGrid widgets={widgets} layout={layout} />
       </div>
     </AdminShell>
   );
 }
+
+/** The default order: rows of 6 columns (⅓ = 2, ½ = 3, full = 6). */
+const ORDER = [
+  "key-numbers",
+  "signups",
+  "money-collected",
+  "shops-in-use",
+  "business-status",
+  "plan-status",
+  "support-load",
+  "revenue-by-plan",
+  "trials",
+  "needs-attention",
+  "recent-signups",
+  "shops-at-risk",
+];
 
 const STATUS_ROWS: [SubscriptionStatus, string][] = [
   ["trialing", BLUE],
@@ -529,20 +615,6 @@ function HeroStat({
   );
 }
 
-type Range = "30d" | "90d" | "12m";
-
-const RANGE_LABELS: Record<Range, string> = {
-  "30d": "30 days",
-  "90d": "90 days",
-  "12m": "12 months",
-};
-
-const RANGE_WORDS: Record<Range, string> = {
-  "30d": "in the last 30 days",
-  "90d": "in the last 90 days",
-  "12m": "in the last 12 months",
-};
-
 type TrendPoint = {
   start: string;
   label: string;
@@ -561,7 +633,9 @@ type Totals = {
 };
 
 type Trends = {
-  range: Range;
+  start: string;
+  end: string;
+  unit: Unit;
   points: TrendPoint[];
   current: Totals;
   previous: Totals;
@@ -574,98 +648,6 @@ type Trends = {
 };
 
 const money = (cents: number) => formatMoney(cents);
-const count = (value: number) => value.toLocaleString("en-US");
-
-/** Bars over the chosen range: one measure, or several side by side. */
-function TrendBars({
-  trends,
-  name,
-  pick,
-  series,
-  format = count,
-}: {
-  trends: Trends | null;
-  name?: string;
-  pick?: (point: TrendPoint) => number;
-  series?: [string, string, (point: TrendPoint) => number][];
-  format?: (value: number) => string;
-}) {
-  if (!trends) {
-    return <div className="h-56 animate-pulse rounded-xl bg-slate-100" />;
-  }
-  const lines = series ?? [[name ?? "", BLUE, pick ?? (() => 0)]];
-  const points = trends.points;
-  return (
-    <BarChart
-      labels={points.map((p) => p.label)}
-      series={lines.map(([label, color, get]) => ({
-        name: label,
-        color,
-        values: points.map(get),
-      }))}
-      format={format}
-      labelEvery={trends.range === "30d" ? 5 : trends.range === "90d" ? 2 : 1}
-      tooltipTitle={(i) => {
-        const start = new Date(`${points[i].start}T00:00:00`);
-        if (trends.range === "12m") {
-          return start.toLocaleDateString("en-US", {
-            month: "long",
-            year: "numeric",
-          });
-        }
-        const day = start.toLocaleDateString("en-US", {
-          weekday: trends.range === "30d" ? "short" : undefined,
-          month: "short",
-          day: "numeric",
-        });
-        return trends.range === "90d" ? `Week of ${day}` : day;
-      }}
-    />
-  );
-}
-
-/** "+25% vs previous 30 days": the period total against the one before it. */
-function Change({
-  now,
-  before,
-  range,
-  money: isMoney = false,
-}: {
-  now: number;
-  before: number;
-  range: Range;
-  money?: boolean;
-}) {
-  const total = isMoney ? money(now) : count(now);
-  const span = RANGE_LABELS[range];
-  if (!before) {
-    return (
-      <span
-        className="rounded-lg bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent"
-        title={`Nothing in the ${span} before`}
-      >
-        {total}
-      </span>
-    );
-  }
-  const change = Math.round(((now - before) / before) * 100);
-  const up = change >= 0;
-  return (
-    <span
-      className="inline-flex items-center gap-2 text-xs font-semibold"
-      title={`${isMoney ? money(before) : count(before)} in the ${span} before`}
-    >
-      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-navy">
-        {total}
-      </span>
-      <span
-        className={`rounded-lg px-2 py-1 ${up ? "bg-teal/10 text-teal" : "bg-rose-50 text-rose-600"}`}
-      >
-        {up ? "▲" : "▼"} {Math.abs(change)}%
-      </span>
-    </span>
-  );
-}
 
 /** Ring chart of active vs suspended businesses. */
 function Donut({ active, suspended }: { active: number; suspended: number }) {

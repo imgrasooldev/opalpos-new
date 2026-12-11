@@ -4,8 +4,9 @@ import enum
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, TimestampMixin
@@ -26,6 +27,8 @@ class User(IdMixin, TimestampMixin, Base):
         UniqueConstraint("business_id", "pin_hash", name="uq_users_business_pin"),
     )
 
+    # Their own dashboard: card order, sizes and hidden cards (None = the default layout).
+    dashboard_layout: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
     business_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
     )
