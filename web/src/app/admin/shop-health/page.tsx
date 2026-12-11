@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SortTh, TablePager } from "@/components/data-table";
 import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
@@ -30,6 +31,7 @@ export default function ShopHealthPage() {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("score");
   const [data, setData] = useState<HealthPage | null>(null);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function ShopHealthPage() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page) });
+    const query = new URLSearchParams({ page: String(page), sort });
     if (level) query.set("level", level);
     if (q.trim()) query.set("q", q.trim());
     getJson<HealthPage>(`shop-health?${query}`).then((result) => {
@@ -51,7 +53,12 @@ export default function ShopHealthPage() {
     return () => {
       active = false;
     };
-  }, [level, q, page, getJson]);
+  }, [level, q, page, sort, getJson]);
+
+  function sortBy(next: string) {
+    setSort(next);
+    setPage(1);
+  }
 
   const total = data
     ? data.counts.high + data.counts.medium + data.counts.healthy
@@ -110,16 +117,47 @@ export default function ShopHealthPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
               <tr>
-                <th className="px-6 py-3 font-semibold">Shop</th>
-                <th className="px-6 py-3 font-semibold">Health</th>
+                <SortTh
+                  label="Shop"
+                  field="name"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="Health"
+                  field="score"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
                 <th className="px-6 py-3 font-semibold">Why</th>
-                <th className="px-6 py-3 font-semibold">Last used</th>
-                <th className="px-6 py-3 text-right font-semibold">
-                  Days used (14)
-                </th>
-                <th className="px-6 py-3 text-right font-semibold">
-                  People active (7d)
-                </th>
+                <SortTh
+                  label="Last used"
+                  field="last_seen"
+                  firstDescending
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="Days used (14)"
+                  field="active_days"
+                  firstDescending
+                  align="right"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 text-right font-semibold"
+                />
+                <SortTh
+                  label="People active (7d)"
+                  field="users"
+                  firstDescending
+                  align="right"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 text-right font-semibold"
+                />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -187,36 +225,19 @@ export default function ShopHealthPage() {
           </table>
         </div>
 
-        {data && data.pages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-            <span className="text-muted">
-              {data.total} shops · page {data.page} of {data.pages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-                className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= data.pages}
-                onClick={() => setPage((p) => p + 1)}
-                className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {data && (
+          <TablePager
+            page={page}
+            pageSize={50}
+            total={data.total}
+            onPage={setPage}
+          />
         )}
       </Card>
       <p className="mt-4 text-xs text-muted">
-        Score out of 100 from the last 14 days: how recently and how often the shop
-        signed in, how many of its people use it, overdue bills and open tickets.
-        Sales will count once the POS is selling.
+        Score out of 100 from the last 14 days: how recently and how often the
+        shop signed in, how many of its people use it, overdue bills and open
+        tickets. Sales will count once the POS is selling.
       </p>
     </AdminShell>
   );

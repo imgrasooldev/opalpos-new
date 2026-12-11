@@ -7,6 +7,7 @@ const ID = "[0-9a-f-]{36}";
 const ALLOWED = [
   /^auth\/me$/,
   /^stats$/,
+  /^trends$/,
   /^search$/,
   /^shop-health$/,
   /^emails$/,

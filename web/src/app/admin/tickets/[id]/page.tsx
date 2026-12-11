@@ -52,8 +52,8 @@ function AdminTicketView() {
     getJson<Assignee[]>("tickets/assignees").then(
       (list) => active && setPeople(list ?? []),
     );
-    getJson<ReadyReply[]>("tickets/replies").then(
-      (list) => active && setReadyReplies(list ?? []),
+    getJson<{ items: ReadyReply[] }>("tickets/replies?page_size=100").then(
+      (list) => active && setReadyReplies(list?.items ?? []),
     );
     const timer = window.setInterval(load, 30_000);
     return () => {

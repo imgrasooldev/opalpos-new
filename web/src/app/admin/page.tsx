@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
-import { BLUE, HBars, ROSE, TEAL } from "@/components/charts";
+import { BarChart, BLUE, HBars, Legend, ROSE, TEAL } from "@/components/charts";
 import { Icon } from "@/components/icons";
 
 import {
@@ -30,6 +30,18 @@ export default function AdminDashboardPage() {
   const [recent, setRecent] = useState<BusinessPage | null>(null);
   const [suspended, setSuspended] = useState<BusinessPage | null>(null);
   const [health, setHealth] = useState<HealthPage | null>(null);
+  const [range, setRange] = useState<Range>("30d");
+  const [trends, setTrends] = useState<Trends | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getJson<Trends>(`trends?range=${range}`).then((data) => {
+      if (active) setTrends(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [getJson, range]);
 
   useEffect(() => {
     getJson<Stats>("stats").then(setStats);
@@ -110,18 +122,57 @@ export default function AdminDashboardPage() {
           />
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-navy">Trends</h2>
+            <p className="text-xs text-muted">
+              Point at a bar to see its numbers. Changes are against the{" "}
+              {RANGE_WORDS[range].replace("in the last", "")} before.
+            </p>
+          </div>
+          <div
+            role="group"
+            aria-label="Time range"
+            className="inline-flex rounded-xl bg-white p-1 shadow-sm ring-1 ring-slate-200"
+          >
+            {(Object.keys(RANGE_LABELS) as Range[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={range === key}
+                onClick={() => setRange(key)}
+                className={`rounded-lg px-3.5 py-1.5 text-sm font-semibold transition ${
+                  range === key
+                    ? "bg-accent text-white shadow"
+                    : "text-muted hover:text-navy"
+                }`}
+              >
+                {RANGE_LABELS[key]}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="grid gap-6 lg:grid-cols-3">
           <Card
             title="Sign-ups"
-            subtitle="New businesses per day, last 14 days"
+            subtitle={`New businesses ${RANGE_WORDS[range]}`}
             className="lg:col-span-2"
             toolbar={
-              <span className="rounded-lg bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
-                {series.reduce((a, b) => a + b, 0)} in 14 days
-              </span>
+              trends && (
+                <Change
+                  now={trends.current.signups}
+                  before={trends.previous.signups}
+                  range={range}
+                />
+              )
             }
           >
-            <AreaChart days={days} />
+            <TrendBars
+              trends={trends}
+              name="Sign-ups"
+              pick={(p) => p.signups}
+            />
           </Card>
 
           <Card title="Business status" subtitle="Active vs suspended">
@@ -129,6 +180,100 @@ export default function AdminDashboardPage() {
               active={stats?.businesses_active ?? 0}
               suspended={stats?.businesses_suspended ?? 0}
             />
+          </Card>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card
+            title="Shops in use"
+            subtitle={`Shops where someone logged in, per ${range === "30d" ? "day" : range === "90d" ? "week" : "month"}`}
+            toolbar={
+              trends && (
+                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-semibold text-navy">
+                  Latest: {trends.points.at(-1)?.active_shops ?? 0}
+                </span>
+              )
+            }
+          >
+            <TrendBars
+              trends={trends}
+              name="Shops in use"
+              pick={(p) => p.active_shops}
+            />
+          </Card>
+          <Card
+            title="Money collected"
+            subtitle={`Payments received ${RANGE_WORDS[range]}`}
+            toolbar={
+              trends && (
+                <Change
+                  now={trends.current.collected_cents}
+                  before={trends.previous.collected_cents}
+                  range={range}
+                  money
+                />
+              )
+            }
+          >
+            <TrendBars
+              trends={trends}
+              name="Collected"
+              pick={(p) => p.collected_cents}
+              format={money}
+            />
+          </Card>
+        </div>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card
+            title="Support load"
+            subtitle="Tickets opened and closed"
+            toolbar={
+              trends && (
+                <Legend
+                  items={[
+                    [`Opened · ${trends.current.tickets_opened}`, BLUE],
+                    [`Closed · ${trends.current.tickets_closed}`, TEAL],
+                  ]}
+                />
+              )
+            }
+          >
+            <TrendBars
+              trends={trends}
+              series={[
+                ["Opened", BLUE, (p) => p.tickets_opened],
+                ["Closed", TEAL, (p) => p.tickets_closed],
+              ]}
+            />
+          </Card>
+          <Card
+            title="Monthly revenue by plan"
+            subtitle="Paying shops on each plan; trials shown beside"
+            toolbar={
+              stats && (
+                <span className="rounded-lg bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
+                  {money(stats.mrr_cents)} / month
+                </span>
+              )
+            }
+          >
+            {!trends ? (
+              <div className="h-48 animate-pulse rounded-xl bg-slate-100" />
+            ) : trends.plans.length === 0 ? (
+              <p className="py-12 text-center text-sm text-muted">
+                No shop is on a plan yet.
+              </p>
+            ) : (
+              <HBars
+                format={money}
+                rows={trends.plans.map((plan) => ({
+                  label: plan.plan,
+                  value: plan.mrr_cents,
+                  note: `${plan.paying} paying · ${plan.trialing} on trial`,
+                }))}
+              />
+            )}
           </Card>
         </div>
 
@@ -384,89 +529,141 @@ function HeroStat({
   );
 }
 
-/** Smooth area chart with gradient fill; one point per day. */
-function AreaChart({ days }: { days: { day: string; count: number }[] }) {
-  if (days.length < 2) {
+type Range = "30d" | "90d" | "12m";
+
+const RANGE_LABELS: Record<Range, string> = {
+  "30d": "30 days",
+  "90d": "90 days",
+  "12m": "12 months",
+};
+
+const RANGE_WORDS: Record<Range, string> = {
+  "30d": "in the last 30 days",
+  "90d": "in the last 90 days",
+  "12m": "in the last 12 months",
+};
+
+type TrendPoint = {
+  start: string;
+  label: string;
+  signups: number;
+  active_shops: number;
+  collected_cents: number;
+  tickets_opened: number;
+  tickets_closed: number;
+};
+
+type Totals = {
+  signups: number;
+  collected_cents: number;
+  tickets_opened: number;
+  tickets_closed: number;
+};
+
+type Trends = {
+  range: Range;
+  points: TrendPoint[];
+  current: Totals;
+  previous: Totals;
+  plans: {
+    plan: string;
+    paying: number;
+    trialing: number;
+    mrr_cents: number;
+  }[];
+};
+
+const money = (cents: number) => formatMoney(cents);
+const count = (value: number) => value.toLocaleString("en-US");
+
+/** Bars over the chosen range: one measure, or several side by side. */
+function TrendBars({
+  trends,
+  name,
+  pick,
+  series,
+  format = count,
+}: {
+  trends: Trends | null;
+  name?: string;
+  pick?: (point: TrendPoint) => number;
+  series?: [string, string, (point: TrendPoint) => number][];
+  format?: (value: number) => string;
+}) {
+  if (!trends) {
     return <div className="h-56 animate-pulse rounded-xl bg-slate-100" />;
   }
-  const width = 640;
-  const height = 220;
-  const top = 16;
-  const bottom = 28;
-  const max = Math.max(1, ...days.map((d) => d.count));
-  const x = (i: number) => (i / (days.length - 1)) * width;
-  const y = (v: number) => top + (1 - v / max) * (height - top - bottom);
-  const points = days.map((d, i) => [x(i), y(d.count)] as const);
-  const line = points
-    .map(([px, py], i) => {
-      if (i === 0) {
-        return `M${px},${py}`;
-      }
-      const [qx, qy] = points[i - 1];
-      const mid = (qx + px) / 2;
-      return `C${mid},${qy} ${mid},${py} ${px},${py}`;
-    })
-    .join(" ");
-  const base = height - bottom;
-
+  const lines = series ?? [[name ?? "", BLUE, pick ?? (() => 0)]];
+  const points = trends.points;
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      className="h-auto w-full overflow-visible"
+    <BarChart
+      labels={points.map((p) => p.label)}
+      series={lines.map(([label, color, get]) => ({
+        name: label,
+        color,
+        values: points.map(get),
+      }))}
+      format={format}
+      labelEvery={trends.range === "30d" ? 5 : trends.range === "90d" ? 2 : 1}
+      tooltipTitle={(i) => {
+        const start = new Date(`${points[i].start}T00:00:00`);
+        if (trends.range === "12m") {
+          return start.toLocaleDateString("en-US", {
+            month: "long",
+            year: "numeric",
+          });
+        }
+        const day = start.toLocaleDateString("en-US", {
+          weekday: trends.range === "30d" ? "short" : undefined,
+          month: "short",
+          day: "numeric",
+        });
+        return trends.range === "90d" ? `Week of ${day}` : day;
+      }}
+    />
+  );
+}
+
+/** "+25% vs previous 30 days": the period total against the one before it. */
+function Change({
+  now,
+  before,
+  range,
+  money: isMoney = false,
+}: {
+  now: number;
+  before: number;
+  range: Range;
+  money?: boolean;
+}) {
+  const total = isMoney ? money(now) : count(now);
+  const span = RANGE_LABELS[range];
+  if (!before) {
+    return (
+      <span
+        className="rounded-lg bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent"
+        title={`Nothing in the ${span} before`}
+      >
+        {total}
+      </span>
+    );
+  }
+  const change = Math.round(((now - before) / before) * 100);
+  const up = change >= 0;
+  return (
+    <span
+      className="inline-flex items-center gap-2 text-xs font-semibold"
+      title={`${isMoney ? money(before) : count(before)} in the ${span} before`}
     >
-      <defs>
-        <linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3056d3" stopOpacity="0.2" />
-          <stop offset="1" stopColor="#3056d3" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {[0, 0.5, 1].map((f) => (
-        <line
-          key={f}
-          x1="0"
-          x2={width}
-          y1={top + f * (base - top)}
-          y2={top + f * (base - top)}
-          stroke="#e2e8f0"
-          strokeDasharray="4 6"
-        />
-      ))}
-      <path
-        d={`${line} L${width},${base} L0,${base} Z`}
-        fill="url(#area-fill)"
-      />
-      <path
-        d={line}
-        fill="none"
-        stroke="#3056d3"
-        strokeWidth="3"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      {points.map(([px, py], i) => (
-        <g key={days[i].day}>
-          <circle
-            cx={px}
-            cy={py}
-            r={days[i].count ? 4.5 : 0}
-            fill="#fff"
-            stroke="#3056d3"
-            strokeWidth="2.5"
-            vectorEffect="non-scaling-stroke"
-          >
-            <title>{`${days[i].day}: ${days[i].count}`}</title>
-          </circle>
-          <text
-            x={px}
-            y={height - 6}
-            textAnchor="middle"
-            className="fill-slate-400 text-[11px]"
-          >
-            {days[i].day.slice(8)}
-          </text>
-        </g>
-      ))}
-    </svg>
+      <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-navy">
+        {total}
+      </span>
+      <span
+        className={`rounded-lg px-2 py-1 ${up ? "bg-teal/10 text-teal" : "bg-rose-50 text-rose-600"}`}
+      >
+        {up ? "▲" : "▼"} {Math.abs(change)}%
+      </span>
+    </span>
   );
 }
 

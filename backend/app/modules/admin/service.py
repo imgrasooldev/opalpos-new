@@ -12,6 +12,7 @@ from app.core.admin_temp import count_admin_rows, delete_admin_rows
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import create_access_token, hash_password
+from app.core.sorting import apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.admin.schemas import (
@@ -121,6 +122,7 @@ async def list_businesses(
     page: int,
     page_size: int,
     plan_status: str | None = None,
+    sort: str | None = None,
 ) -> BusinessPage:
     query = select(Business)
     if search:
@@ -147,7 +149,20 @@ async def list_businesses(
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     businesses = (
         await session.scalars(
-            query.order_by(Business.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+            apply_sort(
+                query,
+                sort,
+                {
+                    "name": func.lower(Business.name),
+                    "created": Business.created_at,
+                    "status": Business.is_active,
+                    "plan": Business.subscription_status,
+                },
+                "-created",
+                Business.id,
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
     ).all()
     return BusinessPage(

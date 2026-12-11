@@ -5,7 +5,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Response, status
 
 from app.core.config import get_settings
-from app.modules.admin import account, health, search, service, team
+from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
+from app.modules.admin import account, health, search, service, team, trends
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
@@ -72,9 +73,10 @@ async def shop_health(
     level: Literal["high", "medium", "healthy"] | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
+    sort: SortParam = None,
 ) -> health.HealthPage:
     """Trialing and paying shops by health score (0-100), worst first, with the reasons."""
-    return await health.health_page(session, level=level, q=q, page=page)
+    return await health.health_page(session, level=level, q=q, page=page, sort=sort)
 
 
 @router.get("/auth/me", response_model=AdminOut)
@@ -113,9 +115,19 @@ async def new_recovery_codes(data: CodeRequest, admin: CurrentAdmin, session: Se
     return RecoveryCodesOut(codes=await account.regenerate_recovery_codes(session, admin, data.code))
 
 
-@router.get("/admins", response_model=list[AdminMember])
-async def list_admins(_: SuperAdmin, session: SessionDep) -> list[AdminMember]:
-    return [AdminMember.model_validate(a) for a in await team.list_admins(session)]
+@router.get("/admins", response_model=ListPage[AdminMember])
+async def list_admins(
+    _: SuperAdmin,
+    session: SessionDep,
+    q: SearchParam = None,
+    sort: SortParam = None,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 25,
+) -> ListPage[AdminMember]:
+    rows, total = await team.list_admins(session, q=q, sort=sort, page=page, page_size=page_size)
+    return ListPage(
+        items=[AdminMember.model_validate(a) for a in rows], total=total, page=page, page_size=page_size
+    )
 
 
 @router.post("/admins", response_model=AdminMember, status_code=status.HTTP_201_CREATED)
@@ -142,6 +154,14 @@ async def stats(_: CurrentAdmin, session: SessionDep) -> PlatformStats:
     return await service.stats(session)
 
 
+@router.get("/trends", response_model=trends.PlatformTrends)
+async def platform_trends(
+    _: CurrentAdmin, session: SessionDep, range: trends.TrendRange = "30d"
+) -> trends.PlatformTrends:
+    """Dashboard charts: sign-ups, shops in use, money collected and support load over a range."""
+    return await trends.platform_trends(session, range)
+
+
 @router.get("/businesses", response_model=BusinessPage)
 async def businesses(
     _: CurrentAdmin,
@@ -151,8 +171,9 @@ async def businesses(
     plan_status: Literal["trialing", "active", "past_due", "expired", "canceled", "unpaid"] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    sort: SortParam = None,
 ) -> BusinessPage:
-    return await service.list_businesses(session, search, status, page, page_size, plan_status)
+    return await service.list_businesses(session, search, status, page, page_size, plan_status, sort)
 
 
 @router.post("/businesses", response_model=BusinessRow, status_code=status.HTTP_201_CREATED)

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import mailer
 from app.core.config import get_settings
+from app.core.sorting import SortParam, apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import SuperAdmin, SupportAdmin
 from app.modules.auth.deps import SessionDep
@@ -75,6 +76,7 @@ async def email_log(
     page: Annotated[int, Query(ge=1)] = 1,
     status: Literal["sent", "failed", "not_sent"] | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    sort: SortParam = None,
 ) -> EmailPage:
     """Newest first. Kept for 90 days."""
     query = select(EmailLog)
@@ -85,7 +87,20 @@ async def email_log(
         query = query.where(EmailLog.to.ilike(like) | EmailLog.subject.ilike(like))
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = await session.scalars(
-        query.order_by(EmailLog.created_at.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+        apply_sort(
+            query,
+            sort,
+            {
+                "when": EmailLog.created_at,
+                "to": func.lower(EmailLog.to),
+                "subject": func.lower(EmailLog.subject),
+                "status": EmailLog.status,
+            },
+            "-when",
+            EmailLog.id,
+        )
+        .offset((page - 1) * PAGE_SIZE)
+        .limit(PAGE_SIZE)
     )
     since = datetime.now(UTC) - timedelta(days=7)
     counts = await session.execute(

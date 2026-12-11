@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.sorting import apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.billing import history
@@ -236,6 +237,7 @@ async def list_invoices(
     status: str | None = None,
     business_id: uuid.UUID | None = None,
     q: str | None = None,
+    sort: str | None = None,
 ) -> InvoicePage:
     query = select(Invoice)
     if status == "overdue":
@@ -249,7 +251,20 @@ async def list_invoices(
         query = query.where(Invoice.business_name.ilike(like) | Invoice.number.ilike(like))
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = await session.scalars(
-        query.order_by(Invoice.created_at.desc(), Invoice.number.desc())
+        apply_sort(
+            query,
+            sort,
+            {
+                "number": Invoice.number,
+                "shop": func.lower(Invoice.business_name),
+                "amount": Invoice.amount_cents,
+                "due": Invoice.due_on,
+                "status": Invoice.status,
+                "created": Invoice.created_at,
+            },
+            "-created",
+            Invoice.number.desc(),
+        )
         .offset((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
     )
@@ -367,7 +382,12 @@ async def delete_payment(session: AsyncSession, admin: PlatformAdmin, payment_id
 
 
 async def list_payments(
-    session: AsyncSession, *, page: int = 1, business_id: uuid.UUID | None = None, q: str | None = None
+    session: AsyncSession,
+    *,
+    page: int = 1,
+    business_id: uuid.UUID | None = None,
+    q: str | None = None,
+    sort: str | None = None,
 ) -> PaymentPage:
     query = select(Payment)
     if business_id:
@@ -378,7 +398,18 @@ async def list_payments(
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = list(
         await session.scalars(
-            query.order_by(Payment.received_on.desc(), Payment.created_at.desc())
+            apply_sort(
+                query,
+                sort,
+                {
+                    "received": Payment.received_on,
+                    "shop": func.lower(Payment.business_name),
+                    "amount": Payment.amount_cents,
+                    "method": Payment.method,
+                },
+                "-received",
+                Payment.created_at.desc(),
+            )
             .offset((page - 1) * PAGE_SIZE)
             .limit(PAGE_SIZE)
         )

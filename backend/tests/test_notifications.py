@@ -95,7 +95,7 @@ async def test_announcement_reaches_owners_of_active_shops(client: AsyncClient, 
 
     inbox = (await client.get("/api/v1/notifications", headers=headers)).json()
     assert inbox["items"][0]["title"] == "New: label printing"
-    history = (await client.get("/api/v1/admin/announcements", headers=admin)).json()
+    history = (await client.get("/api/v1/admin/announcements", headers=admin)).json()["items"]
     assert history[0]["recipients"] == 1
 
 

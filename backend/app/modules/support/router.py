@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
+from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.modules.admin.deps import CurrentAdmin, SupportAdmin
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.support import service
@@ -62,6 +63,7 @@ async def admin_tickets(
     search: Annotated[str | None, Query(max_length=100)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    sort: SortParam = None,
 ) -> TicketPage:
     return await service.list_admin_tickets(
         session,
@@ -72,6 +74,7 @@ async def admin_tickets(
         search=search,
         page=page,
         page_size=page_size,
+        sort=sort,
     )
 
 
@@ -80,10 +83,18 @@ async def ticket_assignees(_: CurrentAdmin, session: SessionDep) -> list[Assigne
     return await service.assignees(session)
 
 
-@router.get("/admin/tickets/replies", response_model=list[CannedReplyOut])
-async def canned_replies(_: CurrentAdmin, session: SessionDep) -> list[CannedReplyOut]:
+@router.get("/admin/tickets/replies", response_model=ListPage[CannedReplyOut])
+async def canned_replies(
+    _: CurrentAdmin,
+    session: SessionDep,
+    q: SearchParam = None,
+    sort: SortParam = None,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 25,
+) -> ListPage[CannedReplyOut]:
     """Ready answers for the reply box."""
-    return await service.canned_replies(session)
+    rows, total = await service.canned_replies(session, q=q, sort=sort, page=page, page_size=page_size)
+    return ListPage(items=rows, total=total, page=page, page_size=page_size)
 
 
 @router.post("/admin/tickets/replies", response_model=CannedReplyOut, status_code=status.HTTP_201_CREATED)

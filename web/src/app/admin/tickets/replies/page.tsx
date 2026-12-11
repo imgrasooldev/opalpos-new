@@ -1,9 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  SearchBox,
+  SortSelect,
+  TablePager,
+  useServerList,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { TextInput } from "@/components/form-bits";
 
@@ -26,21 +32,16 @@ type Reply = {
 export default function ReadyRepliesPage() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
-  const [replies, setReplies] = useState<Reply[] | null>(null);
   const [editing, setEditing] = useState<Reply | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
   const canEdit = canManageShops(admin);
 
-  useEffect(() => {
-    let active = true;
-    getJson<Reply[]>("tickets/replies").then((list) => {
-      if (active) setReplies(list ?? []);
-    });
-    return () => {
-      active = false;
-    };
-  }, [getJson, version]);
+  const list = useServerList<Reply>(getJson, "tickets/replies", {
+    defaultSort: "title",
+    version,
+  });
+  const replies = list.rows;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,7 +103,31 @@ export default function ReadyRepliesPage() {
       }
     >
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card flush className="lg:col-span-2">
+        <Card
+          flush
+          className="lg:col-span-2"
+          title="Ready replies"
+          subtitle={list.data ? `${list.data.total} in all` : undefined}
+          toolbar={
+            <div className="flex flex-wrap gap-2">
+              <SearchBox
+                value={list.search}
+                onChange={list.setSearch}
+                placeholder="Search name or text"
+                className="w-full sm:w-52"
+              />
+              <SortSelect
+                value={list.sort}
+                onChange={list.setSort}
+                options={[
+                  ["title", "Name A–Z"],
+                  ["-title", "Name Z–A"],
+                  ["-updated", "Recently changed"],
+                ]}
+              />
+            </div>
+          }
+        >
           <ul className="divide-y divide-slate-100">
             {!replies &&
               [0, 1, 2].map((i) => (
@@ -112,7 +137,9 @@ export default function ReadyRepliesPage() {
               ))}
             {replies?.length === 0 && (
               <li className="px-6 py-12 text-center text-sm text-muted">
-                No ready replies yet.
+                {list.search
+                  ? "No ready reply matches your search."
+                  : "No ready replies yet."}
               </li>
             )}
             {replies?.map((reply) => (
@@ -147,11 +174,21 @@ export default function ReadyRepliesPage() {
               </li>
             ))}
           </ul>
+          {list.data && (
+            <TablePager
+              page={list.page}
+              pageSize={list.pageSize}
+              total={list.data.total}
+              onPage={list.setPage}
+            />
+          )}
         </Card>
 
         <div className="space-y-6">
           {editing && (
-            <Card title={editing === "new" ? "New ready reply" : "Edit ready reply"}>
+            <Card
+              title={editing === "new" ? "New ready reply" : "Edit ready reply"}
+            >
               <form
                 key={editing === "new" ? "new" : editing.id}
                 onSubmit={save}
@@ -205,14 +242,19 @@ export default function ReadyRepliesPage() {
                 ["{me}", "Your first name"],
               ].map(([code, text]) => (
                 <div key={code} className="flex gap-3">
-                  <dt className="w-16 shrink-0 font-mono text-xs text-accent">{code}</dt>
+                  <dt className="w-16 shrink-0 font-mono text-xs text-accent">
+                    {code}
+                  </dt>
                   <dd className="text-muted">{text}</dd>
                 </div>
               ))}
             </dl>
             <p className="mt-4 text-xs text-muted">
               Reply targets: urgent 2 h, high 8 h, normal 24 h, low 48 h.{" "}
-              <Link href="/admin/tickets?status=overdue" className="font-semibold text-accent">
+              <Link
+                href="/admin/tickets?status=overdue"
+                className="font-semibold text-accent"
+              >
                 See late tickets
               </Link>
             </p>

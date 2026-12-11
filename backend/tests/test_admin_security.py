@@ -215,5 +215,5 @@ async def test_admin_team(client: AsyncClient) -> None:
     )
     assert blocked.status_code == 401
 
-    team = (await client.get("/api/v1/admin/admins", headers=headers)).json()
+    team = (await client.get("/api/v1/admin/admins", headers=headers)).json()["items"]
     assert len(team) == 2

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.security import hash_password
+from app.core.sorting import apply_sort, page_of, search_filter
 from app.modules.admin.account import reset_totp_by_super_admin
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
@@ -19,8 +20,32 @@ ROLE_LABELS: dict[str, str] = {
 }
 
 
-async def list_admins(session: AsyncSession) -> list[PlatformAdmin]:
-    return list(await session.scalars(select(PlatformAdmin).order_by(PlatformAdmin.created_at)))
+async def list_admins(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    sort: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> tuple[list[PlatformAdmin], int]:
+    query = select(PlatformAdmin)
+    if (match := search_filter(q, PlatformAdmin.name, PlatformAdmin.email)) is not None:
+        query = query.where(match)
+    query = apply_sort(
+        query,
+        sort,
+        {
+            "name": func.lower(PlatformAdmin.name),
+            "email": PlatformAdmin.email,
+            "role": PlatformAdmin.role,
+            "status": PlatformAdmin.is_active,
+            "last_login": PlatformAdmin.last_login_at,
+            "added": PlatformAdmin.created_at,
+        },
+        "added",
+        PlatformAdmin.id,
+    )
+    return await page_of(session, query, page, page_size)
 
 
 async def add_admin(session: AsyncSession, me: PlatformAdmin, data: AdminCreate) -> PlatformAdmin:

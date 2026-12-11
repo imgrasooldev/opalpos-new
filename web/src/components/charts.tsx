@@ -15,7 +15,9 @@ type Format = (value: number) => string;
 function niceStep(max: number, min = 1) {
   const raw = Math.max(max, min) / 4;
   const power = 10 ** Math.floor(Math.log10(raw));
-  const unit = [1, 2, 2.5, 5, 10].find((f) => f * power >= raw) ?? 10;
+  // 2.5 only from 25 up, so counts never get a 2.5 or 7.5 grid line.
+  const units = power >= 10 ? [1, 2, 2.5, 5, 10] : [1, 2, 5, 10];
+  const unit = units.find((f) => f * power >= raw) ?? 10;
   return Math.max(unit * power, min);
 }
 
@@ -95,12 +97,15 @@ export function BarChart({
   format,
   tooltipTitle,
   height = 220,
+  labelEvery = 1,
 }: {
   labels: string[];
   series: Series[];
   format: Format;
   tooltipTitle?: (index: number) => string;
   height?: number;
+  /** Show every nth label on the bottom axis (all bars still get a tooltip). */
+  labelEvery?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const width = 640;
@@ -172,14 +177,16 @@ export function BarChart({
                   opacity={hover === null || hover === i ? 1 : 0.45}
                 />
               ))}
-              <text
-                x={left + i * slot + slot / 2}
-                y={height - 8}
-                textAnchor="middle"
-                className="fill-slate-400 text-[11px]"
-              >
-                {label}
-              </text>
+              {(labels.length - 1 - i) % labelEvery === 0 && (
+                <text
+                  x={left + i * slot + slot / 2}
+                  y={height - 8}
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[11px]"
+                >
+                  {label}
+                </text>
+              )}
             </g>
           );
         })}

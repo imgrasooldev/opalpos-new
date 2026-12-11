@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.sorting import apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.billing.models import Plan
@@ -263,6 +264,7 @@ async def audit_log(
     q: str | None = None,
     since: datetime | None = None,
     until: datetime | None = None,
+    sort: str | None = None,
 ) -> AuditPage:
     query = select(AdminAction)
     if admin_id:
@@ -290,7 +292,20 @@ async def audit_log(
         query = query.where(AdminAction.created_at < until)
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     items = await session.scalars(
-        query.order_by(AdminAction.created_at.desc()).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE)
+        apply_sort(
+            query,
+            sort,
+            {
+                "when": AdminAction.created_at,
+                "admin": func.lower(AdminAction.admin_name),
+                "action": AdminAction.action,
+                "shop": func.lower(AdminAction.business_name),
+            },
+            "-when",
+            AdminAction.id,
+        )
+        .offset((page - 1) * PAGE_SIZE)
+        .limit(PAGE_SIZE)
     )
     actions = await session.scalars(select(AdminAction.action).distinct().order_by(AdminAction.action))
     admins = await session.execute(select(PlatformAdmin.id, PlatformAdmin.name).order_by(PlatformAdmin.name))
