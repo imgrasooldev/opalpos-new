@@ -224,3 +224,28 @@ html:has([aria-modal="true"]) {
   outline-offset: 2px;
   border-radius: 0.75rem;
 }
+
+/* react-day-picker in the date range picker: our blue, compact days. */
+.rdp-root.opal-rdp {
+  --rdp-accent-color: var(--accent);
+  --rdp-accent-background-color: color-mix(in srgb, var(--accent) 10%, white);
+  --rdp-day-height: 34px;
+  --rdp-day-width: 36px;
+  --rdp-day_button-height: 32px;
+  --rdp-day_button-width: 34px;
+  --rdp-day_button-border-radius: 8px;
+  --rdp-months-gap: 1.5rem;
+  font-size: 13px;
+  color: var(--color-navy, #1e2a4a);
+}
+.opal-rdp .rdp-caption_label {
+  font-size: 14px;
+}
+.opal-rdp .rdp-months {
+  flex-wrap: nowrap;
+}
+@media (max-width: 639px) {
+  .opal-rdp .rdp-month:nth-child(n + 2) {
+    display: none;
+  }
+}
