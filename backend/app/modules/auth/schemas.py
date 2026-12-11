@@ -20,6 +20,11 @@ class RegisterRequest(BaseModel):
     phone: str | None = Field(default=None, min_length=7, max_length=30)
     password: str = Field(min_length=8, max_length=128)
     device_name: str | None = Field(default=None, max_length=100)
+    slug: str | None = Field(
+        default=None,
+        max_length=40,
+        description="Store web address (puff.<domain>); made from the name if empty",
+    )
 
     @field_validator("username", mode="before")
     @classmethod

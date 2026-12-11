@@ -5,7 +5,7 @@ from httpx import AsyncClient
 
 from app.core.config import get_settings
 from tests.test_admin import admin_headers
-from tests.test_auth import register
+from tests.test_auth import REGISTER, register
 
 STORES = "/api/v1/stores"
 
@@ -104,3 +104,23 @@ async def test_admin_changes_the_store_address(client: AsyncClient) -> None:
     assert changed.json()["store_url"] == "https://bluesmoke.opalpossystems.com"
     assert (await client.get(f"{STORES}/bluesmoke")).status_code == 200
     assert (await client.get(f"{STORES}/blue-smoke-co")).status_code == 404
+
+
+async def test_sign_up_with_a_short_store_address(client: AsyncClient) -> None:
+    tokens = await register(client, business_name="Cloud Nine Smoke Shop And Vape Lounge", slug="Cloud9")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    business = (await client.get("/api/v1/business", headers=headers)).json()
+    assert business["slug"] == "cloud9"
+
+    taken = await client.post(
+        "/api/v1/auth/register",
+        json={
+            **REGISTER,
+            "username": "other.one",
+            "email": "o@example.com",
+            "phone": "2025550199",
+            "slug": "cloud9",
+        },
+    )
+    assert taken.status_code == 409
+    assert taken.json()["error"]["code"] == "slug_taken"

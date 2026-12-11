@@ -7,6 +7,8 @@ import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, US_TIMEZONES } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
+import { StoreAddressPreview } from "@/components/store-address-preview";
+import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
 
 import {
   AdminShell,
@@ -350,6 +352,8 @@ function AddBusinessDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [slug, setSlug] = useState("");
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -417,16 +421,23 @@ function AddBusinessDialog({
           minLength={2}
           autoFocus
           placeholder="e.g. Puff Palace"
+          onChange={(event) => setBusinessName(event.target.value)}
         />
-        <TextInput
-          label="Store address (optional)"
-          name="slug"
-          minLength={3}
-          maxLength={40}
-          pattern="[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]"
-          placeholder="Made from the name if empty"
-          hint="Small letters, numbers and dashes, e.g. puff-palace"
-        />
+        <div>
+          <TextInput
+            label="Store web address (optional)"
+            name="slug"
+            minLength={3}
+            maxLength={40}
+            pattern={SLUG_PATTERN}
+            placeholder={suggestSlug(businessName) || "Made from the name"}
+            onChange={(event) => setSlug(event.target.value)}
+            hint="A short name for long business names. Letters, numbers and dashes."
+          />
+          <StoreAddressPreview
+            slug={slug.trim().toLowerCase() || suggestSlug(businessName)}
+          />
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextInput
             label="Owner name"
@@ -460,7 +471,7 @@ function AddBusinessDialog({
             ))}
           </select>
         </label>
-        <div>
+        <label className="block">
           <span className="text-xs font-semibold text-muted">
             Owner&apos;s first password
           </span>
@@ -486,7 +497,7 @@ function AddBusinessDialog({
             Share it with the owner privately; they can change it after logging
             in.
           </p>
-        </div>
+        </label>
         <div className="flex justify-end gap-3 pt-2">
           <button
             type="button"

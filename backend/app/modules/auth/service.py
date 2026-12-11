@@ -24,7 +24,7 @@ from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
 from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
-from app.modules.business.stores import find_store, unique_slug
+from app.modules.business.stores import check_new_slug, find_store, unique_slug
 from app.modules.notifications.service import notify_admins
 from app.modules.platform.service import platform_status
 from app.modules.team import service as team
@@ -95,6 +95,8 @@ async def register(session: AsyncSession, data: RegisterRequest) -> TokenRespons
         phone=data.phone,
         password=data.password,
     )
+    if data.slug and data.slug.strip():
+        business.slug = await check_new_slug(session, data.slug, business)
     await notify_admins(
         session,
         list(AdminRole),
