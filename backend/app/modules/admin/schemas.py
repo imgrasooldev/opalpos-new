@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.phones import Phone
 from app.modules.auth.models import Role
 from app.modules.auth.schemas import USERNAME_PATTERN
 
@@ -150,7 +151,7 @@ class BusinessCreate(BaseModel):
     owner_name: str = Field(min_length=2, max_length=150)
     username: str = Field(pattern=USERNAME_PATTERN)
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    phone: Phone = None
     password: str = Field(min_length=8, max_length=128, description="Owner's first password")
     timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
     slug: str | None = Field(
@@ -170,7 +171,7 @@ class BusinessUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=150)
     slug: str | None = Field(default=None, max_length=40, description="Store web address")
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    phone: Phone = None
     timezone: str | None = Field(default=None, min_length=3, max_length=64)
 
 
@@ -180,7 +181,7 @@ class OwnerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=150)
     username: str | None = Field(default=None, pattern=USERNAME_PATTERN)
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    phone: Phone = None
 
     @field_validator("username", mode="before")
     @classmethod

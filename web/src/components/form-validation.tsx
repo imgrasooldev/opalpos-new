@@ -2,6 +2,7 @@
 
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { emailProblem, phoneProblem, shapePhone } from "@/lib/contact-checks";
 import {
   FIELD_ERRORS_EVENT,
   cleanMessage,
@@ -32,6 +33,35 @@ function messageFor(field: Field) {
       : "This field is required.";
   }
   return field.validationMessage;
+}
+
+/** The native value setter: React still sees a change made through it. Browser only. */
+function setNativeValue(field: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )?.set?.call(field, value);
+}
+
+/** Our own checks the browser lacks: a real phone number, a full email. "" = fine. */
+function contactProblem(field: Field): string {
+  if (!(field instanceof HTMLInputElement) || field.disabled) return "";
+  if (field.type === "tel") return phoneProblem(field.value) ?? "";
+  if (field.type === "email" && !field.validity.typeMismatch)
+    return emailProblem(field.value) ?? "";
+  return "";
+}
+
+/** Before the browser checks a form: phone and email fields carry our reasons too. */
+function checkContacts(form: HTMLFormElement) {
+  form
+    .querySelectorAll<HTMLInputElement>(
+      'input[type="tel"], input[type="email"]',
+    )
+    .forEach((field) => {
+      if (!field.validity.customError)
+        field.setCustomValidity(contactProblem(field));
+    });
 }
 
 const TEXT_TYPES = new Set([
@@ -100,6 +130,16 @@ export function FormValidation() {
     let lastForm: HTMLFormElement | null = null;
 
     /** Runs before the page's own submit handler: also refuse required text that is only spaces. */
+    /** A click on a submit button (or Enter in a box) comes before the browser's own checks. */
+    function onClick(event: Event) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const button = target.closest<HTMLButtonElement | HTMLInputElement>(
+        'button:not([type="button"]):not([type="reset"]), input[type="submit"]',
+      );
+      if (button?.form) checkContacts(button.form);
+    }
+
     function onSubmit(event: Event) {
       const form = event.target;
       if (!(form instanceof HTMLFormElement)) return;
@@ -164,8 +204,19 @@ export function FormValidation() {
 
     function onChange(event: Event) {
       const field = event.target;
-      if (!isField(field) || !field.hasAttribute("aria-invalid")) return;
-      if (field.validity.customError) field.setCustomValidity(""); // edited: the server's reason no longer applies
+      if (!isField(field)) return;
+      if (
+        event.type === "input" &&
+        field instanceof HTMLInputElement &&
+        field.type === "tel"
+      ) {
+        const shaped = shapePhone(field.value);
+        // The native setter, so React still sees the change and keeps it.
+        if (shaped !== field.value) setNativeValue(field, shaped);
+      }
+      const own = contactProblem(field);
+      if (own || field.validity.customError) field.setCustomValidity(own); // edited: an old reason no longer applies
+      if (!field.hasAttribute("aria-invalid")) return;
       if (field.checkValidity()) clearError(field);
       else showError(field);
     }
@@ -181,6 +232,7 @@ export function FormValidation() {
 
     document.addEventListener("invalid", onInvalid, true);
     document.addEventListener("submit", onSubmit, true);
+    document.addEventListener("click", onClick, true);
     window.addEventListener(FIELD_ERRORS_EVENT, onServerErrors);
     document.addEventListener("input", onChange, true);
     document.addEventListener("change", onChange, true);
@@ -188,6 +240,7 @@ export function FormValidation() {
     return () => {
       document.removeEventListener("invalid", onInvalid, true);
       document.removeEventListener("submit", onSubmit, true);
+      document.removeEventListener("click", onClick, true);
       window.removeEventListener(FIELD_ERRORS_EVENT, onServerErrors);
       document.removeEventListener("input", onChange, true);
       document.removeEventListener("change", onChange, true);

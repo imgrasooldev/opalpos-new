@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.phones import phone_variants
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -114,7 +115,11 @@ async def _find_by_login(session: AsyncSession, login: str) -> User | None:
     value = login.strip()
     return await session.scalar(
         select(User).where(
-            or_(User.username == value.lower(), User.email == value.lower(), User.phone == value)
+            or_(
+                User.username == value.lower(),
+                User.email == value.lower(),
+                User.phone.in_(phone_variants(value)),
+            )
         )
     )
 
