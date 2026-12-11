@@ -6,6 +6,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.core.phones import Phone
+
 USERNAME = r"^[A-Za-z0-9._-]+$"
 PIN = r"^[0-9]{4}$"
 
@@ -45,7 +47,7 @@ class UserIn(BaseModel):
     username: str = Field(min_length=3, max_length=30, pattern=USERNAME)
     name: str = Field(min_length=1, max_length=150)
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, max_length=30)
+    phone: Phone = None
     role_id: uuid.UUID
     password: str | None = Field(default=None, min_length=8, max_length=128)
     pin: str | None = Field(default=None, pattern=PIN)
@@ -59,7 +61,7 @@ class UserUpdate(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=30, pattern=USERNAME)
     name: str | None = Field(default=None, min_length=1, max_length=150)
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, max_length=30)
+    phone: Phone = None
     role_id: uuid.UUID | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
     pin: str | None = Field(default=None, pattern=PIN)

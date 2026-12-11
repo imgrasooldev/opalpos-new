@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
+from app.core.phones import Phone
 from app.modules.business import stores
 
 # US states, DC and territories (USPS codes).
@@ -76,7 +77,7 @@ class BusinessUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=2, max_length=150)
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    phone: Phone = None
     timezone: str | None = Field(default=None, min_length=3, max_length=64)
     legal_name: str | None = Field(default=None, max_length=150)
     website: str | None = Field(default=None, max_length=255)
@@ -168,7 +169,7 @@ class BranchFields(BaseModel):
     city: str | None = Field(default=None, max_length=100)
     state: str | None = None
     postal_code: str | None = None
-    phone: str | None = Field(default=None, max_length=30)
+    phone: Phone = None
     hours: list[OpeningHours] | None = None
     # Price list used at this location; null = the items' own prices.
     price_list_id: uuid.UUID | None = None

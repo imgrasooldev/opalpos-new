@@ -11,7 +11,7 @@ from typing import Literal
 from urllib.parse import urlencode
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -39,6 +39,14 @@ class SearchHit(BaseModel):
 class SearchOut(BaseModel):
     query: str
     hits: list[SearchHit]
+
+
+def _digits(column: InstrumentedAttribute[str | None]) -> ColumnElement[str | None]:
+    """A stored phone without its punctuation, so typed digits match "(202) 555-0123"."""
+    bare: ColumnElement[str | None] = func.replace(column, "(", "")
+    for mark in (")", " ", "-", ".", "+"):
+        bare = func.replace(bare, mark, "")
+    return bare
 
 
 def _clean(q: str) -> str:
@@ -94,7 +102,7 @@ async def search(session: AsyncSession, admin: PlatformAdmin, q: str) -> SearchO
 
     shop_match = _all_words(words, [Business.name, Business.slug, Business.email])
     if phone:
-        shop_match = or_(shop_match, Business.phone.ilike(_like(phone), escape="\\"))
+        shop_match = or_(shop_match, _digits(Business.phone).ilike(_like(phone), escape="\\"))
     shops = list(await session.scalars(select(Business).where(shop_match).limit(CANDIDATES)))
     for shop in _best(shops, lambda s: s.name, text, words):
         hits.append(
@@ -108,7 +116,7 @@ async def search(session: AsyncSession, admin: PlatformAdmin, q: str) -> SearchO
 
     people_match = _all_words(words, [User.name, User.username, User.email, Business.name])
     if phone:
-        people_match = or_(people_match, User.phone.ilike(_like(phone), escape="\\"))
+        people_match = or_(people_match, _digits(User.phone).ilike(_like(phone), escape="\\"))
     people = (
         await session.execute(
             select(User, Business.name)

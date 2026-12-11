@@ -3,6 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.phones import Phone
 from app.modules.auth.models import Role
 from app.modules.billing.schemas import SubscriptionBrief
 
@@ -17,7 +18,7 @@ class RegisterRequest(BaseModel):
         description="3 to 30 characters: small letters, numbers, dot or underscore",
     )
     email: EmailStr | None = None
-    phone: str | None = Field(default=None, min_length=7, max_length=30)
+    phone: Phone = None
     password: str = Field(min_length=8, max_length=128)
     device_name: str | None = Field(default=None, max_length=100)
     slug: str | None = Field(
