@@ -53,7 +53,7 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     login: str = Field(min_length=3, max_length=255)
-    code: str = Field(pattern=r"^\d{6}$")
+    code: str = Field(pattern=r"^[0-9]{6}$")
     password: str = Field(min_length=8, max_length=128)
 
 

@@ -7,16 +7,29 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Query
+from pydantic import AfterValidator
 
 from app.core.errors import AppError
 
 Unit = Literal["day", "week", "month"]
 MAX_DAYS = 732
 
+EARLIEST = date(2000, 1, 1)
+LATEST = date(2100, 12, 31)
+
+
+def _in_range(value: date | None) -> date | None:
+    """Dates far in the past or future break the date maths (and mean nothing here)."""
+    if value is not None and not EARLIEST <= value <= LATEST:
+        raise ValueError("Pick a date between 2000 and 2100")
+    return value
+
+
+SafeDate = Annotated[date | None, AfterValidator(_in_range)]
 FromParam = Annotated[
-    date | None, Query(alias="from", description="First day (YYYY-MM-DD). Default: 29 days ago")
+    SafeDate, Query(alias="from", description="First day (YYYY-MM-DD). Default: 29 days ago")
 ]
-ToParam = Annotated[date | None, Query(alias="to", description="Last day (YYYY-MM-DD). Default: today")]
+ToParam = Annotated[SafeDate, Query(alias="to", description="Last day (YYYY-MM-DD). Default: today")]
 
 
 @dataclass(frozen=True)

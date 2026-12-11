@@ -29,7 +29,8 @@ class PlatformSettingsUpdate(BaseModel):
     banner_enabled: bool | None = None
     banner_message: str | None = Field(default=None, max_length=300)
     banner_level: BannerLevel | None = None
-    banner_link: str | None = Field(default=None, max_length=255)
+    # Only a full https:// address or a page of the app ("/..."): never javascript:, data: or "//other.site".
+    banner_link: str | None = Field(default=None, max_length=255, pattern=r"^(https://\S+|/([^/\\\s]\S*)?)$")
     past_due_after_days: int | None = Field(default=None, ge=0, le=60)
     block_after_days: int | None = Field(default=None, ge=1, le=180)
 
@@ -69,14 +70,14 @@ class FeatureFlagCreate(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     description: str | None = Field(default=None, max_length=255)
     rollout: Rollout = "nobody"
-    shop_ids: list[uuid.UUID] = []
+    shop_ids: list[uuid.UUID] = Field(default_factory=list, max_length=1000)
 
 
 class FeatureFlagUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=80)
     description: str | None = Field(default=None, max_length=255)
     rollout: Rollout | None = None
-    shop_ids: list[uuid.UUID] | None = None
+    shop_ids: list[uuid.UUID] | None = Field(default=None, max_length=1000)
 
 
 class ShopFeatures(BaseModel):

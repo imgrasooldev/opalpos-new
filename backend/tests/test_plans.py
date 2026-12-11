@@ -149,3 +149,38 @@ async def test_plan_editing_roles(client: AsyncClient) -> None:
     assert (
         await client.patch(f"/api/v1/admin/plans/{plan_id}", json={"name": "Big"}, headers=billing)
     ).status_code == 200
+
+
+async def test_trial_count_is_as_of_now(client: AsyncClient) -> None:
+    """Ended trials (before the hourly job runs) and paused shops are not counted as on trial."""
+    from sqlalchemy import select
+
+    from tests.test_admin import add_second_business
+
+    await register(client)
+    await add_second_business(client)
+    await register(
+        client,
+        business_name="Paused Shop",
+        owner_name="Third Owner",
+        username="third",
+        email="third@example.com",
+        phone="2025550111",
+    )
+    admin = await admin_headers(client)
+    stats = (await client.get("/api/v1/admin/stats", headers=admin)).json()
+    assert stats["businesses_trialing"] == 3
+
+    async with SessionLocal() as session:
+        shops = {b.name: b for b in await session.scalars(select(Business))}
+        shops["Corner Shop"].trial_ends_at = datetime.now(UTC) - timedelta(hours=1)  # job not run yet
+        shops["Paused Shop"].is_active = False
+        await session.commit()
+
+    stats = (await client.get("/api/v1/admin/stats", headers=admin)).json()
+    assert stats["businesses_trialing"] == 1
+    assert stats["status_counts"]["trialing"] == 1
+    assert stats["businesses_expired"] == 1
+    listed = (await client.get("/api/v1/admin/businesses?plan_status=trialing", headers=admin)).json()
+    names = {row["name"] for row in listed["items"]}
+    assert "Corner Shop" not in names and "Test Mart" in names  # the ended trial is listed as expired

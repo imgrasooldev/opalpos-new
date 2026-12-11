@@ -463,6 +463,8 @@ function BannerTab({
           <TextInput
             label="Link (optional)"
             name="banner_link"
+            pattern="(https://\S+|/(?![\/\\])\S*)"
+            title="A full https:// address, or a page of the app that starts with /"
             defaultValue={settings.banner_link ?? ""}
             maxLength={255}
             disabled={!canEdit}

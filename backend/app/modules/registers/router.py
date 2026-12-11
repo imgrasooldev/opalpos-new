@@ -1,9 +1,9 @@
 import uuid
-from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query, status
 
+from app.core.periods import SafeDate
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.models import User
 from app.modules.registers import service
@@ -125,10 +125,10 @@ async def list_drawers(
     branch_id: uuid.UUID | None = None,
     register_id: uuid.UUID | None = None,
     status: Literal["open", "closed"] | None = None,
-    date_from: date | None = None,
-    date_to: date | None = None,
+    date_from: SafeDate = None,
+    date_to: SafeDate = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0,
 ) -> DrawerPage:
     return await service.list_drawers(
         session,
@@ -154,8 +154,8 @@ async def list_timecards(
     session: SessionDep,
     user_id: uuid.UUID | None = None,
     branch_id: uuid.UUID | None = None,
-    date_from: date | None = None,
-    date_to: date | None = None,
+    date_from: SafeDate = None,
+    date_to: SafeDate = None,
 ) -> TimeEntryPage:
     return await service.list_time_entries(
         session, user, user_id=user_id, branch_id=branch_id, date_from=date_from, date_to=date_to

@@ -13,7 +13,7 @@ def format_phone(value: str | None) -> str | None:
     if value is None or not value.strip():
         return None
     text = value.strip()
-    digits = re.sub(r"\D", "", text)
+    digits = re.sub(r"[^0-9]", "", text)
     if text.startswith("+") and not (text.startswith("+1") and len(digits) == 11):
         if not 8 <= len(digits) <= 15:
             raise ValueError("Enter a valid phone number: + country code, then 7 to 14 digits.")

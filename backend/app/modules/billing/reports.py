@@ -1,6 +1,5 @@
 """SaaS admin reports: MRR, churn and trial conversion by month, built by replaying subscription events."""
 
-import csv
 import io
 import uuid
 from collections import defaultdict
@@ -9,6 +8,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.csvsafe import SafeWriter
 from app.core.errors import AppError
 from app.modules.auth.models import Role, User
 from app.modules.billing.history import PAYING
@@ -202,7 +202,7 @@ def _percent(rate: float | None) -> str:
 
 def months_csv(report: ReportOut) -> str:
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     writer.writerow(
         [
             "Month",
@@ -259,7 +259,7 @@ async def shops_csv(session: AsyncSession) -> str:
     )
     plans = {p.id: p for p in await session.scalars(select(Plan))}
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     writer.writerow(
         [
             "Shop",

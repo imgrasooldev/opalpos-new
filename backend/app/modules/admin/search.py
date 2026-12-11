@@ -161,7 +161,7 @@ async def search(session: AsyncSession, admin: PlatformAdmin, q: str) -> SearchO
 
     number = text.lstrip("#")
     ticket_match: ColumnElement[bool] = _all_words(words, [Ticket.subject, Business.name])
-    if number.isdigit() and len(number) < 10:
+    if re.fullmatch(r"[0-9]{1,9}", number):
         ticket_match = or_(ticket_match, Ticket.number == int(number))
     tickets = await session.execute(
         select(Ticket, Business.name)

@@ -2,6 +2,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, status
 
 from app.core.config import get_settings
 from app.core.mailer import send_email
+from app.core.throttle import client_ip
 from app.modules.auth import service
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.models import Role, User
@@ -26,14 +27,15 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-async def register(data: RegisterRequest, session: SessionDep) -> TokenResponse:
+async def register(data: RegisterRequest, session: SessionDep, request: Request) -> TokenResponse:
     """Create a business, its main branch and the owner account, then log the owner in."""
-    return await service.register(session, data)
+    return await service.register(session, data, client_ip(request))
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(data: LoginRequest, session: SessionDep) -> TokenResponse:
-    return await service.login(session, data)
+async def login(data: LoginRequest, session: SessionDep, request: Request) -> TokenResponse:
+    """5 wrong passwords in a row lock the account for 15 minutes (429)."""
+    return await service.login(session, data, client_ip(request))
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -48,10 +50,10 @@ async def logout(data: RefreshRequest, session: SessionDep) -> None:
 
 @router.post("/password/forgot", response_model=MessageOut)
 async def forgot_password(
-    data: ForgotPasswordRequest, session: SessionDep, background: BackgroundTasks
+    data: ForgotPasswordRequest, session: SessionDep, background: BackgroundTasks, request: Request
 ) -> MessageOut:
     """Email a 6-digit code. Always the same answer, so it can't be used to find accounts."""
-    found = await service.start_password_reset(session, data.login)
+    found = await service.start_password_reset(session, data.login, client_ip(request))
     if found:
         email, code = found
         minutes = get_settings().password_reset_minutes

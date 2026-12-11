@@ -33,7 +33,7 @@ def _send(to: str, subject: str, body: str) -> bool:
     message = EmailMessage()
     message["From"] = settings.smtp_from
     message["To"] = to
-    message["Subject"] = subject
+    message["Subject"] = " ".join(subject.split())  # no line breaks: they would add headers
     message.set_content(body)
     # Port 465 is SSL from the start; other ports (587) upgrade with STARTTLS.
     smtp_class = smtplib.SMTP_SSL if settings.smtp_port == 465 else smtplib.SMTP

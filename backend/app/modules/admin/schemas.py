@@ -25,8 +25,18 @@ class AdminLoginResponse(BaseModel):
 
 
 class AdminMfaRequest(BaseModel):
-    mfa_token: str = Field(min_length=20)
+    mfa_token: str = Field(min_length=20, max_length=1024)
     code: str = Field(min_length=6, max_length=20, description="6-digit app code or a recovery code")
+
+
+class AdminForgotRequest(BaseModel):
+    email: EmailStr
+
+
+class AdminResetRequest(BaseModel):
+    email: EmailStr
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    password: str = Field(min_length=10, max_length=128)
 
 
 AdminRoleName = Literal["super_admin", "support", "billing"]

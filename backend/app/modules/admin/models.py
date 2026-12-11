@@ -58,3 +58,16 @@ class AdminAction(IdMixin, TimestampMixin, Base):
     business_name: Mapped[str | None] = mapped_column(String(150))
     action: Mapped[str] = mapped_column(String(40))
     detail: Mapped[str | None] = mapped_column(String(500))
+
+
+class AdminResetCode(IdMixin, TimestampMixin, Base):
+    """6-digit code emailed to a platform admin who forgot their password. Only its hash is stored."""
+
+    __tablename__ = "admin_reset_codes"
+
+    admin_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("platform_admins.id", ondelete="CASCADE"), index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

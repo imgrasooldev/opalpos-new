@@ -10,8 +10,10 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import anyio
 import jwt
 from pwdlib import PasswordHash
+from pwdlib.exceptions import PwdlibError
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
 
@@ -28,7 +30,33 @@ def verify_password(password: str, hashed: str) -> tuple[bool, str | None]:
     """Return (is_valid, new_hash). new_hash is set when the stored hash should be upgraded."""
     # Laravel stores bcrypt as $2y$; the bcrypt library expects $2b$ (same algorithm).
     candidate = "$2b$" + hashed[4:] if hashed.startswith("$2y$") else hashed
-    return password_hash.verify_and_update(password, candidate)
+    try:
+        return password_hash.verify_and_update(password, candidate)
+    except PwdlibError, ValueError:
+        # e.g. a password over 72 bytes against an old bcrypt hash: simply wrong, never a 500.
+        return False, None
+
+
+_dummy_hash: str | None = None
+
+
+async def check_password(password: str, hashed: str | None) -> tuple[bool, str | None]:
+    """verify_password off the event loop (argon2 takes ~64 MB and tens of ms).
+
+    With no account (hashed=None) it still hashes once, so a wrong name takes as long as a wrong
+    password and nobody can tell which accounts exist by timing.
+    """
+    global _dummy_hash
+    if hashed is None:
+        if _dummy_hash is None:
+            _dummy_hash = await anyio.to_thread.run_sync(hash_password, secrets.token_urlsafe(16))
+        await anyio.to_thread.run_sync(verify_password, password, _dummy_hash)
+        return False, None
+    return await anyio.to_thread.run_sync(verify_password, password, hashed)
+
+
+async def hash_password_async(password: str) -> str:
+    return await anyio.to_thread.run_sync(hash_password, password)
 
 
 def create_access_token(
@@ -39,6 +67,8 @@ def create_access_token(
     impersonator_id: uuid.UUID | None = None,
     via_user_id: uuid.UUID | None = None,
     minutes: int | None = None,
+    version: int = 0,
+    admin_version: int | None = None,
 ) -> str:
     """Shop access token. impersonator_id marks a SaaS admin who opened the shop as this user."""
     settings = get_settings()
@@ -48,11 +78,13 @@ def create_access_token(
         "bid": str(business_id),
         "role": role,
         "type": "access",
+        "ver": version,  # the user's token_version: a reset or "sign out everyone" ends this token
         "iat": now,
         "exp": now + timedelta(minutes=minutes or settings.access_token_minutes),
     }
     if impersonator_id is not None:
         payload["imp"] = str(impersonator_id)
+        payload["aver"] = admin_version or 0  # the admin's own sign-out / password change ends it too
     if via_user_id is not None:
         payload["via"] = str(via_user_id)  # PIN switch on a device this user opened
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)

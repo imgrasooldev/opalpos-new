@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import {
   AuthCard,
@@ -54,6 +55,13 @@ export default function AdminLoginPage() {
   const [step, setStep] = useState<Step>("password");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [justReset, setJustReset] = useState(false);
+  useEffect(() => {
+    // After /admin/reset-password: read once on load (no search-params Suspense needed).
+    if (new URLSearchParams(window.location.search).get("reset") === "1") {
+      setJustReset(true); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+  }, []);
   const [useRecovery, setUseRecovery] = useState(false);
 
   async function onPassword(event: FormEvent<HTMLFormElement>) {
@@ -168,6 +176,11 @@ export default function AdminLoginPage() {
   return (
     <AuthCard title="SaaS Admin" subtitle="For the OpalPOS team only.">
       <form onSubmit={onPassword} className="space-y-5">
+        {justReset && !error && (
+          <p className="rounded-xl bg-teal/10 px-4 py-3 text-sm font-medium text-teal">
+            Password changed. Log in with your new password.
+          </p>
+        )}
         <ErrorMessage message={error} />
         <Field
           label="Email"
@@ -187,6 +200,14 @@ export default function AdminLoginPage() {
           icon="lock"
         />
         <SubmitButton busy={busy}>Log in</SubmitButton>
+        <p className="text-center text-sm">
+          <Link
+            href="/admin/forgot-password"
+            className="font-semibold text-accent hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </p>
       </form>
     </AuthCard>
   );

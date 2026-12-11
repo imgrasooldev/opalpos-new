@@ -1,5 +1,6 @@
 """Customer directory: customers, groups, marketing consent and the public sign-up form."""
 
+import re
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -38,7 +39,7 @@ Marketing = Literal["email", "sms", "none"]
 
 
 def show_phone(phone: str | None) -> str | None:
-    if phone and len(phone) == 10 and phone.isdigit():
+    if phone and re.fullmatch(r"[0-9]{10}", phone):
         return f"({phone[:3]}) {phone[3:6]}-{phone[6:]}"
     return phone
 
@@ -291,7 +292,7 @@ async def delete_customers(session: AsyncSession, user: User, ids: Sequence[uuid
 
 def _search(query: Select[Customer], text: str) -> Select[Customer]:
     text = text.strip().lower()
-    digits = "".join(ch for ch in text if ch.isdigit())
+    digits = "".join(ch for ch in text if "0" <= ch <= "9")
     if len(digits) >= 3 and len(digits) >= len(text.replace(" ", "")) - 4:
         # Looks like a phone number: "555 0123", "(212) 555-0123", "+1 212...".
         if len(digits) == 11 and digits.startswith("1"):

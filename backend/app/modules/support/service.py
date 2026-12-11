@@ -1,5 +1,6 @@
 """Support tickets: shops ask, the OpalPOS team answers. Each side is told about the other's replies."""
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -191,8 +192,9 @@ async def list_admin_tickets(
             func.lower(Ticket.subject).like(term),
             Ticket.business_id.in_(shops),
         ]
-        if search.strip().lstrip("#").isdigit():
-            conditions.append(Ticket.number == int(search.strip().lstrip("#")))
+        number = search.strip().lstrip("#")
+        if re.fullmatch(r"[0-9]{1,9}", number):
+            conditions.append(Ticket.number == int(number))
         filters.append(or_(*conditions))
     counts = dict(
         (

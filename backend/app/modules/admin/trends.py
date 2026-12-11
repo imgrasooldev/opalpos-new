@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.periods import Period, Unit, local_day, make_period, since, zone
 from app.modules.auth.models import RefreshToken, User
 from app.modules.billing.models import Payment, Plan, SubscriptionStatus
+from app.modules.billing.service import live_status
 from app.modules.business.models import Business
 from app.modules.support.models import Ticket
 
@@ -141,12 +142,13 @@ async def platform_trends(
     )
 
     paying_states = [SubscriptionStatus.Active, SubscriptionStatus.PastDue]
+    status_now = live_status(datetime.now(UTC))  # an ended trial is not "on trial"
     rows = (
         await session.execute(
-            select(Plan.name, Plan.price_monthly_cents, Business.subscription_status, func.count(Business.id))
+            select(Plan.name, Plan.price_monthly_cents, status_now, func.count(Business.id))
             .join(Plan, Plan.id == Business.plan_id)
             .where(Business.is_active)
-            .group_by(Plan.name, Plan.price_monthly_cents, Plan.sort_order, Business.subscription_status)
+            .group_by(Plan.name, Plan.price_monthly_cents, Plan.sort_order, status_now)
             .order_by(Plan.sort_order)
         )
     ).all()

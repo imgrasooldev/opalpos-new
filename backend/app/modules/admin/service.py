@@ -34,7 +34,7 @@ from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.auth.service import create_business_with_owner
 from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
-from app.modules.billing.service import as_utc
+from app.modules.billing.service import as_utc, live_status, shown_status
 from app.modules.business import stores
 from app.modules.business.models import Branch, Business
 
@@ -70,17 +70,26 @@ async def stats(session: AsyncSession) -> PlatformStats:
     per_day = Counter(created.date() for created in recent)
     days = [start + timedelta(days=offset) for offset in range(14)]
 
-    trialing = await session.scalar(
-        select(func.count(Business.id)).where(Business.subscription_status == SubscriptionStatus.Trialing)
+    # Counted as of now, over shops that are not paused: an ended trial is "expired" even before
+    # the hourly job flips it, and a paused shop is not on trial.
+    status_now = live_status(now)
+    counts = dict(
+        (
+            await session.execute(
+                select(status_now, func.count(Business.id)).where(Business.is_active).group_by(status_now)
+            )
+        ).all()
     )
+    status_counts = {status.value: int(counts.get(status.value, 0)) for status in SubscriptionStatus}
+    trialing = status_counts[SubscriptionStatus.Trialing.value]
+    expired = status_counts[SubscriptionStatus.Expired.value]
     ending = await session.scalar(
         select(func.count(Business.id)).where(
+            Business.is_active,
             Business.subscription_status == SubscriptionStatus.Trialing,
+            Business.trial_ends_at > now,
             Business.trial_ends_at <= now + timedelta(days=3),
         )
-    )
-    expired = await session.scalar(
-        select(func.count(Business.id)).where(Business.subscription_status == SubscriptionStatus.Expired)
     )
     mrr = await session.scalar(
         select(func.coalesce(func.sum(Plan.price_monthly_cents), 0))
@@ -88,17 +97,6 @@ async def stats(session: AsyncSession) -> PlatformStats:
         .join(Plan, Plan.id == Business.plan_id)
         .where(Business.is_active, Business.subscription_status.in_(["active", "past_due"]))
     )
-
-    counts = dict(
-        (
-            await session.execute(
-                select(Business.subscription_status, func.count(Business.id)).group_by(
-                    Business.subscription_status
-                )
-            )
-        ).all()
-    )
-    status_counts = {status.value: int(counts.get(status.value, 0)) for status in SubscriptionStatus}
 
     return PlatformStats(
         status_counts=status_counts,
@@ -153,7 +151,7 @@ async def list_businesses(
     elif status == "suspended":
         query = query.where(Business.is_active.is_(False))
     if plan_status:
-        query = query.where(Business.subscription_status == plan_status)
+        query = query.where(live_status(datetime.now(UTC)) == plan_status)
 
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     businesses = (
@@ -292,10 +290,14 @@ async def reset_owner_password(
 
 
 async def sign_out_everyone(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> int:
-    """Revoke every refresh token in the business. Open sessions end within the access-token lifetime."""
+    """Revoke every refresh token in the business and end every open session."""
     business = await _get_business(session, business_id)
     user_ids = list(await session.scalars(select(User.id).where(User.business_id == business.id)))
     count = await _revoke_tokens(session, user_ids)
+    # Open sessions end now too, not when their access token runs out.
+    await session.execute(
+        update(User).where(User.id.in_(user_ids)).values(token_version=User.token_version + 1)
+    )
     _log(session, admin, business, "signed_out_everyone", f"{count} session(s)")
     await session.commit()
     return count
@@ -322,6 +324,8 @@ async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id
             owner.role.value,
             impersonator_id=admin.id,
             minutes=settings.impersonation_minutes,
+            version=owner.token_version,
+            admin_version=admin.token_version,
         ),
         expires_in=settings.impersonation_minutes * 60,
         temp_data_hours=settings.admin_temp_data_hours,
@@ -550,7 +554,7 @@ async def rows(session: AsyncSession, businesses: list[Business]) -> list[Busine
             created_at=b.created_at,
             plan_id=b.plan_id,
             plan_name=plans[b.plan_id].name if b.plan_id in plans else None,
-            subscription_status=b.subscription_status,
+            subscription_status=shown_status(b),
             trial_ends_at=as_utc(b.trial_ends_at),
             delete_after=as_utc(b.delete_after),
         )

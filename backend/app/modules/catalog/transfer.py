@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.csvsafe import SafeWriter, uncell
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.billing.service import check_limit
@@ -81,7 +82,7 @@ async def export_csv(session: AsyncSession, user: User, *, show_cost: bool) -> s
         )
     }
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     header = list(HEADER) if show_cost else [h for h in HEADER if h != "Cost"]
     writer.writerow(header + [f"{STOCK_PREFIX}{b.name}" for b in branches])
     rows = await session.execute(
@@ -128,6 +129,10 @@ def _money(value: str, field: str) -> Decimal | None:
         number = Decimal(value)
     except InvalidOperation as exc:
         raise ValueError(f"{field} must be a number") from exc
+    if not number.is_finite():
+        raise ValueError(f"{field} must be a number")
+    if number > 1_000_000:
+        raise ValueError(f"{field} is too large")
     if number < 0:
         raise ValueError(f"{field} can't be negative")
     return number
@@ -217,7 +222,10 @@ async def import_csv(
             raise AppError(404, "not_found", "Location not found.")
         stock_columns["Stock"] = branch_id
 
-    rows = [{(k or "").strip(): (v or "").strip() for k, v in row.items()} for row in reader]
+    try:
+        rows = [{(k or "").strip(): uncell((v or "").strip()) for k, v in row.items()} for row in reader]
+    except csv.Error as exc:
+        raise AppError(422, "bad_file", "This file can't be read as CSV.") from exc
     if not rows:
         raise AppError(422, "bad_file", "The file has no items.")
     if len(rows) > MAX_ROWS:

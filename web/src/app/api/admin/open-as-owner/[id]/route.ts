@@ -5,20 +5,35 @@ import { ACCESS_COOKIE, REFRESH_COOKIE } from "@/lib/backend";
 
 type Context = { params: Promise<{ id: string }> };
 
-type OwnerSession = { access_token: string; expires_in: number; temp_data_hours: number };
+type OwnerSession = {
+  access_token: string;
+  expires_in: number;
+  temp_data_hours: number;
+};
 
 /**
  * SaaS admin opens a shop as its owner. The short owner token goes into the shop cookie
  * (never to browser JavaScript). There is no refresh token, so the session simply ends.
  */
-export async function POST(_request: Request, { params }: Context): Promise<Response> {
+export async function POST(
+  _request: Request,
+  { params }: Context,
+): Promise<Response> {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/.test(id)) {
-    return Response.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 });
+    return Response.json(
+      { error: { code: "not_found", message: "Not found." } },
+      { status: 404 },
+    );
   }
-  const response = await callAdminApi(`/businesses/${id}/open-as-owner`, { method: "POST" });
+  const response = await callAdminApi(`/businesses/${id}/open-as-owner`, {
+    method: "POST",
+  });
   if (!response.ok) {
-    return new Response(response.body, { status: response.status, headers: { "Content-Type": "application/json" } });
+    return new Response(response.body, {
+      status: response.status,
+      headers: { "Content-Type": "application/json" },
+    });
   }
   const session = (await response.json()) as OwnerSession;
   const jar = await cookies();
@@ -30,5 +45,9 @@ export async function POST(_request: Request, { params }: Context): Promise<Resp
     path: "/",
     maxAge: session.expires_in,
   });
-  return Response.json({ ok: true, expires_in: session.expires_in, temp_data_hours: session.temp_data_hours });
+  return Response.json({
+    ok: true,
+    expires_in: session.expires_in,
+    temp_data_hours: session.temp_data_hours,
+  });
 }
