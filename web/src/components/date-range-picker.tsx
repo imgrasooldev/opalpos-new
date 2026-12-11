@@ -78,8 +78,12 @@ function startOfToday() {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
+/** No date filter: lists start here; the picker shows it when `allowAll` is set. */
+export const ALL_TIME: DateRange = { preset: "all", from: "", to: "" };
+
 /** The range for a preset; call it from an event handler or effect (it reads today's date). */
 export function presetRange(preset: string, today = startOfToday()): DateRange {
+  if (preset === "all") return ALL_TIME;
   const found = PRESETS.find((p) => p.key === preset) ?? PRESETS[3];
   const [from, to] = found.range(today);
   return { preset: found.key, from: iso(from), to: iso(to) };
@@ -125,12 +129,28 @@ export function DateRangePicker({
   value,
   onChange,
   maxDays = 732,
+  allowAll = false,
+  presets,
+  align = "left",
+  label: prefix,
 }: {
   value: DateRange;
   onChange: (range: DateRange) => void;
   /** Longest range allowed (the API allows two years). */
   maxDays?: number;
+  /** Offer "All Time" (no date filter) first: for lists such as businesses or the audit log. */
+  allowAll?: boolean;
+  /** Only these ready-made ranges (keys), in the usual order. Default: all of them. */
+  presets?: string[];
+  /** Open the dropdown from the button's left (default) or right edge. */
+  align?: "left" | "right";
+  /** A word before the dates, e.g. "Joined". */
+  label?: string;
 }) {
+  const choices = presets
+    ? PRESETS.filter((p) => presets.includes(p.key))
+    : PRESETS;
+  const isAll = value.preset === "all";
   const [today, setToday] = useState<Date | null>(null);
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(false);
@@ -148,7 +168,7 @@ export function DateRangePicker({
   const shown =
     value.from && value.to
       ? value
-      : today
+      : today && !isAll
         ? presetRange(value.preset, today)
         : null;
 
@@ -178,11 +198,11 @@ export function DateRangePicker({
       return;
     }
     const now = today ?? startOfToday();
-    const current = shown ?? presetRange(value.preset, now);
-    const from = parse(current.from);
-    const to = parse(current.to);
+    const current = shown ?? (isAll ? null : presetRange(value.preset, now));
+    const from = current ? parse(current.from) : null;
+    const to = current ? parse(current.to) : now;
     setStart(from);
-    setEnd(to);
+    setEnd(current ? to : null);
     setCustom(value.preset === "custom");
     // Show the end month on the right, like daterangepicker.
     setMonth(new Date(to.getFullYear(), to.getMonth() - 1, 1));
@@ -217,9 +237,12 @@ export function DateRangePicker({
     ? shown.from === shown.to
       ? SHORT.format(parse(shown.from))
       : `${SHORT.format(parse(shown.from))} – ${SHORT.format(parse(shown.to))}`
-    : "Last 30 Days";
-  const presetLabel =
-    value.preset !== "custom"
+    : isAll
+      ? "All Time"
+      : "Last 30 Days";
+  const presetLabel = isAll
+    ? null
+    : value.preset !== "custom"
       ? PRESETS.find((p) => p.key === value.preset)?.label
       : null;
 
@@ -233,6 +256,7 @@ export function DateRangePicker({
         className="inline-flex h-10 items-center gap-2.5 rounded-xl bg-white px-3.5 text-sm text-navy shadow-sm ring-1 ring-slate-200 transition hover:ring-slate-300"
       >
         <Icon name="calendar" className="h-4 w-4 text-accent" />
+        {prefix && <span className="text-muted">{prefix}:</span>}
         {presetLabel && <span className="font-semibold">{presetLabel}</span>}
         <span
           className={
@@ -251,10 +275,28 @@ export function DateRangePicker({
         <div
           role="dialog"
           aria-label="Choose dates"
-          className="absolute left-0 top-12 z-40 flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 sm:flex-row"
+          className={`absolute ${align === "right" ? "right-0" : "left-0"} top-12 z-40 flex max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200 sm:flex-row`}
         >
           <ul className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-100 p-2 sm:w-44 sm:flex-col sm:border-b-0 sm:border-r">
-            {PRESETS.map((preset) => (
+            {allowAll && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(ALL_TIME);
+                    setOpen(false);
+                  }}
+                  className={`w-full whitespace-nowrap rounded-lg px-3 py-2 text-left text-sm transition ${
+                    !custom && isAll
+                      ? "bg-accent font-semibold text-white"
+                      : "text-navy hover:bg-slate-100"
+                  }`}
+                >
+                  All Time
+                </button>
+              </li>
+            )}
+            {choices.map((preset) => (
               <li key={preset.key}>
                 <button
                   type="button"

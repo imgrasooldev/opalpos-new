@@ -5,6 +5,11 @@ import { SortTh, TablePager } from "@/components/data-table";
 import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  ALL_TIME,
+  DateRangePicker,
+  type DateRange,
+} from "@/components/date-range-picker";
 import { Icon } from "@/components/icons";
 
 import { actionLabel, AdminShell, timeAgo, useAdmin } from "../admin-kit";
@@ -34,7 +39,6 @@ type Filters = {
   action: string;
   scope: "" | "platform" | "shops";
   q: string;
-  since: string;
 };
 
 const EMPTY: Filters = {
@@ -42,16 +46,7 @@ const EMPTY: Filters = {
   action: "",
   scope: "",
   q: "",
-  since: "",
 };
-
-const SINCE: [string, string][] = [
-  ["", "Any time"],
-  ["1", "Last 24 hours"],
-  ["7", "Last 7 days"],
-  ["30", "Last 30 days"],
-  ["90", "Last 90 days"],
-];
 
 const selectClass =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
@@ -59,6 +54,7 @@ const selectClass =
 export default function AuditLogPage() {
   const { admin, getJson, logout } = useAdmin();
   const [filters, setFilters] = useState<Filters>(EMPTY);
+  const [when, setWhen] = useState<DateRange>(ALL_TIME);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("-when");
@@ -79,9 +75,13 @@ export default function AuditLogPage() {
     if (filters.action) query.set("action", filters.action);
     if (filters.scope) query.set("scope", filters.scope);
     if (filters.q.trim()) query.set("q", filters.q.trim());
-    if (filters.since) {
-      const since = new Date(Date.now() - Number(filters.since) * 86400000);
+    if (when.from && when.to) {
+      // Whole days in this computer's time zone.
+      const since = new Date(`${when.from}T00:00:00`);
+      const until = new Date(`${when.to}T00:00:00`);
+      until.setDate(until.getDate() + 1);
       query.set("since", since.toISOString());
+      query.set("until", until.toISOString());
     }
     getJson<AuditPage>(`audit-log?${query}`).then((result) => {
       if (active) setData(result);
@@ -89,7 +89,7 @@ export default function AuditLogPage() {
     return () => {
       active = false;
     };
-  }, [filters, page, sort, getJson]);
+  }, [filters, when, page, sort, getJson]);
 
   function sortBy(next: string) {
     setSort(next);
@@ -101,7 +101,8 @@ export default function AuditLogPage() {
     setPage(1);
   }
 
-  const filtered = Object.entries(filters).some(([, value]) => value);
+  const filtered =
+    Object.entries(filters).some(([, value]) => value) || when.preset !== "all";
 
   return (
     <AdminShell
@@ -114,6 +115,14 @@ export default function AuditLogPage() {
     >
       <Card flush>
         <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-6 py-4">
+          <DateRangePicker
+            value={when}
+            onChange={(range) => {
+              setWhen(range);
+              setPage(1);
+            }}
+            allowAll
+          />
           <div className="relative min-w-56 flex-1">
             <Icon
               name="search"
@@ -164,23 +173,13 @@ export default function AuditLogPage() {
             <option value="shops">Shops only</option>
             <option value="platform">Platform only</option>
           </select>
-          <select
-            aria-label="When"
-            value={filters.since}
-            onChange={(event) => set("since", event.target.value)}
-            className={selectClass}
-          >
-            {SINCE.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
+
           {filtered && (
             <button
               type="button"
               onClick={() => {
                 setFilters(EMPTY);
+                setWhen(ALL_TIME);
                 setSearch("");
                 setPage(1);
               }}

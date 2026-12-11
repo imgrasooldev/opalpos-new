@@ -250,3 +250,22 @@ async def test_admin_saves_own_dashboard_layout(client: AsyncClient) -> None:
     ).status_code == 422
     await client.put(url, headers=headers, json={"widgets": None})
     assert (await client.get(url, headers=headers)).json() == {"widgets": None}
+
+
+async def test_business_list_filters_by_joined_date(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    await register(client)
+    today = datetime.now(UTC).date()
+    url = "/api/v1/admin/businesses"
+    now = (
+        await client.get(
+            url, params={"from": str(today - timedelta(days=1)), "to": str(today)}, headers=headers
+        )
+    ).json()
+    assert now["total"] >= 1
+    old = (await client.get(url, params={"from": "2020-01-01", "to": "2020-12-31"}, headers=headers)).json()
+    assert old["total"] == 0
+    bad = await client.get(
+        url, params={"from": str(today), "to": str(today - timedelta(days=2))}, headers=headers
+    )
+    assert bad.status_code == 422

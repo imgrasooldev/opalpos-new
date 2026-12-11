@@ -364,6 +364,7 @@ export function CustomizeButtons({
 
 // The date range picker lives in its own file; re-exported here for the dashboards.
 export {
+  ALL_TIME,
   DateRangePicker,
   DEFAULT_RANGE,
   presetRange,

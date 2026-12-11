@@ -14,6 +14,10 @@ import {
   TEAL,
   TipRow,
 } from "@/components/charts";
+import {
+  DateRangePicker,
+  type DateRange,
+} from "@/components/date-range-picker";
 import { Icon } from "@/components/icons";
 
 import { AdminShell, canBill, formatMoney, useAdmin } from "../admin-kit";
@@ -59,7 +63,9 @@ type Report = {
   }[];
 };
 
-const RANGES = [6, 12, 24] as const;
+/** Reports are by calendar month: a range shows every month it touches. */
+const LAST_12_MONTHS: DateRange = { preset: "12m", from: "", to: "" };
+const MONTH_PRESETS = ["this-month", "last-month", "90d", "12m", "this-year"];
 
 function monthName(month: string, withYear = false) {
   const [year, m] = month.split("-").map(Number);
@@ -78,18 +84,20 @@ function percent(rate: number | null) {
 
 export default function ReportsPage() {
   const { admin, getJson, logout } = useAdmin();
-  const [months, setMonths] = useState<(typeof RANGES)[number]>(12);
+  const [range, setRange] = useState<DateRange>(LAST_12_MONTHS);
+  const rangeQuery =
+    range.from && range.to ? `from=${range.from}&to=${range.to}` : "months=12";
   const [report, setReport] = useState<Report | null>(null);
 
   useEffect(() => {
     let active = true;
-    getJson<Report>(`reports?months=${months}`).then(
+    getJson<Report>(`reports?${rangeQuery}`).then(
       (data) => active && setReport(data),
     );
     return () => {
       active = false;
     };
-  }, [getJson, months]);
+  }, [getJson, rangeQuery]);
 
   const s = report?.summary;
   const lastMonth = s?.last_month ? monthName(s.last_month) : "last month";
@@ -106,7 +114,7 @@ export default function ReportsPage() {
         <div className="flex flex-wrap gap-2">
           <a
             download
-            href={`/api/admin/reports/export?kind=months&months=${months}`}
+            href={`/api/admin/reports/export?kind=months&${rangeQuery}`}
             className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/20"
           >
             <Icon name="receipt" className="h-4 w-4" />
@@ -123,6 +131,17 @@ export default function ReportsPage() {
         </div>
       }
     >
+      <div className="mb-6 flex flex-wrap items-center gap-3">
+        <DateRangePicker
+          value={range}
+          onChange={setRange}
+          presets={MONTH_PRESETS}
+          maxDays={36 * 31}
+        />
+        <p className="text-xs text-white/70">
+          Shows every calendar month (UTC) the dates touch; the CSV follows it.
+        </p>
+      </div>
       {admin && !canBill(admin) ? (
         <Card>
           <p className="py-10 text-center text-sm text-muted">
@@ -165,27 +184,6 @@ export default function ReportsPage() {
           <Card
             title="MRR by month"
             subtitle="Revenue at the end of each month; this month so far"
-            toolbar={
-              <div
-                className="flex rounded-xl bg-slate-100 p-1"
-                role="group"
-                aria-label="Range"
-              >
-                {RANGES.map((range) => (
-                  <button
-                    key={range}
-                    onClick={() => setMonths(range)}
-                    className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
-                      months === range
-                        ? "bg-white text-navy shadow-sm"
-                        : "text-muted hover:text-navy"
-                    }`}
-                  >
-                    {range} months
-                  </button>
-                ))}
-              </div>
-            }
           >
             {report ? (
               <MrrBars months={report.months} />

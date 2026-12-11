@@ -189,8 +189,21 @@ async def businesses(
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     sort: SortParam = None,
+    joined_from: FromParam = None,
+    joined_to: ToParam = None,
 ) -> BusinessPage:
-    return await service.list_businesses(session, search, status, page, page_size, plan_status, sort)
+    """`from` / `to` (YYYY-MM-DD, UTC) keep shops that signed up in those days."""
+    return await service.list_businesses(
+        session,
+        search,
+        status,
+        page,
+        page_size,
+        plan_status,
+        sort,
+        joined_from=joined_from,
+        joined_to=joined_to,
+    )
 
 
 @router.post("/businesses", response_model=BusinessRow, status_code=status.HTTP_201_CREATED)
@@ -321,10 +334,16 @@ async def update_subscription(
 
 @router.get("/reports", response_model=ReportOut)
 async def report(
-    _: BillingAdmin, session: SessionDep, months: Annotated[int, Query(ge=2, le=36)] = 12
+    _: BillingAdmin,
+    session: SessionDep,
+    months: Annotated[int, Query(ge=2, le=36)] = 12,
+    start: FromParam = None,
+    end: ToParam = None,
 ) -> ReportOut:
-    """MRR, churn and trial conversion for the last `months` calendar months (UTC), plus MRR by plan."""
-    return await reports.build_report(session, months)
+    """MRR, churn and trial conversion by calendar month (UTC), plus MRR by plan.
+
+    The last `months` months, or with `from` (and `to`) every month that range touches."""
+    return await reports.build_report(session, months, start=start, end=end)
 
 
 @router.get("/reports/export")
@@ -333,10 +352,12 @@ async def export_report(
     session: SessionDep,
     kind: Literal["months", "shops"] = "months",
     months: Annotated[int, Query(ge=2, le=36)] = 12,
+    start: FromParam = None,
+    end: ToParam = None,
 ) -> Response:
     """CSV download: the monthly report, or every shop with its plan, status and MRR."""
     if kind == "months":
-        body = reports.months_csv(await reports.build_report(session, months))
+        body = reports.months_csv(await reports.build_report(session, months, start=start, end=end))
     else:
         body = await reports.shops_csv(session)
     name = f"opalpos-{kind}-{datetime.now(UTC):%Y-%m-%d}.csv"

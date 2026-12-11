@@ -4,11 +4,12 @@ import csv
 import io
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.modules.auth.models import Role, User
 from app.modules.billing.history import PAYING
 from app.modules.billing.models import Plan, SubscriptionEvent, SubscriptionStatus
@@ -27,6 +28,22 @@ def _month_starts(months: int, now: datetime) -> list[datetime]:
     return starts[::-1]
 
 
+def _months_between(start: date, end: date, now: datetime) -> list[datetime]:
+    """First moment (UTC) of every calendar month from `start`'s month to `end`'s (not past this month)."""
+    last = min(end, now.date())
+    if start > last:
+        raise AppError(422, "bad_range", "The start date must be on or before the end date.")
+    starts = [datetime(start.year, start.month, 1, tzinfo=UTC)]
+    while (starts[-1].year, starts[-1].month) < (last.year, last.month):
+        starts.append(_next_month(starts[-1]))
+    if len(starts) > MAX_MONTHS:
+        raise AppError(422, "range_too_long", f"Pick {MAX_MONTHS} months or less.")
+    return starts
+
+
+MAX_MONTHS = 36
+
+
 def _next_month(start: datetime) -> datetime:
     return (
         datetime(start.year + 1, 1, 1, tzinfo=UTC)
@@ -39,9 +56,17 @@ def _rate(part: int, whole: int) -> float | None:
     return round(part / whole, 4) if whole else None
 
 
-async def build_report(session: AsyncSession, months: int = 12, now: datetime | None = None) -> ReportOut:
+async def build_report(
+    session: AsyncSession,
+    months: int = 12,
+    now: datetime | None = None,
+    *,
+    start: date | None = None,
+    end: date | None = None,
+) -> ReportOut:
+    """The last `months` months, or every month that `start`..`end` touches."""
     now = now or datetime.now(UTC)
-    starts = _month_starts(months, now)
+    starts = _months_between(start, end or now.date(), now) if start else _month_starts(months, now)
     events = list(await session.scalars(select(SubscriptionEvent).order_by(SubscriptionEvent.created_at)))
 
     mrr: dict[uuid.UUID, int] = {}  # each shop's MRR as the replay goes along

@@ -2,7 +2,7 @@
 
 import uuid
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import delete, func, or_, select, update
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.admin_temp import count_admin_rows, delete_admin_rows
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.periods import day_bounds
 from app.core.security import create_access_token, hash_password
 from app.core.sorting import apply_sort
 from app.modules.admin.audit import audit
@@ -123,8 +124,16 @@ async def list_businesses(
     page_size: int,
     plan_status: str | None = None,
     sort: str | None = None,
+    *,
+    joined_from: date | None = None,
+    joined_to: date | None = None,
 ) -> BusinessPage:
     query = select(Business)
+    low, high = day_bounds(joined_from, joined_to)
+    if low:
+        query = query.where(Business.created_at >= low)
+    if high:
+        query = query.where(Business.created_at < high)
     if search:
         term = f"%{search.strip().lower()}%"
         owners = select(User.business_id).where(

@@ -91,3 +91,15 @@ def local_day(value: datetime | date, tz: ZoneInfo) -> date:
 def since(period: Period, tz: ZoneInfo) -> datetime:
     """Start of the previous period as an aware time, for WHERE created_at >= ...  (a day early for zones)."""
     return datetime.combine(period.prev_start - timedelta(days=1), datetime.min.time(), tzinfo=tz)
+
+
+def day_bounds(
+    start: date | None, end: date | None, tz: ZoneInfo | None = None
+) -> tuple[datetime | None, datetime | None]:
+    """[start, end] as times for a WHERE on a timestamp: from the start of `start` to before the day after `end`."""
+    tz = tz or ZoneInfo("UTC")
+    if start and end and start > end:
+        raise AppError(422, "bad_range", "The start date must be on or before the end date.")
+    low = datetime.combine(start, datetime.min.time(), tzinfo=tz) if start else None
+    high = datetime.combine(end + timedelta(days=1), datetime.min.time(), tzinfo=tz) if end else None
+    return low, high

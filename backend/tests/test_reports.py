@@ -150,3 +150,24 @@ async def test_csv_export_and_who_may_see_reports(client: AsyncClient) -> None:
     billing = await add_admin("billing@example.com", "billing")
     token = await login_token(client, billing["email"], billing["password"])
     assert (await client.get(REPORTS, headers=auth(token))).status_code == 200
+
+
+async def test_report_follows_a_date_range(client: AsyncClient) -> None:
+    from datetime import UTC, datetime
+
+    from tests.test_admin import admin_headers
+
+    headers = await admin_headers(client)
+    today = datetime.now(UTC).date()
+    start = today.replace(day=1).replace(month=1) if today.month > 2 else today.replace(day=1)
+    body = (
+        await client.get(
+            "/api/v1/admin/reports", params={"from": str(start), "to": str(today)}, headers=headers
+        )
+    ).json()
+    assert body["months"][0]["month"] == f"{start:%Y-%m}"
+    assert body["months"][-1]["month"] == f"{today:%Y-%m}"
+    too_long = await client.get(
+        "/api/v1/admin/reports", params={"from": "2019-01-01", "to": str(today)}, headers=headers
+    )
+    assert too_long.json()["error"]["code"] == "range_too_long"
