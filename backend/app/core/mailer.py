@@ -1,4 +1,4 @@
-"""Plain-text email over SMTP. Without SMTP settings (local, tests) the email is only logged.
+"""Email over SMTP: plain text plus the themed HTML version (app/core/email_html.py). Without SMTP settings (local, tests) the email is only logged.
 
 Every attempt is written to the email log (SaaS admin > Emails): sent, failed or not sent.
 """
@@ -10,6 +10,7 @@ from typing import Literal
 
 import structlog
 
+from app.core import email_html
 from app.core.config import get_settings
 
 log = structlog.get_logger()
@@ -35,6 +36,7 @@ def _send(to: str, subject: str, body: str) -> bool:
     message["To"] = to
     message["Subject"] = " ".join(subject.split())  # no line breaks: they would add headers
     message.set_content(body)
+    message.add_alternative(email_html.render(subject, body), subtype="html")
     # Port 465 is SSL from the start; other ports (587) upgrade with STARTTLS.
     smtp_class = smtplib.SMTP_SSL if settings.smtp_port == 465 else smtplib.SMTP
     with smtp_class(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:

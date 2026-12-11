@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, BackgroundTasks, Request, status
 
 from app.core.config import get_settings
@@ -20,6 +22,7 @@ from app.modules.auth.schemas import (
 )
 from app.modules.billing import service as billing
 from app.modules.business.models import Business
+from app.modules.notifications import shop_emails
 from app.modules.notifications.service import Outbox
 from app.modules.team.models import BusinessRole
 from app.modules.team.permissions import permissions_of
@@ -64,14 +67,10 @@ async def forgot_password(
     found = await service.start_password_reset(session, data.login, client_ip(request))
     if found:
         email, code = found
-        minutes = get_settings().password_reset_minutes
-        background.add_task(
-            send_email,
-            email,
-            f"Your OpalPOS code: {code}",
-            f"Your OpalPOS password reset code is {code}.\n\n"
-            f"It works for {minutes} minutes. If you didn't ask for it, you can ignore this email.",
-        )
+        settings = get_settings()
+        link = f"{settings.app_url}/reset-password?{urlencode({'login': data.login.strip(), 'code': code})}"
+        subject, body = shop_emails.reset_code(code, link, settings.password_reset_minutes)
+        background.add_task(send_email, email, subject, body)
     return MessageOut(message="If this account has an email, we sent a code to it.")
 
 

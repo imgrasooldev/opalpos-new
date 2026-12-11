@@ -1,10 +1,10 @@
-"""Emails to a shop owner about their account: welcome, set your password, paused, back on.
+"""Emails to a shop owner about their account: welcome, set your password, paused, back on, reset code.
 
-Plain text, like every OpalPOS email. Passwords are never sent: a new owner gets either their own
-username (they chose the password) or a one-time link to set it.
+Written as plain text in the conventions of app/core/email_html.py (an indented link is a button,
+"- Label: value" lines are a details card), so each one also gets the themed HTML look.
+Passwords are never sent: a new owner gets their username and either chose the password
+themselves or gets a one-time link to set it.
 """
-
-from datetime import datetime
 
 from app.core.config import get_settings
 from app.modules.auth.models import User
@@ -12,51 +12,42 @@ from app.modules.business.models import Business
 from app.modules.business.stores import store_url
 
 SIGN_OFF = "Thanks,\nThe OpalPOS team"
+HELP = "Questions? Open Help & support inside OpalPOS and our team will get back to you."
 
 
-def _login_lines(owner: User, business: Business) -> list[str]:
-    app = get_settings().app_url
+def _login_url(business: Business) -> str:
     store = store_url(business.slug) if business.slug else None
-    lines = [
-        "How to log in:",
-        f"  1. Open {store or app + '/login'}",
-        f"  2. Username: {owner.username}",
-    ]
+    return store or get_settings().app_url + "/login"
+
+
+def _account(owner: User, business: Business) -> list[str]:
+    """The "Your account" details card."""
+    rows = ["Your account:", f"- Shop: {business.name}", f"- Username: {owner.username}"]
     if owner.email:
-        lines.append(f"     (you can also use your email, {owner.email})")
-    lines.append("  3. Enter your password and press Log in.")
+        rows.append(f"- Email: {owner.email}")
+    store = store_url(business.slug) if business.slug else None
     if store:
-        lines += [
-            "",
-            f"Your store's own web address: {store}",
-            "Staff log in there, and it's the address to open on the shop's register device.",
-        ]
-    lines += [
-        "",
-        f'Forgot your password? Use "Forgot password?" on the log-in page, or {app}/forgot-password',
-    ]
-    return lines
+        rows.append(f"- Store address: {store}")
+    if business.trial_ends_at:
+        rows.append(f"- Free trial ends: {business.trial_ends_at:%B %d, %Y}")
+    return rows
 
 
-def _trial_line(business: Business) -> list[str]:
-    ends: datetime | None = business.trial_ends_at
-    if ends is None:
-        return []
-    return [
-        "",
-        f"Your free trial runs until {ends:%B %d, %Y}. Choose a plan any time in Settings > Plan & billing.",
-    ]
-
-
-GETTING_STARTED = [
-    "",
-    "Getting started:",
-    "  1. Items: add your products, or import them from a CSV file.",
-    "  2. Users: add your staff and give each one a 4-digit PIN.",
-    "  3. Registers: open a register and ring up your first sale.",
-    "",
-    "Questions? Open Support inside OpalPOS and we'll answer there.",
+NEXT_STEPS = [
+    "Get set up in 3 steps:",
+    "  1. Add your products, or import them all at once from a CSV file.",
+    "  2. Add your staff and give each person a 4-digit PIN.",
+    "  3. Open a register and ring up your first sale.",
 ]
+
+
+def _login_help(business: Business) -> str:
+    store = store_url(business.slug) if business.slug else None
+    where = "your store address above" if store else "the OpalPOS log-in page"
+    return (
+        f"Log in at {where} with your username or email. Your staff use the same address. "
+        "Forgot your password? Reset it any time from the log-in page."
+    )
 
 
 def welcome(owner: User, business: Business) -> tuple[str, str]:
@@ -64,11 +55,17 @@ def welcome(owner: User, business: Business) -> tuple[str, str]:
     body = [
         f"Hi {owner.name},",
         "",
-        f'Welcome to OpalPOS! Your shop "{business.name}" is ready.',
+        f'Thanks for choosing OpalPOS. Your shop "{business.name}" is set up and ready to use.',
         "",
-        *_login_lines(owner, business),
-        *_trial_line(business),
-        *GETTING_STARTED,
+        f"  {_login_url(business)}",
+        "",
+        *_account(owner, business),
+        "",
+        *NEXT_STEPS,
+        "",
+        _login_help(business),
+        "",
+        HELP,
         "",
         SIGN_OFF,
     ]
@@ -78,34 +75,39 @@ def welcome(owner: User, business: Business) -> tuple[str, str]:
 def invite(owner: User, business: Business, token: str) -> tuple[str, str]:
     """A shop a SaaS admin added without a password: the owner sets it with a one-time link."""
     settings = get_settings()
-    link = f"{settings.app_url}/set-password?token={token}"
     body = [
         f"Hi {owner.name},",
         "",
-        f'The OpalPOS team set up your shop "{business.name}". Set your password to start:',
+        f'The OpalPOS team has set up your shop "{business.name}". '
+        "To get started, choose a password for your account.",
         "",
-        f"  {link}",
+        f"  {settings.app_url}/set-password?token={token}",
         "",
-        f"The link works once, for {settings.invite_days} days. If it has expired, use "
-        f'"Forgot password?" on the log-in page with your username or email.',
+        f"For your security this link works once and expires in {settings.invite_days} days. "
+        'If it has expired, use "Forgot password?" on the log-in page.',
         "",
-        *_login_lines(owner, business),
-        *_trial_line(business),
-        *GETTING_STARTED,
+        *_account(owner, business),
+        "",
+        *NEXT_STEPS,
+        "",
+        HELP,
         "",
         SIGN_OFF,
     ]
-    return f"Set your password for OpalPOS ({business.name})", "\n".join(body)
+    return f"Set up your OpalPOS account for {business.name}", "\n".join(body)
 
 
 def paused(business: Business) -> tuple[str, str]:
     body = [
         "Hello,",
         "",
-        f'Your OpalPOS shop "{business.name}" has been paused by the OpalPOS team. '
-        "Nobody can log in or make sales until it is turned back on. Your data is safe.",
+        f'Your OpalPOS shop "{business.name}" has been paused. While it is paused, nobody can log in '
+        "or make sales.",
         "",
-        "If you think this is a mistake, reply to your OpalPOS contact or email our support team.",
+        "Your data is safe and nothing has been deleted. Everything will be just as you left it "
+        "when the shop is turned back on.",
+        "",
+        "If you weren't expecting this, please contact OpalPOS support and we'll help sort it out.",
         "",
         SIGN_OFF,
     ]
@@ -113,14 +115,37 @@ def paused(business: Business) -> tuple[str, str]:
 
 
 def resumed(business: Business) -> tuple[str, str]:
-    app = get_settings().app_url
-    store = store_url(business.slug) if business.slug else None
     body = [
         "Hello,",
         "",
-        f'Good news: your OpalPOS shop "{business.name}" is turned back on. '
-        f"You and your staff can log in again at {store or app + '/login'}.",
+        f'Good news: your OpalPOS shop "{business.name}" is active again. '
+        "You and your staff can log in and make sales as usual.",
+        "",
+        f"  {_login_url(business)}",
+        "",
+        HELP,
         "",
         SIGN_OFF,
     ]
-    return f"Your OpalPOS shop {business.name} is back on", "\n".join(body)
+    return f"Your OpalPOS shop {business.name} is active again", "\n".join(body)
+
+
+def reset_code(code: str, link: str, minutes: int, admin: bool = False) -> tuple[str, str]:
+    """Forgot password: the 6-digit code, and a button that opens the reset page with it filled in."""
+    product = "OpalPOS Admin" if admin else "OpalPOS"
+    body = [
+        "Hello,",
+        "",
+        f"We received a request to reset your {product} password. Use the code below, "
+        "or press the button to reset it now.",
+        "",
+        f"  {link}",
+        "",
+        f"The code expires in {minutes} minutes and can be used once.",
+        "",
+        "Didn't ask for this? You can safely ignore this email; your password won't change."
+        + (" If it keeps happening, tell the other admins." if admin else ""),
+        "",
+        SIGN_OFF,
+    ]
+    return f"Your {product} code: {code}", "\n".join(body)

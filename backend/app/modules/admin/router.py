@@ -1,6 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 
@@ -49,6 +50,7 @@ from app.modules.billing import reports
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, ReportOut, SubscriptionUpdate
 from app.modules.business import export
 from app.modules.business.models import Business
+from app.modules.notifications import shop_emails
 from app.modules.notifications.service import Outbox
 
 router = APIRouter(prefix="/admin", tags=["saas admin"])
@@ -70,15 +72,10 @@ async def forgot_password(
     found = await account.start_password_reset(session, data.email, client_ip(request))
     if found:
         email, code = found
-        minutes = get_settings().password_reset_minutes
-        background.add_task(
-            send_email,
-            email,
-            f"Your OpalPOS Admin code: {code}",
-            f"Your OpalPOS Admin password reset code is {code}.\n\n"
-            f"It works for {minutes} minutes. If you didn't ask for it, tell the other admins: "
-            "someone may be trying to get into your account.",
-        )
+        settings = get_settings()
+        link = f"{settings.app_url}/admin/reset-password?{urlencode({'email': email, 'code': code})}"
+        subject, body = shop_emails.reset_code(code, link, settings.password_reset_minutes, admin=True)
+        background.add_task(send_email, email, subject, body)
     return MessageOut(message="If this is an admin email, we sent a code to it.")
 
 
