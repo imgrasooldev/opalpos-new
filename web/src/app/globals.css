@@ -149,3 +149,50 @@ body {
 .sidebar-scroll::-webkit-scrollbar-button {
   display: none;
 }
+
+/* Anything you can click shows the hand cursor; switched-off controls show "not allowed". */
+button:not(:disabled),
+[role="button"],
+[role="switch"],
+[role="tab"],
+[role="menuitem"],
+[role="option"],
+a[href],
+summary,
+select:not(:disabled),
+label:has(> input[type="checkbox"]:not(:disabled)),
+label:has(> input[type="radio"]:not(:disabled)),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+input[type="file"]:not(:disabled),
+input[type="color"]:not(:disabled),
+input[type="date"]:not(:disabled)::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled,
+fieldset:disabled button {
+  cursor: not-allowed;
+}
+
+/* Required fields: a red star after the label text. */
+label:has(> :is(input, select, textarea):required) > span:first-child::after,
+label:has(> span > :is(input, select, textarea):required) > span:first-child::after {
+  content: " *";
+  color: #e11d48;
+  font-weight: 700;
+}
+
+/* After a submit with a missing or wrong field: the field turns red until it is fixed. */
+:is(input, select, textarea)[aria-invalid="true"] {
+  border-color: #f43f5e !important;
+  box-shadow: 0 0 0 4px rgb(244 63 94 / 0.12) !important;
+  background-color: #fff1f2;
+}
+
+label:has([aria-invalid="true"]) > span:first-child {
+  color: #e11d48;
+}

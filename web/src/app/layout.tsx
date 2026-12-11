@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { FeedbackProvider } from "@/components/feedback";
+import { FormValidation } from "@/components/form-validation";
 import "./globals.css";
 
 // Downloaded at build time and served from our own domain (no Google request in the browser).
@@ -21,6 +22,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${jakarta.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <FeedbackProvider>{children}</FeedbackProvider>
+        <FormValidation />
       </body>
     </html>
   );
