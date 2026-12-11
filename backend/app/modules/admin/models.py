@@ -3,8 +3,9 @@
 import enum
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, false
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, TimestampMixin
@@ -31,6 +32,8 @@ class PlatformAdmin(IdMixin, TimestampMixin, Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Bumped on password change, deactivation, 2FA change: every older token stops working.
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Their own dashboard: card order, sizes and hidden cards (None = the default layout).
+    dashboard_layout: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON)
 
     # Two-step login with an authenticator app. The secret is set first, enabled after a good code.
     totp_secret: Mapped[str | None] = mapped_column(String(64))

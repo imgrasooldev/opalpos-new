@@ -218,6 +218,7 @@ export function GainLossChart({
   format,
   details,
   height = 240,
+  labelEvery = labels.length > 14 ? Math.ceil(labels.length / 8) : 1,
 }: {
   labels: string[];
   gains: number[];
@@ -225,6 +226,8 @@ export function GainLossChart({
   format: Format;
   details?: (index: number) => ReactNode;
   height?: number;
+  /** Show every nth label on the bottom axis (all bars still get a tooltip). */
+  labelEvery?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const width = 640;
@@ -291,14 +294,16 @@ export function GainLossChart({
                 fill={ROSE}
                 opacity={faded}
               />
-              <text
-                x={left + i * slot + slot / 2}
-                y={height - 8}
-                textAnchor="middle"
-                className="fill-slate-400 text-[11px]"
-              >
-                {label}
-              </text>
+              {(labels.length - 1 - i) % labelEvery === 0 && (
+                <text
+                  x={left + i * slot + slot / 2}
+                  y={height - 8}
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[11px]"
+                >
+                  {label}
+                </text>
+              )}
             </g>
           );
         })}

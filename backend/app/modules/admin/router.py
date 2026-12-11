@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, Response, status
 
 from app.core.config import get_settings
+from app.core.dashboard_layout import DashboardLayout
+from app.core.periods import FromParam, ToParam
 from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.modules.admin import account, health, search, service, team, trends
 from app.modules.admin.audit import audit
@@ -154,12 +156,27 @@ async def stats(_: CurrentAdmin, session: SessionDep) -> PlatformStats:
     return await service.stats(session)
 
 
+@router.get("/dashboard-layout", response_model=DashboardLayout)
+async def dashboard_layout(admin: CurrentAdmin) -> DashboardLayout:
+    return DashboardLayout.model_validate({"widgets": admin.dashboard_layout})
+
+
+@router.put("/dashboard-layout", response_model=DashboardLayout)
+async def save_dashboard_layout(
+    data: DashboardLayout, admin: CurrentAdmin, session: SessionDep
+) -> DashboardLayout:
+    """Your own card order, sizes and hidden cards. Send widgets: null to go back to the default."""
+    admin.dashboard_layout = None if data.widgets is None else [w.model_dump() for w in data.widgets]
+    await session.commit()
+    return data
+
+
 @router.get("/trends", response_model=trends.PlatformTrends)
 async def platform_trends(
-    _: CurrentAdmin, session: SessionDep, range: trends.TrendRange = "30d"
+    _: CurrentAdmin, session: SessionDep, start: FromParam = None, end: ToParam = None
 ) -> trends.PlatformTrends:
-    """Dashboard charts: sign-ups, shops in use, money collected and support load over a range."""
-    return await trends.platform_trends(session, range)
+    """Dashboard charts: sign-ups, shops in use, money collected and support load from one day to another."""
+    return await trends.platform_trends(session, start, end)
 
 
 @router.get("/businesses", response_model=BusinessPage)

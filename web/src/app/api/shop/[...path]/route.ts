@@ -6,6 +6,8 @@ type Context = { params: Promise<{ path: string[] }> };
 
 /** Only these shop API paths can be reached from the browser (with the user's cookie). */
 const ALLOWED = [
+  /^dashboard$/,
+  /^dashboard\/layout$/,
   /^business$/,
   /^business\/export$/,
   /^branches$/,

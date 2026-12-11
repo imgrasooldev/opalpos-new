@@ -88,7 +88,7 @@ export type AdminAction = {
 
 /** Send JSON to the admin API. Returns the parsed body, or a readable error message. */
 export async function sendAdmin<T>(
-  method: "POST" | "PATCH" | "DELETE",
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
 ): Promise<{ data: T | null; error: string | null }> {
