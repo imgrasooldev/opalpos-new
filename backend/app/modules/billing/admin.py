@@ -14,7 +14,7 @@ from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, SubscriptionUpdate
 from app.modules.billing.service import as_utc, ensure_default_plans
 from app.modules.business.models import Business
-from app.modules.notifications.service import notify_owners
+from app.modules.notifications.service import Outbox, notify_owners
 
 STATUS_LABELS = {
     "trialing": "Trial",
@@ -84,6 +84,7 @@ async def update_subscription(
     before = await history.snapshot(session, business)
     changes = data.model_dump(exclude_unset=True)
     notes = []
+    outbox = Outbox()
     if changes.get("plan_id") is not None:
         plan = await session.get(Plan, changes["plan_id"])
         if plan is None:
@@ -116,7 +117,10 @@ async def update_subscription(
             title="Your OpalPOS plan was updated",
             body="The OpalPOS team changed your plan: " + "; ".join(notes) + ".",
             link="/settings/plan",
+            email=True,
+            outbox=outbox,
         )
         audit(session, admin, "changed_subscription", "; ".join(notes), business)
     await session.commit()
+    await outbox.send()
     return business

@@ -14,11 +14,13 @@ from app.modules.auth.schemas import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     TokenResponse,
     UserOut,
 )
 from app.modules.billing import service as billing
 from app.modules.business.models import Business
+from app.modules.notifications.service import Outbox
 from app.modules.team.models import BusinessRole
 from app.modules.team.permissions import permissions_of
 from app.modules.team.schemas import PinLogin
@@ -27,9 +29,15 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
-async def register(data: RegisterRequest, session: SessionDep, request: Request) -> TokenResponse:
-    """Create a business, its main branch and the owner account, then log the owner in."""
-    return await service.register(session, data, client_ip(request))
+async def register(
+    data: RegisterRequest, session: SessionDep, request: Request, background: BackgroundTasks
+) -> TokenResponse:
+    """Create a business, its main branch and the owner account, then log the owner in.
+    The owner gets a welcome email (username, how to log in, the store address)."""
+    outbox = Outbox()
+    tokens = await service.register(session, data, client_ip(request), outbox)
+    background.add_task(outbox.send)
+    return tokens
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -71,6 +79,12 @@ async def forgot_password(
 async def reset_password(data: ResetPasswordRequest, session: SessionDep) -> None:
     """Set a new password with the emailed code. Every device is signed out."""
     await service.reset_password(session, data.login, data.code, data.password)
+
+
+@router.post("/password/set", status_code=status.HTTP_204_NO_CONTENT)
+async def set_password(data: SetPasswordRequest, session: SessionDep) -> None:
+    """Set a password with the one-time link from the invite email (shops a SaaS admin added)."""
+    await service.set_password_with_link(session, data.token, data.password)
 
 
 @router.post("/pin", response_model=TokenResponse)

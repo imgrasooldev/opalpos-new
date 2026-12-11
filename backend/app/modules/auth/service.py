@@ -27,7 +27,8 @@ from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenRespons
 from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
 from app.modules.business.stores import check_new_slug, find_store, unique_slug
-from app.modules.notifications.service import notify_admins
+from app.modules.notifications import shop_emails
+from app.modules.notifications.service import Outbox, notify_admins
 from app.modules.platform.service import platform_status
 from app.modules.team import service as team
 from app.modules.team.permissions import default_roles
@@ -85,7 +86,9 @@ async def create_business_with_owner(
     return business, user
 
 
-async def register(session: AsyncSession, data: RegisterRequest, ip: str = "") -> TokenResponse:
+async def register(
+    session: AsyncSession, data: RegisterRequest, ip: str = "", outbox: Outbox | None = None
+) -> TokenResponse:
     await throttle.attempt(session, throttle.SIGNUP_IP, ip)  # 10 new shops an hour per address
     if not (await platform_status(session)).signups_open:
         raise AppError(403, "signups_closed", "New sign-ups are paused right now. Please try again later.")
@@ -107,10 +110,48 @@ async def register(session: AsyncSession, data: RegisterRequest, ip: str = "") -
         title=f"New shop: {business.name}",
         body=f"{data.owner_name} signed up and started a free trial.",
         link=f"/admin/businesses/{business.id}",
+        email=True,
+        outbox=outbox,
     )
+    if user.email and outbox is not None:
+        outbox.emails.append((user.email, *shop_emails.welcome(user, business)))
     tokens = await _issue_tokens(session, user, data.device_name)
     await session.commit()
     return tokens
+
+
+async def create_invite(session: AsyncSession, user: User) -> str:
+    """A one-time "set your password" link token for a new owner (not committed). Only its hash is kept."""
+    token = secrets.token_urlsafe(32)
+    session.add(
+        PasswordResetCode(
+            user_id=user.id,
+            code_hash=_hash_code(token),
+            expires_at=datetime.now(UTC) + timedelta(days=get_settings().invite_days),
+        )
+    )
+    return token
+
+
+async def set_password_with_link(session: AsyncSession, token: str, password: str) -> None:
+    """Use the emailed link once to set a password. Every other session ends."""
+    now = datetime.now(UTC)
+    stored = await session.scalar(
+        select(PasswordResetCode).where(
+            PasswordResetCode.code_hash == _hash_code(token), PasswordResetCode.used_at.is_(None)
+        )
+    )
+    user = await session.get(User, stored.user_id) if stored else None
+    if stored is None or user is None or not user.is_active or _as_utc(stored.expires_at) <= now:
+        raise AppError(
+            400,
+            "invalid_link",
+            'This link has expired or was already used. Use "Forgot password?" on the log-in page.',
+        )
+    stored.used_at = now
+    user.password_hash = await hash_password_async(password)
+    user.token_version += 1
+    await session.commit()
 
 
 async def _find_by_login(session: AsyncSession, login: str) -> User | None:

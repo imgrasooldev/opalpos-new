@@ -162,7 +162,12 @@ class BusinessCreate(BaseModel):
     username: str = Field(pattern=USERNAME_PATTERN)
     email: EmailStr | None = None
     phone: Phone = None
-    password: str = Field(min_length=8, max_length=128, description="Owner's first password")
+    password: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=128,
+        description="Owner's first password. Leave out to email the owner a set-your-password link.",
+    )
     timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
     slug: str | None = Field(
         default=None, max_length=40, description="Store web address; made from the name if empty"
