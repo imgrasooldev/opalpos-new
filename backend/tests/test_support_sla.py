@@ -67,7 +67,9 @@ async def test_canned_replies_for_support_team(client: AsyncClient) -> None:
         json={"title": "Printer reset", "body": "Hi {name}, unplug it."},
     )
     assert edited.json()["body"] == "Hi {name}, unplug it."
-    assert [r["title"] for r in (await client.get(REPLIES, headers=admin)).json()] == ["Printer reset"]
+    assert [r["title"] for r in (await client.get(REPLIES, headers=admin)).json()["items"]] == [
+        "Printer reset"
+    ]
 
     await add_admin("money@example.com", "billing")
     billing = auth(await login_token(client, "money@example.com", "member-pass-123"))
@@ -77,4 +79,4 @@ async def test_canned_replies_for_support_team(client: AsyncClient) -> None:
     ).status_code == 403
 
     assert (await client.delete(f"{REPLIES}/{reply_id}", headers=admin)).status_code == 204
-    assert (await client.get(REPLIES, headers=admin)).json() == []
+    assert (await client.get(REPLIES, headers=admin)).json()["items"] == []

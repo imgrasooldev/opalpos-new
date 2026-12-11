@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, BackgroundTasks, status
 
+from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.modules.admin.deps import CurrentAdmin, SupportAdmin
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.notifications import service
@@ -41,9 +42,19 @@ async def admin_read_one(notification_id: uuid.UUID, admin: CurrentAdmin, sessio
     await service.mark_read(session, notification_id, admin_id=admin.id)
 
 
-@router.get("/admin/announcements", response_model=list[AnnouncementOut])
-async def announcements(_: CurrentAdmin, session: SessionDep) -> list[AnnouncementOut]:
-    return [AnnouncementOut.model_validate(a) for a in await service.list_announcements(session)]
+@router.get("/admin/announcements", response_model=ListPage[AnnouncementOut])
+async def announcements(
+    _: CurrentAdmin,
+    session: SessionDep,
+    q: SearchParam = None,
+    sort: SortParam = None,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 25,
+) -> ListPage[AnnouncementOut]:
+    rows, total = await service.list_announcements(session, q=q, sort=sort, page=page, page_size=page_size)
+    return ListPage(
+        items=[AnnouncementOut.model_validate(a) for a in rows], total=total, page=page, page_size=page_size
+    )
 
 
 @router.post("/admin/announcements", response_model=AnnouncementOut, status_code=status.HTTP_201_CREATED)

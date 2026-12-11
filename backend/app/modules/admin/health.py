@@ -6,8 +6,9 @@ real days of work. Sales are not in the score yet: the POS sales tables come lat
 
 import math
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -216,14 +217,31 @@ async def shop_health(session: AsyncSession) -> list[ShopHealth]:
     return out
 
 
+HEALTH_SORTS: dict[str, Callable[[ShopHealth], Any]] = {
+    "name": lambda h: h.name.lower(),
+    "score": lambda h: h.score,
+    "last_seen": lambda h: h.last_seen_at.timestamp() if h.last_seen_at else 0,
+    "active_days": lambda h: h.active_days,
+    "users": lambda h: h.users_active,
+    "tickets": lambda h: h.open_tickets,
+}
+
+
 async def health_page(
-    session: AsyncSession, *, level: Level | None = None, q: str | None = None, page: int = 1
+    session: AsyncSession,
+    *,
+    level: Level | None = None,
+    q: str | None = None,
+    page: int = 1,
+    sort: str | None = None,
 ) -> HealthPage:
     everything = await shop_health(session)
     counts = {name: sum(1 for h in everything if h.level == name) for name in ("high", "medium", "healthy")}
     rows = [h for h in everything if (not level or h.level == level)]
     if q and q.strip():
         rows = [h for h in rows if q.strip().lower() in h.name.lower()]
+    if sort and sort.lstrip("-") in HEALTH_SORTS:
+        rows.sort(key=HEALTH_SORTS[sort.lstrip("-")], reverse=sort.startswith("-"))
     start = (page - 1) * PAGE_SIZE
     return HealthPage(
         items=rows[start : start + PAGE_SIZE],

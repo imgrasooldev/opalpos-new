@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
+from app.core.sorting import SortParam
 from app.modules.admin.deps import CurrentAdmin, SuperAdmin
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.platform import service
@@ -88,6 +89,7 @@ async def audit_log(
     q: Annotated[str | None, Query(max_length=100)] = None,
     since: datetime | None = None,
     until: datetime | None = None,
+    sort: SortParam = None,
 ) -> AuditPage:
     """Everything every admin did, newest first, 50 a page."""
     return await service.audit_log(
@@ -100,4 +102,5 @@ async def audit_log(
         q=q,
         since=since,
         until=until,
+        sort=sort,
     )

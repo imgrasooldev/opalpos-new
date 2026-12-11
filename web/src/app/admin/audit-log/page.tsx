@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SortTh, TablePager } from "@/components/data-table";
 import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
@@ -60,6 +61,7 @@ export default function AuditLogPage() {
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("-when");
   const [data, setData] = useState<AuditPage | null>(null);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export default function AuditLogPage() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page) });
+    const query = new URLSearchParams({ page: String(page), sort });
     if (filters.admin_id) query.set("admin_id", filters.admin_id);
     if (filters.action) query.set("action", filters.action);
     if (filters.scope) query.set("scope", filters.scope);
@@ -87,7 +89,12 @@ export default function AuditLogPage() {
     return () => {
       active = false;
     };
-  }, [filters, page, getJson]);
+  }, [filters, page, sort, getJson]);
+
+  function sortBy(next: string) {
+    setSort(next);
+    setPage(1);
+  }
 
   function set<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -188,10 +195,35 @@ export default function AuditLogPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
               <tr>
-                <th className="px-6 py-3 font-semibold">When</th>
-                <th className="px-6 py-3 font-semibold">Admin</th>
-                <th className="px-6 py-3 font-semibold">What</th>
-                <th className="px-6 py-3 font-semibold">Shop</th>
+                <SortTh
+                  label="When"
+                  field="when"
+                  firstDescending
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="Admin"
+                  field="admin"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="What"
+                  field="action"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="Shop"
+                  field="shop"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -251,31 +283,13 @@ export default function AuditLogPage() {
           </table>
         </div>
 
-        {data && data.pages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-            <span className="text-muted">
-              {data.total.toLocaleString("en-US")} entries · page {data.page} of{" "}
-              {data.pages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-                className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= data.pages}
-                onClick={() => setPage((p) => p + 1)}
-                className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {data && (
+          <TablePager
+            page={page}
+            pageSize={50}
+            total={data.total}
+            onPage={setPage}
+          />
         )}
       </Card>
     </AdminShell>

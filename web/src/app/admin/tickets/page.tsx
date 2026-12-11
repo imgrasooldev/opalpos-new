@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { TablePager } from "@/components/data-table";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -54,6 +55,7 @@ function TicketsView() {
   const [who, setWho] = useState<Who>("");
   const [search, setSearch] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
+  const [sort, setSort] = useState("");
   const [page, setPage] = useState<Page | null>(null);
 
   useEffect(() => {
@@ -64,6 +66,7 @@ function TicketsView() {
     if (tab) query.set("status", tab);
     if (who) query.set(who, "true");
     if (search.trim()) query.set("search", search.trim());
+    if (sort) query.set("sort", sort);
     let active = true;
     const timer = setTimeout(() => {
       getJson<Page>(`tickets?${query}`).then((data) => active && setPage(data));
@@ -72,7 +75,7 @@ function TicketsView() {
       active = false;
       clearTimeout(timer);
     };
-  }, [getJson, tab, who, search, pageNumber]);
+  }, [getJson, tab, who, search, pageNumber, sort]);
 
   const counts = page?.counts;
   const tabs: { key: Tab; label: string; count?: number }[] = [
@@ -86,7 +89,6 @@ function TicketsView() {
       count: counts ? counts.open + counts.waiting + counts.closed : undefined,
     },
   ];
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
 
   return (
     <AdminShell
@@ -147,6 +149,24 @@ function TicketsView() {
               <option value="">Everyone&apos;s</option>
               <option value="mine">Assigned to me</option>
               <option value="unassigned">Not assigned</option>
+            </select>
+            <select
+              value={sort}
+              onChange={(e) => {
+                setSort(e.target.value);
+                setPageNumber(1);
+              }}
+              className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent"
+              aria-label="Sort tickets"
+            >
+              <option value="">Sort: best for this tab</option>
+              <option value="-updated">Latest activity</option>
+              <option value="updated">Waiting longest</option>
+              <option value="-created">Newest tickets</option>
+              <option value="created">Oldest tickets</option>
+              <option value="-number">Ticket # (high to low)</option>
+              <option value="subject">Subject A–Z</option>
+              <option value="-priority">Priority</option>
             </select>
             <div className="relative w-full sm:w-64">
               <Icon
@@ -220,28 +240,13 @@ function TicketsView() {
           ))}
         </ul>
 
-        {page && pages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-6 py-4 text-sm">
-            <span className="text-muted">
-              Page {pageNumber} of {pages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setPageNumber((n) => n - 1)}
-                disabled={pageNumber <= 1}
-                className="rounded-lg px-3 py-1.5 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => setPageNumber((n) => n + 1)}
-                disabled={pageNumber >= pages}
-                className="rounded-lg px-3 py-1.5 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {page && (
+          <TablePager
+            page={pageNumber}
+            pageSize={PAGE_SIZE}
+            total={page.total}
+            onPage={setPageNumber}
+          />
         )}
       </Card>
     </AdminShell>

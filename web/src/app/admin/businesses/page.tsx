@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, US_TIMEZONES } from "@/components/form-bits";
+import { SortTh, TablePager } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 import { StoreAddressPreview } from "@/components/store-address-preview";
 import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
@@ -54,6 +55,7 @@ function BusinessesView() {
     return STATUSES.includes(value as Status) ? (value as Status) : "";
   });
   const [pageNumber, setPageNumber] = useState(1);
+  const [sort, setSort] = useState("-created");
   const [savingId, setSavingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -65,6 +67,7 @@ function BusinessesView() {
     const query = new URLSearchParams({
       page: String(pageNumber),
       page_size: String(PAGE_SIZE),
+      sort,
     });
     if (search.trim()) {
       query.set("search", search.trim());
@@ -78,7 +81,7 @@ function BusinessesView() {
       getJson<BusinessPage>(`businesses?${query}`).then(setPage);
     }, 250);
     return () => clearTimeout(timer);
-  }, [getJson, search, status, pageNumber]);
+  }, [getJson, search, status, pageNumber, sort]);
 
   async function toggle(business: BusinessRow) {
     setSavingId(business.id);
@@ -100,7 +103,10 @@ function BusinessesView() {
     getJson<Stats>("stats").then(setStats);
   }
 
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
+  function sortBy(next: string) {
+    setSort(next);
+    setPageNumber(1);
+  }
   const tabs: { key: Status; label: string; count?: number }[] = [
     { key: "", label: "All", count: stats?.businesses_total },
     { key: "active", label: "Active", count: stats?.businesses_active },
@@ -183,7 +189,13 @@ function BusinessesView() {
           <table className="w-full text-left text-sm sm:whitespace-nowrap">
             <thead className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               <tr className="border-b border-slate-100">
-                <th className="py-3 pl-4 pr-2 sm:px-6">Business</th>
+                <SortTh
+                  label="Business"
+                  field="name"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="py-3 pl-4 pr-2 sm:px-6"
+                />
                 <th className="hidden px-6 py-3 sm:table-cell">Owner</th>
                 <th className="hidden px-6 py-3 xl:table-cell">Contact</th>
                 <th className="hidden px-6 py-3 text-center md:table-cell">
@@ -192,9 +204,29 @@ function BusinessesView() {
                 <th className="hidden px-6 py-3 text-center xl:table-cell">
                   Branches
                 </th>
-                <th className="hidden px-6 py-3 md:table-cell">Plan</th>
-                <th className="hidden px-6 py-3 2xl:table-cell">Joined</th>
-                <th className="py-3 pr-4 sm:px-6">Status</th>
+                <SortTh
+                  label="Plan"
+                  field="plan"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="hidden px-6 py-3 md:table-cell"
+                />
+                <SortTh
+                  label="Joined"
+                  field="created"
+                  sort={sort}
+                  onSort={sortBy}
+                  firstDescending
+                  className="hidden px-6 py-3 2xl:table-cell"
+                />
+                <SortTh
+                  label="Status"
+                  field="status"
+                  sort={sort}
+                  onSort={sortBy}
+                  firstDescending
+                  className="py-3 pr-4 sm:px-6"
+                />
                 <th className="hidden px-6 py-3 text-right sm:table-cell">
                   Action
                 </th>
@@ -308,16 +340,14 @@ function BusinessesView() {
           </table>
         </div>
 
-        <div className="flex flex-col gap-3 border-t border-slate-100 px-6 py-4 text-sm sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-muted">
-            {page
-              ? page.total
-                ? `Showing ${(pageNumber - 1) * PAGE_SIZE + 1}–${Math.min(pageNumber * PAGE_SIZE, page.total)} of ${page.total}`
-                : "No results"
-              : "Loading…"}
-          </span>
-          <Pager page={pageNumber} pages={pages} onChange={setPageNumber} />
-        </div>
+        {page && (
+          <TablePager
+            page={pageNumber}
+            pageSize={PAGE_SIZE}
+            total={page.total}
+            onPage={setPageNumber}
+          />
+        )}
       </Card>
 
       {adding && (
@@ -509,53 +539,6 @@ function AddBusinessDialog({
           <SaveButton busy={busy}>Add business</SaveButton>
         </div>
       </form>
-    </div>
-  );
-}
-
-function Pager({
-  page,
-  pages,
-  onChange,
-}: {
-  page: number;
-  pages: number;
-  onChange: (page: number) => void;
-}) {
-  const start = Math.max(1, Math.min(page - 2, pages - 4));
-  const numbers = Array.from(
-    { length: Math.min(5, pages) },
-    (_, i) => start + i,
-  );
-  const base =
-    "flex h-9 min-w-9 items-center justify-center rounded-lg px-2 font-medium transition";
-  return (
-    <div className="flex items-center gap-1">
-      <button
-        disabled={page <= 1}
-        onClick={() => onChange(page - 1)}
-        className={`${base} text-muted hover:bg-slate-100 disabled:opacity-40`}
-        aria-label="Previous page"
-      >
-        <Icon name="arrowRight" className="h-4 w-4 rotate-180" />
-      </button>
-      {numbers.map((n) => (
-        <button
-          key={n}
-          onClick={() => onChange(n)}
-          className={`${base} ${n === page ? "bg-accent text-white" : "text-navy hover:bg-slate-100"}`}
-        >
-          {n}
-        </button>
-      ))}
-      <button
-        disabled={page >= pages}
-        onClick={() => onChange(page + 1)}
-        className={`${base} text-muted hover:bg-slate-100 disabled:opacity-40`}
-        aria-label="Next page"
-      >
-        <Icon name="arrowRight" className="h-4 w-4" />
-      </button>
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { Card, StatTile } from "@/components/app-shell";
 import { BarChart, BLUE, HBars, Legend, ROSE, SOFT } from "@/components/charts";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
+import { SearchBox, SortTh, TablePager } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 
 import {
@@ -61,6 +62,9 @@ type Payment = {
 };
 
 type Method = "card" | "ach" | "check" | "cash" | "other";
+
+/** Rows per page, as the API sends them. */
+const PAGE_SIZE = 50;
 
 type Paged<T> = { items: T[]; total: number; page: number; pages: number };
 
@@ -149,6 +153,8 @@ function BillingView() {
     return id ? { id, name: params.get("name") ?? "This shop" } : null;
   });
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [invoices, setInvoices] = useState<Paged<Invoice> | null>(null);
   const [payments, setPayments] = useState<Paged<Payment> | null>(null);
@@ -164,6 +170,8 @@ function BillingView() {
     getJson<Overview>("billing").then((o) => active && setOverview(o));
     const query = new URLSearchParams({ page: String(page) });
     if (shop) query.set("business_id", shop.id);
+    if (search.trim()) query.set("q", search.trim());
+    if (sort) query.set("sort", sort);
     if (tab === "invoices") {
       if (filter) query.set("status", filter);
       getJson<Paged<Invoice>>(`billing/invoices?${query}`).then(
@@ -177,7 +185,12 @@ function BillingView() {
     return () => {
       active = false;
     };
-  }, [allowed, getJson, tab, filter, shop, page, version]);
+  }, [allowed, getJson, tab, filter, shop, page, version, search, sort]);
+
+  function sortBy(next: string) {
+    setSort(next);
+    setPage(1);
+  }
 
   async function voidInvoice(invoice: Invoice) {
     const ok = await feedback.confirm({
@@ -369,6 +382,7 @@ function BillingView() {
                     onClick={() => {
                       setTab(key);
                       setPage(1);
+                      setSort("");
                     }}
                     className={`h-8 rounded-lg px-4 text-sm font-semibold capitalize ${
                       tab === key
@@ -401,7 +415,20 @@ function BillingView() {
                   ))}
                 </div>
               )}
-              <div className="ml-auto w-full sm:w-64">
+              <SearchBox
+                value={search}
+                onChange={(value) => {
+                  setSearch(value);
+                  setPage(1);
+                }}
+                placeholder={
+                  tab === "invoices"
+                    ? "Search invoice # or shop"
+                    : "Search shop or reference"
+                }
+                className="ml-auto w-full sm:w-56"
+              />
+              <div className="w-full sm:w-64">
                 {shop ? (
                   <div className="flex h-10 items-center justify-between rounded-xl bg-accent/5 px-3 text-sm ring-1 ring-accent/20">
                     <span className="truncate font-semibold text-accent">
@@ -436,22 +463,29 @@ function BillingView() {
             {tab === "invoices" ? (
               <InvoiceTable
                 page={invoices}
+                sort={sort}
+                onSort={sortBy}
                 onPay={(invoice) => setDialog({ kind: "payment", invoice })}
                 onVoid={voidInvoice}
               />
             ) : (
               <PaymentTable
                 page={payments}
+                sort={sort}
+                onSort={sortBy}
                 canRemove={admin?.role === "super_admin"}
                 onRemove={removePayment}
               />
             )}
 
-            <Pager
-              data={tab === "invoices" ? invoices : payments}
-              page={page}
-              setPage={setPage}
-            />
+            {(tab === "invoices" ? invoices : payments) && (
+              <TablePager
+                page={page}
+                pageSize={PAGE_SIZE}
+                total={(tab === "invoices" ? invoices : payments)?.total ?? 0}
+                onPage={setPage}
+              />
+            )}
           </Card>
         </>
       )}
@@ -537,10 +571,14 @@ function Loading() {
 
 function InvoiceTable({
   page,
+  sort,
+  onSort,
   onPay,
   onVoid,
 }: {
   page: Paged<Invoice> | null;
+  sort: string;
+  onSort: (sort: string) => void;
   onPay: (invoice: Invoice) => void;
   onVoid: (invoice: Invoice) => void;
 }) {
@@ -549,11 +587,44 @@ function InvoiceTable({
       <table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
           <tr>
-            <th className="px-6 py-3 font-semibold">Invoice</th>
-            <th className="px-6 py-3 font-semibold">Shop</th>
-            <th className="px-6 py-3 text-right font-semibold">Amount</th>
-            <th className="px-6 py-3 font-semibold">Due</th>
-            <th className="px-6 py-3 font-semibold">Status</th>
+            <SortTh
+              label="Invoice"
+              field="number"
+              firstDescending
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
+            <SortTh
+              label="Shop"
+              field="shop"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
+            <SortTh
+              label="Amount"
+              field="amount"
+              firstDescending
+              align="right"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 text-right font-semibold"
+            />
+            <SortTh
+              label="Due"
+              field="due"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
+            <SortTh
+              label="Status"
+              field="status"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
             <th className="px-6 py-3" />
           </tr>
         </thead>
@@ -629,10 +700,14 @@ function InvoiceTable({
 
 function PaymentTable({
   page,
+  sort,
+  onSort,
   canRemove,
   onRemove,
 }: {
   page: Paged<Payment> | null;
+  sort: string;
+  onSort: (sort: string) => void;
   canRemove: boolean;
   onRemove: (payment: Payment) => void;
 }) {
@@ -642,10 +717,37 @@ function PaymentTable({
       <table className="w-full text-left text-sm">
         <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
           <tr>
-            <th className="px-6 py-3 font-semibold">Received</th>
-            <th className="px-6 py-3 font-semibold">Shop</th>
-            <th className="px-6 py-3 text-right font-semibold">Amount</th>
-            <th className="px-6 py-3 font-semibold">Method</th>
+            <SortTh
+              label="Received"
+              field="received"
+              firstDescending
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
+            <SortTh
+              label="Shop"
+              field="shop"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
+            <SortTh
+              label="Amount"
+              field="amount"
+              firstDescending
+              align="right"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 text-right font-semibold"
+            />
+            <SortTh
+              label="Method"
+              field="method"
+              sort={sort}
+              onSort={onSort}
+              className="px-6 py-3 font-semibold"
+            />
             <th className="px-6 py-3 font-semibold">For</th>
             <th className="px-6 py-3" />
           </tr>
@@ -694,43 +796,6 @@ function PaymentTable({
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function Pager({
-  data,
-  page,
-  setPage,
-}: {
-  data: Paged<unknown> | null;
-  page: number;
-  setPage: (fn: (p: number) => number) => void;
-}) {
-  if (!data || data.pages <= 1) return null;
-  return (
-    <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-      <span className="text-muted">
-        {data.total} total · page {data.page} of {data.pages}
-      </span>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          disabled={page <= 1}
-          onClick={() => setPage((p) => p - 1)}
-          className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-        >
-          Previous
-        </button>
-        <button
-          type="button"
-          disabled={page >= data.pages}
-          onClick={() => setPage((p) => p + 1)}
-          className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-        >
-          Next
-        </button>
-      </div>
     </div>
   );
 }

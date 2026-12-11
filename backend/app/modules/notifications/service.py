@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.mailer import send_email
+from app.core.sorting import apply_sort, page_of, search_filter
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.auth.models import Role, User
@@ -215,7 +216,31 @@ async def send_announcement(
     return announcement
 
 
-async def list_announcements(session: AsyncSession) -> list[Announcement]:
-    return list(
-        await session.scalars(select(Announcement).order_by(Announcement.created_at.desc()).limit(50))
+async def list_announcements(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    sort: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> tuple[list[Announcement], int]:
+    query = select(Announcement)
+    if (
+        match := search_filter(q, Announcement.title, Announcement.body, Announcement.admin_name)
+    ) is not None:
+        query = query.where(match)
+    query = apply_sort(
+        query,
+        sort,
+        {
+            "sent": Announcement.created_at,
+            "title": func.lower(Announcement.title),
+            "level": Announcement.level,
+            "audience": Announcement.audience,
+            "recipients": Announcement.recipients,
+            "by": func.lower(Announcement.admin_name),
+        },
+        "-sent",
+        Announcement.id,
     )
+    return await page_of(session, query, page, page_size)

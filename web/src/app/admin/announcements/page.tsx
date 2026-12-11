@@ -1,8 +1,14 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  SearchBox,
+  SortSelect,
+  TablePager,
+  useServerList,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -39,21 +45,17 @@ const LINKS: [string, string][] = [
 export default function AnnouncementsPage() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
-  const [history, setHistory] = useState<Announcement[] | null>(null);
+  const [version, setVersion] = useState(0);
+  const list = useServerList<Announcement>(getJson, "announcements", {
+    defaultSort: "-sent",
+    pageSize: 10,
+    version,
+  });
+  const history = list.rows;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);
   const canSend = canManageShops(admin);
-
-  useEffect(() => {
-    let active = true;
-    getJson<Announcement[]>("announcements").then(
-      (list) => active && setHistory(list ?? []),
-    );
-    return () => {
-      active = false;
-    };
-  }, [getJson]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,7 +91,7 @@ export default function AnnouncementsPage() {
     feedback.toast(
       `Sent to ${data.recipients} ${data.recipients === 1 ? "person" : "people"}`,
     );
-    setHistory((current) => [data, ...(current ?? [])]);
+    setVersion((v) => v + 1);
     setFormKey((key) => key + 1);
   }
 
@@ -168,7 +170,28 @@ export default function AnnouncementsPage() {
 
         <Card
           title="Sent"
-          subtitle="Last 50 announcements"
+          subtitle={list.data ? `${list.data.total} announcements` : undefined}
+          toolbar={
+            <div className="flex flex-wrap gap-2">
+              <SearchBox
+                value={list.search}
+                onChange={list.setSearch}
+                placeholder="Search title, text or admin"
+                className="w-full sm:w-60"
+              />
+              <SortSelect
+                value={list.sort}
+                onChange={list.setSort}
+                options={[
+                  ["-sent", "Newest"],
+                  ["sent", "Oldest"],
+                  ["title", "Title A–Z"],
+                  ["-recipients", "Most people"],
+                  ["-level", "Important first"],
+                ]}
+              />
+            </div>
+          }
           flush
           className="lg:col-span-3"
         >
@@ -184,7 +207,9 @@ export default function AnnouncementsPage() {
                   <Icon name="bell" className="h-5 w-5" />
                 </span>
                 <p className="text-sm font-semibold text-navy">
-                  Nothing sent yet
+                  {list.search
+                    ? "Nothing matches your search"
+                    : "Nothing sent yet"}
                 </p>
               </li>
             )}
@@ -209,6 +234,14 @@ export default function AnnouncementsPage() {
               </li>
             ))}
           </ul>
+          {list.data && (
+            <TablePager
+              page={list.page}
+              pageSize={list.pageSize}
+              total={list.data.total}
+              onPage={list.setPage}
+            />
+          )}
         </Card>
       </div>
     </AdminShell>

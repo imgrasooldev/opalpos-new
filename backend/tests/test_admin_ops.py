@@ -183,3 +183,37 @@ async def test_delete_test_data_now(client: AsyncClient) -> None:
     assert names == ["Real"]
     activity = (await client.get(f"{API}/{business_id}/activity", headers=headers)).json()
     assert activity[0]["action"] == "deleted_test_data"
+
+
+async def test_business_list_sorts_on_the_server(client: AsyncClient) -> None:
+    headers, _, _ = await setup(client)
+    for name, user, phone in (
+        ("Alpha Vapes", "alpha.one", "2025550201"),
+        ("Zulu Smoke", "zulu.one", "2025550202"),
+    ):
+        await register(client, business_name=name, username=user, email=f"{user}@example.com", phone=phone)
+
+    def names(body: dict[str, list[dict[str, str]]]) -> list[str]:
+        return [row["name"] for row in body["items"]]
+
+    up = (await client.get(API, params={"sort": "name"}, headers=headers)).json()
+    down = (await client.get(API, params={"sort": "-name"}, headers=headers)).json()
+    assert names(up) == ["Alpha Vapes", "Test Mart", "Zulu Smoke"]
+    assert names(down) == list(reversed(names(up)))
+    # An unknown column falls back to newest first instead of failing.
+    assert (await client.get(API, params={"sort": "nope"}, headers=headers)).status_code == 200
+    page = (await client.get(API, params={"sort": "name", "page_size": 2, "page": 2}, headers=headers)).json()
+    assert (names(page), page["total"]) == (["Zulu Smoke"], 3)
+
+
+async def test_dashboard_trends_cover_each_range(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    await register(client)
+    for range_, buckets in (("30d", 30), ("90d", 13), ("12m", 12)):
+        response = await client.get(f"/api/v1/admin/trends?range={range_}", headers=headers)
+        assert response.status_code == 200
+        body = response.json()
+        assert len(body["points"]) == buckets
+        assert body["current"]["signups"] >= 1
+        assert body["points"][-1]["signups"] >= 1
+    assert (await client.get("/api/v1/admin/trends?range=7y", headers=headers)).status_code == 422

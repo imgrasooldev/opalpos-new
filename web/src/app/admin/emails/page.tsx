@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 
+import { SortTh, TablePager } from "@/components/data-table";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
@@ -50,6 +51,7 @@ export default function EmailsPage() {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [sort, setSort] = useState("-when");
   const [data, setData] = useState<EmailPage | null>(null);
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -64,7 +66,7 @@ export default function EmailsPage() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page) });
+    const query = new URLSearchParams({ page: String(page), sort });
     if (status) query.set("status", status);
     if (q.trim()) query.set("q", q.trim());
     getJson<EmailPage>(`emails?${query}`).then((result) => {
@@ -73,7 +75,12 @@ export default function EmailsPage() {
     return () => {
       active = false;
     };
-  }, [status, q, page, version, getJson]);
+  }, [status, q, page, sort, version, getJson]);
+
+  function sortBy(next: string) {
+    setSort(next);
+    setPage(1);
+  }
 
   async function sendTest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,7 +98,10 @@ export default function EmailsPage() {
     } else if (row.status === "sent") {
       feedback.toast(`Test email sent to ${to}`);
     } else if (row.status === "not_sent") {
-      feedback.toast("Not sent: email settings are empty on the server.", "error");
+      feedback.toast(
+        "Not sent: email settings are empty on the server.",
+        "error",
+      );
     } else {
       feedback.toast(`Failed: ${row.error ?? "mail server error"}`, "error");
     }
@@ -110,7 +120,10 @@ export default function EmailsPage() {
       breadcrumb={["Admin", "System", "Emails"]}
     >
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card title="Mail server" subtitle="Set in the server's .env file (SMTP_*)">
+        <Card
+          title="Mail server"
+          subtitle="Set in the server's .env file (SMTP_*)"
+        >
           {!setup ? (
             <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
           ) : (
@@ -132,7 +145,10 @@ export default function EmailsPage() {
           )}
         </Card>
 
-        <Card title="Last 7 days" subtitle="“Sent” means the mail server accepted it">
+        <Card
+          title="Last 7 days"
+          subtitle="“Sent” means the mail server accepted it"
+        >
           <div className="grid grid-cols-3 gap-3 text-center">
             {(Object.keys(STATUS) as Status[]).map((key) => (
               <div key={key} className="rounded-xl bg-slate-50 px-2 py-3">
@@ -145,7 +161,10 @@ export default function EmailsPage() {
           </div>
         </Card>
 
-        <Card title="Send a test email" subtitle="Checks the mail server settings">
+        <Card
+          title="Send a test email"
+          subtitle="Checks the mail server settings"
+        >
           {isSuper ? (
             <form onSubmit={sendTest} className="flex gap-2">
               <input
@@ -165,7 +184,9 @@ export default function EmailsPage() {
               </button>
             </form>
           ) : (
-            <p className="text-sm text-muted">Only super admins can send a test.</p>
+            <p className="text-sm text-muted">
+              Only super admins can send a test.
+            </p>
           )}
         </Card>
       </div>
@@ -204,10 +225,35 @@ export default function EmailsPage() {
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
               <tr>
-                <th className="px-6 py-3 font-semibold">When</th>
-                <th className="px-6 py-3 font-semibold">To</th>
-                <th className="px-6 py-3 font-semibold">Subject</th>
-                <th className="px-6 py-3 font-semibold">Status</th>
+                <SortTh
+                  label="When"
+                  field="when"
+                  firstDescending
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="To"
+                  field="to"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="Subject"
+                  field="subject"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
+                <SortTh
+                  label="Status"
+                  field="status"
+                  sort={sort}
+                  onSort={sortBy}
+                  className="px-6 py-3 font-semibold"
+                />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -238,7 +284,9 @@ export default function EmailsPage() {
                   <td className="px-6 py-3">
                     <p className="text-navy">{row.subject}</p>
                     {row.error && (
-                      <p className="mt-0.5 text-xs text-rose-600">{row.error}</p>
+                      <p className="mt-0.5 text-xs text-rose-600">
+                        {row.error}
+                      </p>
                     )}
                   </td>
                   <td className="px-6 py-3">
@@ -254,31 +302,13 @@ export default function EmailsPage() {
           </table>
         </div>
 
-        {data && data.pages > 1 && (
-          <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-            <span className="text-muted">
-              {data.total.toLocaleString("en-US")} emails · page {data.page} of{" "}
-              {data.pages}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
-                className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                disabled={page >= data.pages}
-                onClick={() => setPage((p) => p + 1)}
-                className="h-9 rounded-lg px-3 font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          </div>
+        {data && (
+          <TablePager
+            page={page}
+            pageSize={50}
+            total={data.total}
+            onPage={setPage}
+          />
         )}
       </Card>
     </AdminShell>

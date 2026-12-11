@@ -3,6 +3,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  SearchBox,
+  SortSelect,
+  TablePager,
+  useServerList,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -36,24 +42,15 @@ const ROLE_HELP: Record<AdminRole, string> = {
 export default function AdminTeamPage() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
-  const [members, setMembers] = useState<Member[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
-
-  const load = useCallback(
-    async () => setMembers((await getJson<Member[]>("admins")) ?? []),
-    [getJson],
-  );
-
-  useEffect(() => {
-    let active = true;
-    getJson<Member[]>("admins").then(
-      (list) => active && setMembers(list ?? []),
-    );
-    return () => {
-      active = false;
-    };
-  }, [getJson]);
+  const [version, setVersion] = useState(0);
+  const list = useServerList<Member>(getJson, "admins", {
+    defaultSort: "added",
+    version,
+  });
+  const members = list.rows;
+  const load = useCallback(async () => setVersion((v) => v + 1), []);
 
   async function update(
     member: Member,
@@ -150,7 +147,30 @@ export default function AdminTeamPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card
           title="Admins"
-          subtitle={members ? `${members.length} in the team` : undefined}
+          subtitle={list.data ? `${list.data.total} in the team` : undefined}
+          toolbar={
+            <div className="flex flex-wrap gap-2">
+              <SearchBox
+                value={list.search}
+                onChange={list.setSearch}
+                placeholder="Search name or email"
+                className="w-full sm:w-52"
+              />
+              <SortSelect
+                value={list.sort}
+                onChange={list.setSort}
+                options={[
+                  ["added", "Added first"],
+                  ["-added", "Added last"],
+                  ["name", "Name A–Z"],
+                  ["-name", "Name Z–A"],
+                  ["role", "Role"],
+                  ["-last_login", "Last login"],
+                  ["-status", "Active first"],
+                ]}
+              />
+            </div>
+          }
           flush
           className="lg:col-span-2"
         >
@@ -258,7 +278,20 @@ export default function AdminTeamPage() {
                 </li>
               );
             })}
+            {members?.length === 0 && (
+              <li className="px-6 py-10 text-center text-sm text-muted">
+                No admin matches your search.
+              </li>
+            )}
           </ul>
+          {list.data && (
+            <TablePager
+              page={list.page}
+              pageSize={list.pageSize}
+              total={list.data.total}
+              onPage={list.setPage}
+            />
+          )}
         </Card>
 
         <Card title="Roles" subtitle="What each role can do">

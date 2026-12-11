@@ -3,11 +3,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, case, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.sorting import apply_sort, page_of, search_filter
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.auth.models import User
 from app.modules.business.models import Business
@@ -176,6 +177,7 @@ async def list_admin_tickets(
     search: str | None,
     page: int,
     page_size: int,
+    sort: str | None = None,
 ) -> TicketPage:
     filters: list[ColumnElement[bool]] = []
     if mine:
@@ -212,9 +214,26 @@ async def list_admin_tickets(
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     # Open tickets: longest wait first. Others: latest message first.
     order = Ticket.last_message_at.asc() if status in ("open", "overdue") else Ticket.last_message_at.desc()
-    tickets = list(
-        await session.scalars(query.order_by(order).offset((page - 1) * page_size).limit(page_size))
-    )
+    if sort:
+        query = apply_sort(
+            query,
+            sort,
+            {
+                "subject": func.lower(Ticket.subject),
+                "number": Ticket.number,
+                "status": Ticket.status,
+                "priority": case(
+                    {"urgent": 4, "high": 3, "normal": 2, "low": 1}, value=Ticket.priority, else_=0
+                ),
+                "updated": Ticket.last_message_at,
+                "created": Ticket.created_at,
+            },
+            "-updated",
+            Ticket.id,
+        )
+    else:
+        query = query.order_by(order)
+    tickets = list(await session.scalars(query.offset((page - 1) * page_size).limit(page_size)))
     return TicketPage(
         items=await _rows(session, tickets, admin_view=True),
         total=total,
@@ -415,9 +434,26 @@ def _sla(ticket: Ticket) -> dict[str, object]:
 # ----- canned replies -----
 
 
-async def canned_replies(session: AsyncSession) -> list[CannedReplyOut]:
-    rows = await session.scalars(select(CannedReply).order_by(CannedReply.title))
-    return [CannedReplyOut.model_validate(r) for r in rows]
+async def canned_replies(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    sort: str | None = None,
+    page: int = 1,
+    page_size: int = 25,
+) -> tuple[list[CannedReplyOut], int]:
+    query = select(CannedReply)
+    if (match := search_filter(q, CannedReply.title, CannedReply.body)) is not None:
+        query = query.where(match)
+    query = apply_sort(
+        query,
+        sort,
+        {"title": func.lower(CannedReply.title), "updated": CannedReply.updated_at},
+        "title",
+        CannedReply.id,
+    )
+    rows, total = await page_of(session, query, page, page_size)
+    return [CannedReplyOut.model_validate(r) for r in rows], total
 
 
 async def save_canned_reply(
