@@ -49,6 +49,7 @@ from app.modules.billing import reports
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, ReportOut, SubscriptionUpdate
 from app.modules.business import export
 from app.modules.business.models import Business
+from app.modules.notifications.service import Outbox
 
 router = APIRouter(prefix="/admin", tags=["saas admin"])
 
@@ -240,9 +241,15 @@ async def businesses(
 
 
 @router.post("/businesses", response_model=BusinessRow, status_code=status.HTTP_201_CREATED)
-async def create_business(data: BusinessCreate, admin: SupportAdmin, session: SessionDep) -> BusinessRow:
-    """Add a shop with its owner (on the free trial, like a sign-up)."""
-    return await service.create_business(session, admin, data)
+async def create_business(
+    data: BusinessCreate, admin: SupportAdmin, session: SessionDep, background: BackgroundTasks
+) -> BusinessRow:
+    """Add a shop with its owner (on the free trial, like a sign-up). Without a first password the
+    owner is emailed a link to set one; with it, a welcome email (username, how to log in)."""
+    outbox = Outbox()
+    row = await service.create_business(session, admin, data, outbox)
+    background.add_task(outbox.send)
+    return row
 
 
 @router.get("/businesses/{business_id}", response_model=BusinessDetail)
@@ -252,10 +259,18 @@ async def business_detail(business_id: uuid.UUID, _: CurrentAdmin, session: Sess
 
 @router.patch("/businesses/{business_id}", response_model=BusinessRow)
 async def update_business(
-    business_id: uuid.UUID, data: BusinessUpdate, admin: SupportAdmin, session: SessionDep
+    business_id: uuid.UUID,
+    data: BusinessUpdate,
+    admin: SupportAdmin,
+    session: SessionDep,
+    background: BackgroundTasks,
 ) -> BusinessRow:
-    """Edit details, or suspend (is_active=false) / re-activate. Suspended users cannot log in."""
-    return await service.update_business(session, admin, business_id, data)
+    """Edit details, or suspend (is_active=false) / re-activate. Suspended users cannot log in.
+    The owner is emailed when the shop is paused or turned back on."""
+    outbox = Outbox()
+    row = await service.update_business(session, admin, business_id, data, outbox)
+    background.add_task(outbox.send)
+    return row
 
 
 @router.get("/businesses/{business_id}/export")

@@ -17,7 +17,8 @@ def outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, str]]:
     sent: list[dict[str, str]] = []
 
     def fake_send(to: str, subject: str, body: str) -> None:
-        sent.append({"to": to, "subject": subject, "body": body})
+        if "code" in subject.lower():  # only reset codes (not the welcome email at sign-up)
+            sent.append({"to": to, "subject": subject, "body": body})
 
     monkeypatch.setattr(mailer, "_send", fake_send)
     return sent

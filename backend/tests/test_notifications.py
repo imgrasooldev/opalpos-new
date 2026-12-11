@@ -15,7 +15,14 @@ from tests.test_plans import end_trial, shop
 
 def capture_emails(monkeypatch) -> list[tuple[str, str]]:  # type: ignore[no-untyped-def]
     sent: list[tuple[str, str]] = []
-    monkeypatch.setattr(mailer, "_send", lambda to, subject, body: sent.append((to, subject)))
+    # Sign-up emails (welcome, "new shop") are left out: these tests are about the later ones.
+    monkeypatch.setattr(
+        mailer,
+        "_send",
+        lambda to, subject, body: (
+            None if subject.startswith(("Welcome to OpalPOS", "New shop:")) else sent.append((to, subject))
+        ),
+    )
     return sent
 
 

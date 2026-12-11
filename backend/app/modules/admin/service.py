@@ -1,5 +1,6 @@
 """Platform admin: login, platform numbers, and managing businesses."""
 
+import secrets
 import uuid
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
@@ -31,12 +32,14 @@ from app.modules.admin.schemas import (
     PlatformStats,
 )
 from app.modules.auth.models import RefreshToken, Role, User
-from app.modules.auth.service import create_business_with_owner
+from app.modules.auth.service import create_business_with_owner, create_invite
 from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
 from app.modules.billing.service import as_utc, live_status, shown_status
 from app.modules.business import stores
 from app.modules.business.models import Branch, Business
+from app.modules.notifications import shop_emails
+from app.modules.notifications.service import Outbox, notify_owners, owners_of
 
 
 async def create_admin(
@@ -199,27 +202,48 @@ async def business_detail(session: AsyncSession, business_id: uuid.UUID) -> Busi
     )
 
 
-async def create_business(session: AsyncSession, admin: PlatformAdmin, data: BusinessCreate) -> BusinessRow:
+async def create_business(
+    session: AsyncSession, admin: PlatformAdmin, data: BusinessCreate, outbox: Outbox | None = None
+) -> BusinessRow:
+    """The owner is emailed: a set-your-password link, or (with a first password) a welcome."""
     _check_timezone(data.timezone)
-    business, _ = await create_business_with_owner(
+    if not data.password and not data.email:
+        raise AppError(
+            422,
+            "email_or_password",
+            "Add the owner's email (we send a link to set the password) or set a first password.",
+        )
+    business, owner = await create_business_with_owner(
         session,
         business_name=data.business_name.strip(),
         owner_name=data.owner_name.strip(),
         username=data.username,
         email=data.email,
         phone=data.phone,
-        password=data.password,
+        # No password yet: a random one nobody knows, until the owner sets theirs with the link.
+        password=data.password or secrets.token_urlsafe(32),
     )
     business.timezone = data.timezone
     if data.slug:
         business.slug = await stores.check_new_slug(session, data.slug, business)
-    _log(session, admin, business, "created_business")
+    await session.flush()
+    _log(session, admin, business, "created_business", None if data.password else "invite emailed")
+    if owner.email and outbox is not None:
+        if data.password:
+            outbox.emails.append((owner.email, *shop_emails.welcome(owner, business)))
+        else:
+            token = await create_invite(session, owner)
+            outbox.emails.append((owner.email, *shop_emails.invite(owner, business, token)))
     await session.commit()
     return (await rows(session, [business]))[0]
 
 
 async def update_business(
-    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, data: BusinessUpdate
+    session: AsyncSession,
+    admin: PlatformAdmin,
+    business_id: uuid.UUID,
+    data: BusinessUpdate,
+    outbox: Outbox | None = None,
 ) -> BusinessRow:
     business = await _get_business(session, business_id)
     changes = data.model_dump(exclude_unset=True)
@@ -238,6 +262,11 @@ async def update_business(
     before = await history.snapshot(session, business)
     if "is_active" in changes and changes["is_active"] != business.is_active:
         _log(session, admin, business, "activated" if changes["is_active"] else "suspended")
+        if outbox is not None:
+            subject, body = (shop_emails.resumed if changes["is_active"] else shop_emails.paused)(business)
+            for owner in await owners_of(session, business.id):
+                if owner.email:
+                    outbox.emails.append((owner.email, subject, body))
     edited = [key for key in changes if key != "is_active" and getattr(business, key) != changes[key]]
     if edited:
         _log(session, admin, business, "edited_business", ", ".join(edited))
@@ -403,7 +432,6 @@ async def schedule_deletion(
     session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, days: int
 ) -> BusinessDetail:
     """Closing shop: delete everything after `days`. The owner is emailed and can download the data."""
-    from app.modules.notifications.service import Outbox, notify_owners
 
     business = await _get_business(session, business_id)
     business.delete_after = datetime.now(UTC) + timedelta(days=days)
@@ -434,7 +462,19 @@ async def cancel_deletion(
     if business.delete_after is not None:
         business.delete_after = None
         audit(session, admin, "canceled_deletion", None, business)
+        outbox = Outbox()
+        await notify_owners(
+            session,
+            business.id,
+            kind="shop_deletion",
+            title="Your OpalPOS shop will not be deleted",
+            body="The deletion was canceled. Your shop and its data stay as they are.",
+            link="/settings/plan",
+            email=True,
+            outbox=outbox,
+        )
         await session.commit()
+        await outbox.send()
     return await business_detail(session, business.id)
 
 

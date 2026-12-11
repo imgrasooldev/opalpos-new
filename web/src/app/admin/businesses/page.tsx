@@ -374,10 +374,12 @@ function BusinessesView() {
       {adding && (
         <AddBusinessDialog
           onClose={() => setAdding(false)}
-          onAdded={(business) => {
+          onAdded={(business, invited) => {
             setAdding(false);
             feedback.toast(
-              `${business.name} added. Share the owner's password with them privately.`,
+              invited
+                ? `${business.name} added. The owner got an email with a link to set their password.`
+                : `${business.name} added. The owner got a welcome email; share the password privately.`,
             );
             router.push(`/admin/businesses/${business.id}`);
           }}
@@ -398,7 +400,7 @@ function AddBusinessDialog({
   onAdded,
 }: {
   onClose: () => void;
-  onAdded: (business: BusinessRow) => void;
+  onAdded: (business: BusinessRow, invited: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -429,7 +431,7 @@ function AddBusinessDialog({
         phone: text("phone") || null,
         timezone: text("timezone"),
         slug: text("slug").toLowerCase() || null,
-        password,
+        password: password || null,
       },
     );
     setBusy(false);
@@ -437,7 +439,7 @@ function AddBusinessDialog({
       setError(failed ?? "Could not add the business.");
       return;
     }
-    onAdded(data);
+    onAdded(data, !password);
   }
 
   return (
@@ -535,16 +537,15 @@ function AddBusinessDialog({
         </label>
         <label className="block">
           <span className="text-xs font-semibold text-muted">
-            Owner&apos;s first password
+            Owner&apos;s first password (optional)
           </span>
           <div className="mt-1.5 flex gap-2">
             <input
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              required
               minLength={8}
               autoComplete="new-password"
-              placeholder="At least 8 characters"
+              placeholder="Leave empty to email a link"
               maxLength={128}
               className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
             />
@@ -557,8 +558,9 @@ function AddBusinessDialog({
             </button>
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Share it with the owner privately; they can change it after logging
-            in.
+            Leave it empty and the owner gets an email with a link to set their
+            own password (needs the owner&apos;s email). The password is never
+            emailed.
           </p>
         </label>
         <div className="flex justify-end gap-3 pt-2">

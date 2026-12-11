@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     # store_url_format overrides the link shown to people, e.g. "http://{slug}.localhost:3000" locally.
     store_domain: str = ""
     store_url_format: str = ""
+    # The app's own address (the server's .env already has APP_DOMAIN for Caddy), for links in emails.
+    app_domain: str = ""
+    # Days a "set your password" link (shops added by a SaaS admin) keeps working.
+    invite_days: int = 3
+
+    @property
+    def app_url(self) -> str:
+        return f"https://{self.app_domain}" if self.app_domain else "http://localhost:3000"
 
     cors_origins: list[str] = ["http://localhost:3000"]
     sentry_dsn: str | None = None

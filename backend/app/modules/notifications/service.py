@@ -95,6 +95,8 @@ async def notify_admins(
     link: str | None = None,
     level: str = "info",
     key: str | None = None,
+    email: bool = False,
+    outbox: Outbox | None = None,
 ) -> int:
     admins = await session.scalars(
         select(PlatformAdmin).where(PlatformAdmin.is_active, PlatformAdmin.role.in_([r.value for r in roles]))
@@ -109,6 +111,8 @@ async def notify_admins(
             )
         )
         count += 1
+        if email and outbox is not None:
+            outbox.emails.append((admin.email, title, f"{body or title}\n\nOpen OpalPOS Admin to see more."))
     return count
 
 

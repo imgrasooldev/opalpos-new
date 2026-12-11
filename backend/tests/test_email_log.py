@@ -37,8 +37,10 @@ async def test_every_email_is_logged_without_its_body(client: AsyncClient, monke
 
     filtered = (await client.get(EMAILS, headers=admin, params={"status": "failed"})).json()
     assert [r["to"] for r in filtered["items"]] == ["me@example.com"]
-    assert (await client.get(EMAILS, headers=admin, params={"q": "owner@"})).json()["total"] == 1
-    assert page["counts_7d"] == {"not_sent": 1}
+    # The welcome email and the reset code.
+    assert (await client.get(EMAILS, headers=admin, params={"q": "owner@"})).json()["total"] == 2
+    # ... plus the "new shop" email to the admin.
+    assert page["counts_7d"] == {"not_sent": 3}
 
 
 async def test_only_super_admins_send_test_emails(client: AsyncClient) -> None:
