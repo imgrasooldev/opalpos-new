@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.csvsafe import SafeWriter, uncell
 from app.modules.auth.models import User
 from app.modules.customers.models import Customer, CustomerGroup, CustomerGroupMember
 from app.modules.customers.schemas import CustomerIn, ImportResult
@@ -93,7 +94,7 @@ async def export_csv(session: AsyncSession, user: User) -> str:
     ):
         members.setdefault(customer_id, []).append(groups[group_id])
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     writer.writerow(HEADER)
     rows = await session.scalars(
         select(Customer).where(Customer.business_id == user.business_id).order_by(Customer.created_at)
@@ -168,7 +169,10 @@ async def import_csv(session: AsyncSession, user: User, text: str) -> ImportResu
             skipped=0,
             errors=["No name, phone or email column found. Use the template."],
         )
-    rows = list(reader)
+    try:
+        rows = list(reader)
+    except csv.Error:
+        return ImportResult(created=0, updated=0, skipped=0, errors=["This file can't be read as CSV."])
     if len(rows) > MAX_ROWS:
         return ImportResult(created=0, updated=0, skipped=0, errors=[f"Up to {MAX_ROWS:,} rows at a time."])
 
@@ -191,7 +195,7 @@ async def import_csv(session: AsyncSession, user: User, text: str) -> ImportResu
     errors: list[str] = []
 
     for number, raw in enumerate(rows, start=2):
-        row = {columns[k]: (v or "").strip() for k, v in raw.items() if k is not None}
+        row = {columns[k]: uncell((v or "").strip()) for k, v in raw.items() if k is not None}
         if not any(row.values()):
             continue
         try:

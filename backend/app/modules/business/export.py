@@ -3,7 +3,6 @@
 Never in the ZIP: password hashes, PINs, sign-in tokens. Internal support notes only for admins.
 """
 
-import csv
 import io
 import uuid
 import zipfile
@@ -13,6 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.csvsafe import SafeWriter
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.billing.models import Invoice, Payment, Plan
@@ -39,7 +39,7 @@ Money is in US dollars. Times are UTC.
 
 def _csv(header: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     writer.writerow(header)
     for row in rows:
         writer.writerow(["" if value is None else _text(value) for value in row])

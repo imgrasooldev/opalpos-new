@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -9,18 +10,24 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pyotp
 import segno
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.security import create_admin_token, decode_admin_token, hash_password, verify_password
+from app.core.security import (
+    check_password,
+    create_admin_token,
+    decode_admin_token,
+    hash_password,
+    hash_password_async,
+    verify_password,
+)
 from app.modules.admin.audit import audit
-from app.modules.admin.models import PlatformAdmin
+from app.modules.admin.models import AdminResetCode, PlatformAdmin
 from app.modules.admin.schemas import AdminLoginResponse, TotpSetupOut
 
-MAX_FAILED = 5
-LOCK_MINUTES = 15
 MFA_TICKET_MINUTES = 5
 RECOVERY_CODE_COUNT = 8
 
@@ -36,21 +43,6 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def _check_lock(admin: PlatformAdmin) -> None:
-    if admin.locked_until and _as_utc(admin.locked_until) > _now():
-        minutes = max(1, round((_as_utc(admin.locked_until) - _now()).total_seconds() / 60))
-        raise AppError(429, "locked", f"Too many wrong tries. Try again in {minutes} min.")
-
-
-async def _fail(session: AsyncSession, admin: PlatformAdmin, error: AppError) -> AppError:
-    admin.failed_logins += 1
-    if admin.failed_logins >= MAX_FAILED:
-        admin.failed_logins = 0
-        admin.locked_until = _now() + timedelta(minutes=LOCK_MINUTES)
-    await session.commit()
-    return error
-
-
 def _signed_in(admin: PlatformAdmin) -> AdminLoginResponse:
     admin.failed_logins = 0
     admin.locked_until = None
@@ -61,18 +53,22 @@ def _signed_in(admin: PlatformAdmin) -> AdminLoginResponse:
     )
 
 
-async def login(session: AsyncSession, email: str, password: str) -> AdminLoginResponse:
-    admin = await session.scalar(select(PlatformAdmin).where(PlatformAdmin.email == email.strip().lower()))
-    if admin is None or not admin.is_active:
+async def login(session: AsyncSession, email: str, password: str, ip: str = "") -> AdminLoginResponse:
+    # Counted before the password is checked: 5 wrong in a row lock this email for 15 minutes.
+    # Unknown emails count the same way and get the same answer, so admins can't be discovered.
+    email = email.strip().lower()
+    await throttle.attempt(session, throttle.LOGIN_IP, ip)
+    await throttle.attempt(session, throttle.ADMIN_LOGIN, email)
+    admin = await session.scalar(select(PlatformAdmin).where(PlatformAdmin.email == email))
+    active = admin is not None and admin.is_active
+    valid, new_hash = await check_password(password, admin.password_hash if admin and active else None)
+    if admin is None or not active or not valid:
         raise WRONG_LOGIN
-    _check_lock(admin)
-    valid, new_hash = verify_password(password, admin.password_hash)
-    if not valid:
-        raise await _fail(session, admin, WRONG_LOGIN)
+    await throttle.clear(session, throttle.ADMIN_LOGIN, email)
     if new_hash:
         admin.password_hash = new_hash
     if admin.totp_enabled:
-        admin.failed_logins = 0
+        # The 2-step code keeps its own count: a right password does not reset it.
         await session.commit()
         ticket = create_admin_token(
             admin.id, admin.token_version, kind="admin_mfa", minutes=MFA_TICKET_MINUTES
@@ -98,9 +94,10 @@ async def login_with_code(session: AsyncSession, mfa_token: str, code: str) -> A
         or not admin.totp_enabled
     ):
         raise AppError(401, "mfa_expired", "This sign-in took too long. Please start again.")
-    _check_lock(admin)
+    await throttle.attempt(session, throttle.ADMIN_CODE, str(admin.id))
     if not (_check_totp(admin, code) or _use_recovery_code(admin, code)):
-        raise await _fail(session, admin, WRONG_CODE)
+        raise WRONG_CODE
+    await throttle.clear(session, throttle.ADMIN_CODE, str(admin.id))
     response = _signed_in(admin)
     audit(session, admin, "signed_in", "with two-step code")
     await session.commit()
@@ -176,7 +173,7 @@ def _clear_totp(admin: PlatformAdmin) -> None:
 
 def _check_totp(admin: PlatformAdmin, code: str) -> bool:
     code = code.strip().replace(" ", "")
-    if not admin.totp_secret or not code.isdigit() or len(code) != 6:
+    if not admin.totp_secret or not re.fullmatch(r"[0-9]{6}", code):
         return False
     return pyotp.TOTP(admin.totp_secret).verify(code, valid_window=1)
 
@@ -210,3 +207,65 @@ def reset_totp_by_super_admin(admin: PlatformAdmin) -> None:
     """For an admin who lost their phone and recovery codes."""
     _clear_totp(admin)
     admin.token_version += 1
+
+
+async def start_password_reset(session: AsyncSession, email: str, ip: str = "") -> tuple[str, str] | None:
+    """Forgot password: a 6-digit code for this admin's email. Returns (email, code) to send, or None.
+
+    The caller always answers the same way, so nobody learns which emails are admins.
+    """
+    email = email.strip().lower()
+    await throttle.attempt(session, throttle.FORGOT_IP, ip)
+    await throttle.attempt(session, throttle.FORGOT, f"admin:{email}")
+    admin = await session.scalar(select(PlatformAdmin).where(PlatformAdmin.email == email))
+    if admin is None or not admin.is_active:
+        return None
+    now = _now()
+    await session.execute(
+        update(AdminResetCode)
+        .where(AdminResetCode.admin_id == admin.id, AdminResetCode.used_at.is_(None))
+        .values(used_at=now)  # only the newest code works
+    )
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    session.add(
+        AdminResetCode(
+            admin_id=admin.id,
+            code_hash=_code_hash(code),
+            expires_at=now + timedelta(minutes=get_settings().password_reset_minutes),
+        )
+    )
+    await session.commit()
+    return admin.email, code
+
+
+async def reset_password(session: AsyncSession, email: str, code: str, password: str) -> None:
+    """New password with the emailed code. Every browser is signed out; two-step login stays on."""
+    wrong = AppError(400, "invalid_code", "This code is wrong or has expired. Ask for a new one.")
+    admin = await session.scalar(select(PlatformAdmin).where(PlatformAdmin.email == email.strip().lower()))
+    if admin is None or not admin.is_active:
+        raise wrong
+    await throttle.attempt(session, throttle.RESET_CODE, f"admin:{admin.id}")
+    stored = await session.scalar(
+        select(AdminResetCode)
+        .where(AdminResetCode.admin_id == admin.id, AdminResetCode.used_at.is_(None))
+        .order_by(AdminResetCode.created_at.desc())
+        .limit(1)
+    )
+    now = _now()
+    if (
+        stored is None
+        or _as_utc(stored.expires_at) <= now
+        or not hmac.compare_digest(stored.code_hash, _code_hash(code))
+    ):
+        raise wrong
+    stored.used_at = now
+    admin.password_hash = await hash_password_async(password)
+    admin.token_version += 1
+    await throttle.clear(session, throttle.RESET_CODE, f"admin:{admin.id}")
+    await throttle.clear(session, throttle.ADMIN_LOGIN, admin.email)
+    audit(session, admin, "reset_own_password", "with an emailed code")
+    await session.commit()
+
+
+def _code_hash(code: str) -> str:
+    return hashlib.sha256(code.encode()).hexdigest()

@@ -28,7 +28,9 @@ class AnnouncementCreate(BaseModel):
     body: str = Field(min_length=3, max_length=1000)
     level: Literal["info", "warning"] = "info"
     audience: Literal["owners", "everyone"] = "owners"
-    link: str | None = Field(default=None, pattern=r"^/[A-Za-z0-9/_\-?=&.]*$", max_length=255)
+    link: str | None = Field(
+        default=None, pattern=r"^/([A-Za-z0-9_\-?=&.][A-Za-z0-9/_\-?=&.]*)?$", max_length=255
+    )
     email: bool = False
 
 

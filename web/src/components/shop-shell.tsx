@@ -358,7 +358,7 @@ function MaintenanceBanner() {
       <Icon name="bell" className="h-4 w-4 shrink-0" />
       <p className="min-w-0 flex-1">
         {banner.message}
-        {banner.link && (
+        {banner.link && /^(https:\/\/|\/(?![/\\]))/.test(banner.link) && (
           <a
             href={banner.link}
             target="_blank"

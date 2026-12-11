@@ -74,7 +74,8 @@ async def test_wrong_code_is_limited(client: AsyncClient, outbox: list[dict[str,
         assert response.status_code == 400
     # After 5 wrong tries even the right code stops working.
     right = await client.post(RESET, json={"login": "owner.one", "code": code, "password": "brand-new-pass"})
-    assert right.status_code == 400
+    assert right.status_code == 429
+    assert right.json()["error"]["code"] == "locked"
 
 
 async def test_new_code_replaces_old_one(client: AsyncClient, outbox: list[dict[str, str]]) -> None:

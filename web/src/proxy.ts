@@ -17,7 +17,11 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const adminPage =
     (pathname === "/admin" || pathname.startsWith("/admin/")) &&
-    pathname !== "/admin/login";
+    ![
+      "/admin/login",
+      "/admin/forgot-password",
+      "/admin/reset-password",
+    ].includes(pathname);
   if (adminPage && !request.cookies.get(ADMIN_COOKIE)?.value) {
     return NextResponse.redirect(new URL("/admin/login", request.url));
   }

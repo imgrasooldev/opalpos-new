@@ -23,7 +23,12 @@ export function AuthCard({
   footer?: {
     text: string;
     linkText: string;
-    href: "/login" | "/register" | "/forgot-password";
+    href:
+      | "/login"
+      | "/register"
+      | "/forgot-password"
+      | "/admin/login"
+      | "/admin/forgot-password";
   };
   tab?: "login" | "register";
 }) {

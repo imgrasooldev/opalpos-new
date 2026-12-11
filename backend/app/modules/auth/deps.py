@@ -41,7 +41,7 @@ async def get_current_user(
     except (jwt.InvalidTokenError, KeyError, ValueError) as exc:
         raise AppError(401, "invalid_token", "Please log in.") from exc
     user = await session.get(User, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or int(str(payload.get("ver", 0))) != user.token_version:
         raise AppError(401, "invalid_token", "Please log in.")
     await ensure_business_active(session, user)
     # For error reports on the Monitoring page.
@@ -95,7 +95,7 @@ async def _start_admin_view(request: Request, session: AsyncSession, payload: di
         admin = await session.get(PlatformAdmin, uuid.UUID(str(payload["imp"])))
     except ValueError as exc:
         raise AppError(401, "invalid_token", "Please log in.") from exc
-    if admin is None or not admin.is_active:
+    if admin is None or not admin.is_active or int(str(payload.get("aver", 0))) != admin.token_version:
         raise AppError(401, "invalid_token", "Please log in.")
     hours = get_settings().admin_temp_data_hours
     session.info[ADMIN_TEMP_KEY] = datetime.now(UTC) + timedelta(hours=hours)

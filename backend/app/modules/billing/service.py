@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -137,6 +137,29 @@ async def _end_trial(session: AsyncSession, business: Business, outbox: Outbox) 
         link=f"/admin/businesses/{business.id}",
         key=f"trial_ended:{business.id}:{day}",
     )
+
+
+def live_status(now: datetime) -> ColumnElement[str]:
+    """The plan status as of now. A trial whose end has passed counts as expired straight away,
+    not only after the hourly job has caught up with it."""
+    return case(
+        (
+            and_(
+                Business.subscription_status == SubscriptionStatus.Trialing,
+                Business.trial_ends_at.is_not(None),
+                Business.trial_ends_at <= now,
+            ),
+            SubscriptionStatus.Expired.value,
+        ),
+        else_=Business.subscription_status,
+    )
+
+
+def shown_status(business: Business) -> SubscriptionStatus:
+    """live_status for one shop already loaded."""
+    if trial_is_over(business):
+        return SubscriptionStatus.Expired
+    return SubscriptionStatus(business.subscription_status)
 
 
 def is_blocked(business: Business) -> bool:

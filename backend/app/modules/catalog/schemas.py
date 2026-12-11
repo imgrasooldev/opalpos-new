@@ -129,9 +129,9 @@ class VariantIn(BaseModel):
     reorder_point: Quantity | None = None
     is_active: bool = True
     # Only for a new variant: stock on hand to start with, per location id.
-    stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict)
+    stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict, max_length=200)
     # Price on each price list (price list id -> price). Missing = the normal price.
-    prices: dict[uuid.UUID, Money] = Field(default_factory=dict)
+    prices: dict[uuid.UUID, Money] = Field(default_factory=dict, max_length=200)
 
     @field_validator("sku", "barcode")
     @classmethod
@@ -154,9 +154,9 @@ class ProductIn(BaseModel):
     age_restricted: bool = True
     track_stock: bool = True
     # None = every tax the shop charges; [] = no tax.
-    tax_ids: list[uuid.UUID] | None = None
+    tax_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
     all_locations: bool = True
-    branch_ids: list[uuid.UUID] = Field(default_factory=list)
+    branch_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
     is_active: bool = True
     variants: list[VariantIn] = Field(min_length=1, max_length=MAX_VARIANTS)
 

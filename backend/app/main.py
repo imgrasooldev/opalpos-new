@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
+from app.core.input_guard import InputGuard
 from app.core.logging import configure_logging
 from app.core.monitoring import install_monitoring
 from app.modules.admin.router import router as admin_router
@@ -52,6 +53,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     register_error_handlers(app)
+    # Outermost: refuses oversized bodies and hidden control characters before anything else runs.
+    app.add_middleware(InputGuard)
 
     api_v1 = APIRouter(prefix="/api/v1")
     api_v1.include_router(auth_router)

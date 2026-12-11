@@ -46,6 +46,8 @@ export default function PlansPage() {
   const [moving, setMoving] = useState(false);
   const feedback = useFeedback();
 
+  const [dragging, setDragging] = useState<string | null>(null);
+
   /** Moves a plan one place; shops see the plans in this order. */
   async function move(index: number, step: -1 | 1) {
     if (!plans || moving) return;
@@ -53,6 +55,23 @@ export default function PlansPage() {
     const [plan] = order.splice(index, 1);
     order.splice(index + step, 0, plan);
     setPlans(order);
+    await saveOrder(order);
+  }
+
+  /** While dragging: the dragged plan takes the place of the one under the pointer. */
+  function dragOver(targetId: string) {
+    if (!plans || !dragging || dragging === targetId) return;
+    const from = plans.findIndex((p) => p.id === dragging);
+    const to = plans.findIndex((p) => p.id === targetId);
+    if (from < 0 || to < 0) return;
+    const order = [...plans];
+    const [plan] = order.splice(from, 1);
+    order.splice(to, 0, plan);
+    setPlans(order);
+  }
+
+  /** Saves positions 1, 2, 3… for the plans whose place changed. */
+  async function saveOrder(order: Plan[]) {
     setMoving(true);
     const changed = order
       .map((item, position) => ({ item, position: position + 1 }))
@@ -76,7 +95,7 @@ export default function PlansPage() {
       onLogout={logout}
       active="/admin/plans"
       title="Plans"
-      subtitle="What shops pay each month and what each plan allows. New shops get a 14-day free trial on Growth."
+      subtitle="What shops pay each month and what each plan allows. Drag the cards to set the order shops see. New shops get a 14-day free trial on Growth."
       breadcrumb={["Admin", "Platform", "Plans"]}
       actions={
         canEdit && (
@@ -99,87 +118,122 @@ export default function PlansPage() {
             />
           ))}
         {plans?.map((plan, index) => (
-          <Card key={plan.id} className={plan.is_active ? "" : "opacity-70"}>
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Position {index + 1}
-                </p>
-                <p className="text-lg font-bold text-navy">{plan.name}</p>
-                <p className="font-mono text-xs text-slate-400">{plan.code}</p>
-              </div>
-              <div className="flex flex-wrap justify-end gap-1.5">
-                {!plan.is_public && (
-                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-muted">
-                    Hidden
-                  </span>
-                )}
-                {!plan.is_active && (
-                  <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-600">
-                    Closed
-                  </span>
-                )}
-              </div>
-            </div>
-            <p className="mt-4">
-              <span className="text-3xl font-bold text-navy">
-                {formatMoney(plan.price_monthly_cents)}
-              </span>
-              <span className="text-sm text-muted"> / month</span>
-            </p>
-            {plan.description && (
-              <p className="mt-1 text-sm text-muted">{plan.description}</p>
-            )}
-            <ul className="mt-5 space-y-2 text-sm">
-              {LIMITS.map((limit) => (
-                <li
-                  key={limit.key}
-                  className="flex items-center justify-between"
-                >
-                  <span className="text-muted">{limit.label}</span>
-                  <span className="font-semibold text-navy">
-                    {plan[limit.key] === null
-                      ? "Unlimited"
-                      : plan[limit.key]?.toLocaleString("en-US")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
-              <span className="text-sm text-muted">
-                <span className="font-bold text-navy">{plan.shops}</span> shop
-                {plan.shops === 1 ? "" : "s"}
-              </span>
-              {canEdit && (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => move(index, -1)}
-                    disabled={index === 0 || moving}
-                    title="Show earlier"
-                    aria-label={`Move ${plan.name} earlier`}
-                    className="rounded-lg p-1.5 text-muted ring-1 ring-slate-200 hover:bg-slate-50 hover:text-navy disabled:opacity-30 disabled:hover:bg-transparent"
-                  >
-                    <Icon name="chevronLeft" className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => move(index, 1)}
-                    disabled={index === plans.length - 1 || moving}
-                    title="Show later"
-                    aria-label={`Move ${plan.name} later`}
-                    className="rounded-lg p-1.5 text-muted ring-1 ring-slate-200 hover:bg-slate-50 hover:text-navy disabled:opacity-30 disabled:hover:bg-transparent"
-                  >
-                    <Icon name="chevronRight" className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={() => setEditing(plan)}
-                    className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent/5"
-                  >
-                    Edit
-                  </button>
+          <div
+            key={plan.id}
+            draggable={canEdit && !moving}
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", plan.id);
+              setDragging(plan.id);
+            }}
+            onDragOver={(event) => {
+              if (!dragging) return;
+              event.preventDefault();
+              dragOver(plan.id);
+            }}
+            onDrop={(event) => event.preventDefault()}
+            onDragEnd={() => {
+              setDragging(null);
+              if (plans) void saveOrder(plans);
+            }}
+            className={`rounded-2xl ${
+              canEdit ? "cursor-grab active:cursor-grabbing" : ""
+            } ${dragging === plan.id ? "opacity-40 outline-2 outline-offset-4 outline-dashed outline-accent" : ""}`}
+          >
+            <Card className={plan.is_active ? "" : "opacity-70"}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2">
+                  {canEdit && (
+                    <span
+                      title="Drag to change the order"
+                      className="mt-0.5 text-slate-300"
+                    >
+                      <Icon name="grip" className="h-4 w-4" />
+                    </span>
+                  )}
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Position {index + 1}
+                    </p>
+                    <p className="text-lg font-bold text-navy">{plan.name}</p>
+                    <p className="font-mono text-xs text-slate-400">
+                      {plan.code}
+                    </p>
+                  </div>
                 </div>
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {!plan.is_public && (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-muted">
+                      Hidden
+                    </span>
+                  )}
+                  {!plan.is_active && (
+                    <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-600">
+                      Closed
+                    </span>
+                  )}
+                </div>
+              </div>
+              <p className="mt-4">
+                <span className="text-3xl font-bold text-navy">
+                  {formatMoney(plan.price_monthly_cents)}
+                </span>
+                <span className="text-sm text-muted"> / month</span>
+              </p>
+              {plan.description && (
+                <p className="mt-1 text-sm text-muted">{plan.description}</p>
               )}
-            </div>
-          </Card>
+              <ul className="mt-5 space-y-2 text-sm">
+                {LIMITS.map((limit) => (
+                  <li
+                    key={limit.key}
+                    className="flex items-center justify-between"
+                  >
+                    <span className="text-muted">{limit.label}</span>
+                    <span className="font-semibold text-navy">
+                      {plan[limit.key] === null
+                        ? "Unlimited"
+                        : plan[limit.key]?.toLocaleString("en-US")}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
+                <span className="text-sm text-muted">
+                  <span className="font-bold text-navy">{plan.shops}</span> shop
+                  {plan.shops === 1 ? "" : "s"}
+                </span>
+                {canEdit && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => move(index, -1)}
+                      disabled={index === 0 || moving}
+                      title="Show earlier"
+                      aria-label={`Move ${plan.name} earlier`}
+                      className="rounded-lg p-1.5 text-muted ring-1 ring-slate-200 hover:bg-slate-50 hover:text-navy disabled:opacity-30 disabled:hover:bg-transparent"
+                    >
+                      <Icon name="chevronLeft" className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => move(index, 1)}
+                      disabled={index === plans.length - 1 || moving}
+                      title="Show later"
+                      aria-label={`Move ${plan.name} later`}
+                      className="rounded-lg p-1.5 text-muted ring-1 ring-slate-200 hover:bg-slate-50 hover:text-navy disabled:opacity-30 disabled:hover:bg-transparent"
+                    >
+                      <Icon name="chevronRight" className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => setEditing(plan)}
+                      className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-accent/30 hover:bg-accent/5"
+                    >
+                      Edit
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          </div>
         ))}
       </div>
       {!canEdit && admin && (
@@ -323,6 +377,8 @@ function PlanDialog({
           <TextInput
             label="Order on the plans page"
             name="sort_order"
+            min={0}
+            max={10000}
             step={1}
             type="number"
             defaultValue={String(plan?.sort_order ?? 0)}

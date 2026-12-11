@@ -125,3 +125,14 @@ async def test_users_only_see_their_own_notifications(client: AsyncClient) -> No
 async def admin_headers_other(client: AsyncClient) -> dict[str, str]:
     await add_admin("second@example.com", "super_admin")
     return auth(await login_token(client, "second@example.com", "member-pass-123"))
+
+
+async def test_announcement_link_stays_inside_the_app(client: AsyncClient) -> None:
+    from tests.test_admin import admin_headers
+
+    admin = await admin_headers(client)
+    for bad in ["//evil.com/login", "/\\evil.com", "https://evil.com"]:
+        response = await client.post(
+            "/api/v1/admin/announcements", json={"title": "Hi", "body": "Hello", "link": bad}, headers=admin
+        )
+        assert response.status_code == 422, bad

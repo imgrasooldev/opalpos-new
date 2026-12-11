@@ -30,7 +30,7 @@ def _zip(value: str | None) -> str | None:
     if value is None or value == "":
         return None
     value = value.strip()
-    if not re.fullmatch(r"\d{5}(-\d{4})?", value):
+    if not re.fullmatch(r"[0-9]{5}(-[0-9]{4})?", value):
         raise ValueError("ZIP code is 5 digits (or ZIP+4).")
     return value
 

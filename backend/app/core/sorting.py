@@ -34,7 +34,7 @@ def apply_sort[T: Select[Any]](
     return query.order_by(ordered.nulls_last(), *tiebreak)
 
 
-PageParam = Annotated[int, Query(ge=1)]
+PageParam = Annotated[int, Query(ge=1, le=100_000)]
 PageSizeParam = Annotated[int, Query(ge=1, le=100)]
 SearchParam = Annotated[str | None, Query(max_length=100)]
 

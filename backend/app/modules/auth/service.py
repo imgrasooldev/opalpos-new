@@ -9,15 +9,16 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.phones import phone_variants
 from app.core.security import (
+    check_password,
     create_access_token,
-    hash_password,
+    hash_password_async,
     hash_refresh_token,
     new_refresh_token,
-    verify_password,
 )
 from app.modules.admin.models import AdminRole
 from app.modules.auth.deps import ensure_business_active
@@ -76,7 +77,7 @@ async def create_business_with_owner(
         name=owner_name,
         email=email,
         phone=phone,
-        password_hash=hash_password(password),
+        password_hash=await hash_password_async(password),
         role=Role.Owner,
     )
     session.add(user)
@@ -84,7 +85,8 @@ async def create_business_with_owner(
     return business, user
 
 
-async def register(session: AsyncSession, data: RegisterRequest) -> TokenResponse:
+async def register(session: AsyncSession, data: RegisterRequest, ip: str = "") -> TokenResponse:
+    await throttle.attempt(session, throttle.SIGNUP_IP, ip)  # 10 new shops an hour per address
     if not (await platform_status(session)).signups_open:
         raise AppError(403, "signups_closed", "New sign-ups are paused right now. Please try again later.")
     business, user = await create_business_with_owner(
@@ -124,13 +126,18 @@ async def _find_by_login(session: AsyncSession, login: str) -> User | None:
     )
 
 
-async def login(session: AsyncSession, data: LoginRequest) -> TokenResponse:
+async def login(session: AsyncSession, data: LoginRequest, ip: str = "") -> TokenResponse:
+    # Counted before the password is checked: 5 wrong in a row lock this login name, and one
+    # address trying many names is slowed down too. Unknown names count the same way.
+    await throttle.attempt(session, throttle.LOGIN_IP, ip)
+    await throttle.attempt(session, throttle.LOGIN, data.login)
     user = await _find_by_login(session, data.login)
-    if user is None or not user.is_active:
+    active = user is not None and user.is_active
+    valid, new_hash = await check_password(data.password, user.password_hash if user and active else None)
+    if user is None or not active or not valid:
         raise INVALID_LOGIN
-    valid, new_hash = verify_password(data.password, user.password_hash)
-    if not valid:
-        raise INVALID_LOGIN
+    await throttle.clear(session, throttle.LOGIN, data.login)
+    await session.commit()
     if await team.is_pin_only(session, user):
         raise AppError(
             403, "pin_only", "You log in with your PIN on the shop's device, after an admin opens it."
@@ -206,7 +213,11 @@ async def _issue_tokens(
     )
     return TokenResponse(
         access_token=create_access_token(
-            user.id, user.business_id, user.role.value, via_user_id=via.id if via else None
+            user.id,
+            user.business_id,
+            user.role.value,
+            via_user_id=via.id if via else None,
+            version=user.token_version,
         ),
         refresh_token=refresh_token,
         expires_in=settings.access_token_minutes * 60,
@@ -218,11 +229,14 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-async def start_password_reset(session: AsyncSession, login: str) -> tuple[str, str] | None:
+async def start_password_reset(session: AsyncSession, login: str, ip: str = "") -> tuple[str, str] | None:
     """Create a reset code. Returns (email, code) to send, or None when there is nobody to email.
 
     The caller always answers the same way, so nobody can find out which accounts exist.
+    At most 3 codes an hour per login name, and 10 an hour per address: no email bombing.
     """
+    await throttle.attempt(session, throttle.FORGOT_IP, ip)
+    await throttle.attempt(session, throttle.FORGOT, login)
     user = await _find_by_login(session, login)
     if user is None or not user.is_active or not user.email:
         return None
@@ -249,6 +263,8 @@ async def reset_password(session: AsyncSession, login: str, code: str, password:
     user = await _find_by_login(session, login)
     if user is None or not user.is_active:
         raise INVALID_CODE
+    # 5 wrong codes an hour per account, counted before checking, across every code it was sent.
+    await throttle.attempt(session, throttle.RESET_CODE, str(user.id))
     stored = await session.scalar(
         select(PasswordResetCode)
         .where(PasswordResetCode.user_id == user.id, PasswordResetCode.used_at.is_(None))
@@ -258,11 +274,12 @@ async def reset_password(session: AsyncSession, login: str, code: str, password:
     if stored is None or _as_utc(stored.expires_at) <= now or stored.attempts >= RESET_MAX_ATTEMPTS:
         raise INVALID_CODE
     if not hmac.compare_digest(stored.code_hash, _hash_code(code)):
-        stored.attempts += 1
-        await session.commit()
         raise INVALID_CODE
     stored.used_at = now
-    user.password_hash = hash_password(password)
+    user.password_hash = await hash_password_async(password)
+    user.token_version += 1  # access tokens issued before this stop working
+    await throttle.clear(session, throttle.RESET_CODE, str(user.id))
+    await throttle.clear(session, throttle.LOGIN, login)
     # New password: sign out every device.
     await session.execute(
         update(RefreshToken)

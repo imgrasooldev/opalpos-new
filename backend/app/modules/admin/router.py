@@ -2,24 +2,28 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 
 from app.core.config import get_settings
 from app.core.dashboard_layout import DashboardLayout
+from app.core.mailer import send_email
 from app.core.periods import FromParam, ToParam
 from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
+from app.core.throttle import client_ip
 from app.modules.admin import account, health, search, service, team, trends
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
     ActionOut,
     AdminCreate,
+    AdminForgotRequest,
     AdminLoginRequest,
     AdminLoginResponse,
     AdminMember,
     AdminMemberUpdate,
     AdminMfaRequest,
     AdminOut,
+    AdminResetRequest,
     BusinessCreate,
     BusinessDetail,
     BusinessPage,
@@ -39,6 +43,7 @@ from app.modules.admin.schemas import (
     TotpSetupOut,
 )
 from app.modules.auth.deps import SessionDep
+from app.modules.auth.schemas import MessageOut
 from app.modules.billing import admin as billing_admin
 from app.modules.billing import reports
 from app.modules.billing.schemas import AdminPlanOut, PlanCreate, PlanUpdate, ReportOut, SubscriptionUpdate
@@ -49,9 +54,37 @@ router = APIRouter(prefix="/admin", tags=["saas admin"])
 
 
 @router.post("/auth/login", response_model=AdminLoginResponse)
-async def login(data: AdminLoginRequest, session: SessionDep) -> AdminLoginResponse:
-    """Password step. With two-step login on, returns mfa_required and a 5-minute mfa_token."""
-    return await account.login(session, data.email, data.password)
+async def login(data: AdminLoginRequest, session: SessionDep, request: Request) -> AdminLoginResponse:
+    """Password step. With two-step login on, returns mfa_required and a 5-minute mfa_token.
+
+    5 wrong passwords in a row lock the email for 15 minutes (429)."""
+    return await account.login(session, data.email, data.password, client_ip(request))
+
+
+@router.post("/auth/password/forgot", response_model=MessageOut)
+async def forgot_password(
+    data: AdminForgotRequest, session: SessionDep, request: Request, background: BackgroundTasks
+) -> MessageOut:
+    """Email a 6-digit code. Always the same answer, so nobody learns which emails are admins."""
+    found = await account.start_password_reset(session, data.email, client_ip(request))
+    if found:
+        email, code = found
+        minutes = get_settings().password_reset_minutes
+        background.add_task(
+            send_email,
+            email,
+            f"Your OpalPOS Admin code: {code}",
+            f"Your OpalPOS Admin password reset code is {code}.\n\n"
+            f"It works for {minutes} minutes. If you didn't ask for it, tell the other admins: "
+            "someone may be trying to get into your account.",
+        )
+    return MessageOut(message="If this is an admin email, we sent a code to it.")
+
+
+@router.post("/auth/password/reset", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_password(data: AdminResetRequest, session: SessionDep) -> None:
+    """New password with the emailed code. Every browser is signed out; two-step login stays on."""
+    await account.reset_password(session, data.email, data.code, data.password)
 
 
 @router.post("/auth/mfa", response_model=AdminLoginResponse)

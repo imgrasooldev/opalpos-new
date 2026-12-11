@@ -12,11 +12,12 @@ import hashlib
 import hmac
 import secrets
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import hash_password
@@ -443,12 +444,10 @@ async def pin_target(
     admin = await session.get(User, via_id) if via_id else current
     if admin is None or not admin.is_active or admin.business_id != current.business_id:
         raise AppError(401, "invalid_token", "Please log in.")
-    now = datetime.now(UTC)
-    locked = _as_utc(admin.pin_locked_until)
-    if locked and locked > now:
-        raise AppError(
-            429, "pin_locked", "Too many wrong PINs. Wait a few minutes, or log in with a password."
-        )
+    # Counted before the PIN is checked (atomic, so a burst of requests can't slip past):
+    # 5 wrong in 15 minutes lock this device's PIN pad, 15 in a day need a password log-in.
+    await throttle.attempt(session, throttle.PIN_DAY, str(admin.id))
+    await throttle.attempt(session, throttle.PIN, str(admin.id))
     person = await session.scalar(
         select(User).where(
             User.business_id == admin.business_id,
@@ -465,12 +464,6 @@ async def pin_target(
         is not None
     )
     if person is None or not allowed:
-        admin.pin_failures += 1
-        if admin.pin_failures >= PIN_MAX_FAILURES:
-            admin.pin_failures = 0
-            admin.pin_locked_until = now + timedelta(minutes=PIN_LOCK_MINUTES)
-        await session.commit()
         raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this device.")
-    admin.pin_failures = 0
-    admin.pin_locked_until = None
+    await throttle.clear(session, throttle.PIN, str(admin.id))
     return person, admin

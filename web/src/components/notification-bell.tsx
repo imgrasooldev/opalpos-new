@@ -111,7 +111,8 @@ export function NotificationBell({
       );
       await fetch(`${base}/notifications/${item.id}/read`, { method: "POST" });
     }
-    if (item.link) {
+    // Only pages of this app ("/..."), never another site ("//evil.com").
+    if (item.link && /^\/(?![/\\])/.test(item.link)) {
       setOpen(false);
       router.push(item.link);
     }

@@ -1,8 +1,8 @@
 """Import every model here so Alembic and create_all see the full schema."""
 
 from app.core.database import Base
-from app.modules.admin.models import AdminAction, PlatformAdmin
-from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
+from app.modules.admin.models import AdminAction, AdminResetCode, PlatformAdmin
+from app.modules.auth.models import AuthThrottle, PasswordResetCode, RefreshToken, Role, User
 from app.modules.billing.models import Invoice, Payment, Plan, SubscriptionEvent
 from app.modules.business.models import Branch, Business
 from app.modules.catalog.models import (
@@ -27,6 +27,8 @@ from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 
 __all__ = [
+    "AdminResetCode",
+    "AuthThrottle",
     "DrawerEvent",
     "DrawerSession",
     "Register",

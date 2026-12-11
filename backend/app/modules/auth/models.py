@@ -50,6 +50,8 @@ class User(IdMixin, TimestampMixin, Base):
     # Wrong PINs typed on devices this user opened; too many locks the PIN pad for a while.
     pin_failures: Mapped[int] = mapped_column(default=0, server_default="0")
     pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Bumped on a password reset or "sign out everywhere": older access tokens stop working.
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -78,3 +80,17 @@ class PasswordResetCode(IdMixin, TimestampMixin, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     attempts: Mapped[int] = mapped_column(default=0)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthThrottle(Base):
+    """Counts tries per key (an account, a device, an IP address) and locks the key after too many.
+
+    Times are Unix seconds, so SQLite and Postgres compare them the same way.
+    """
+
+    __tablename__ = "auth_throttles"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    hits: Mapped[int] = mapped_column(default=0)
+    window_start: Mapped[int] = mapped_column(default=0)
+    locked_until: Mapped[int | None] = mapped_column()

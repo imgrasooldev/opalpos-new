@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 /** Where the Next.js server reaches the API: http://api:8000 inside Docker. */
 const API_URL = process.env.API_INTERNAL_URL ?? "http://localhost:8000";
@@ -25,9 +25,30 @@ export async function callApi(
 ): Promise<Response> {
   return fetch(`${API_URL}/api/v1${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(await visitorAddress()),
+      ...init.headers,
+    },
     cache: "no-store",
   });
+}
+
+/**
+ * The visitor's IP address, so the API's per-address limits (log-in, sign-up, reset emails)
+ * count each visitor, not this server. Caddy replaces any X-Forwarded-For the browser sent.
+ */
+async function visitorAddress(): Promise<Record<string, string>> {
+  try {
+    const incoming = await headers();
+    const address =
+      incoming.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      incoming.get("x-real-ip") ||
+      "";
+    return address ? { "X-Forwarded-For": address } : {};
+  } catch {
+    return {}; // not inside a request (build time)
+  }
 }
 
 /** Tokens live only in httpOnly cookies, so browser JavaScript never sees them. */

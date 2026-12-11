@@ -170,3 +170,12 @@ async def test_stats_count_shops_per_subscription_status(client: AsyncClient) ->
     await shop(client)
     counts = (await client.get("/api/v1/admin/stats", headers=admin)).json()["status_counts"]
     assert counts == {"trialing": 1, "active": 0, "past_due": 0, "unpaid": 0, "expired": 0, "canceled": 0}
+
+
+async def test_banner_link_is_never_a_script_or_another_site_s_path(client: AsyncClient) -> None:
+    admin = await admin_headers(client)
+    for bad in ["javascript:alert(1)", "data:text/html,x", "//evil.com/x", "http://plain.example.com"]:
+        response = await client.patch(SETTINGS, headers=admin, json={"banner_link": bad})
+        assert response.status_code == 422, bad
+    for good in ["https://status.example.com", "/support"]:
+        assert (await client.patch(SETTINGS, headers=admin, json={"banner_link": good})).status_code == 200

@@ -12,7 +12,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!response.ok) {
     return new Response(response.body, {
       status: response.status,
-      headers: response.headers,
+      headers: { "Content-Type": "application/json" },
     });
   }
   await saveTokens((await response.json()) as TokenResponse);

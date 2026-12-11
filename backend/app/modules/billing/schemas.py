@@ -32,11 +32,11 @@ class PlanCreate(BaseModel):
     name: str = Field(min_length=2, max_length=60)
     description: str | None = Field(default=None, max_length=255)
     price_monthly_cents: int = Field(ge=0, le=10_000_000)
-    max_branches: int | None = Field(default=None, ge=1)
-    max_users: int | None = Field(default=None, ge=1)
-    max_products: int | None = Field(default=None, ge=1)
+    max_branches: int | None = Field(default=None, ge=1, le=1_000_000)
+    max_users: int | None = Field(default=None, ge=1, le=1_000_000)
+    max_products: int | None = Field(default=None, ge=1, le=1_000_000)
     is_public: bool = True
-    sort_order: int = 0
+    sort_order: int = Field(default=0, ge=0, le=10_000)
 
 
 class PlanUpdate(BaseModel):
@@ -45,12 +45,12 @@ class PlanUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=60)
     description: str | None = Field(default=None, max_length=255)
     price_monthly_cents: int | None = Field(default=None, ge=0, le=10_000_000)
-    max_branches: int | None = Field(default=None, ge=1)
-    max_users: int | None = Field(default=None, ge=1)
-    max_products: int | None = Field(default=None, ge=1)
+    max_branches: int | None = Field(default=None, ge=1, le=1_000_000)
+    max_users: int | None = Field(default=None, ge=1, le=1_000_000)
+    max_products: int | None = Field(default=None, ge=1, le=1_000_000)
     is_public: bool | None = None
     is_active: bool | None = None
-    sort_order: int | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=10_000)
 
 
 class SubscriptionBrief(BaseModel):
@@ -167,7 +167,7 @@ class InvoiceCreate(BaseModel):
 class InvoiceRun(BaseModel):
     """Bill every paying shop (active or payment due, on a paid plan) for one month."""
 
-    month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    month: str | None = Field(default=None, pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
     due_in_days: int = Field(default=7, ge=0, le=90)
 
 
