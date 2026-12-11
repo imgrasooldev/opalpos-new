@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { SelectInput, TextInput } from "@/components/form-bits";
+import { blockEnterSubmit } from "@/components/form-validation";
 import { Icon } from "@/components/icons";
 import { VariantPicker } from "@/components/item-bits";
 import type { Shop } from "@/components/shop-shell";
@@ -138,7 +139,14 @@ export function AdjustStockDialog({
         className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
         onClick={onClose}
       />
-      <div className="dialog-in relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+        onKeyDown={blockEnterSubmit}
+        className="dialog-in relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl"
+      >
         <div className="space-y-4 overflow-y-auto p-6">
           <h2 className="text-lg font-bold text-navy">Adjust stock</h2>
           {error && (
@@ -233,6 +241,7 @@ export function AdjustStockDialog({
                           aria-label={`Quantity for ${line.name}`}
                           type="number"
                           min="0"
+                          max="10000000"
                           step={line.decimals ? "0.001" : "1"}
                           value={line.quantity}
                           onChange={(e) =>
@@ -297,15 +306,14 @@ export function AdjustStockDialog({
             Cancel
           </button>
           <button
-            type="button"
-            onClick={submit}
+            type="submit"
             disabled={busy || !branch}
             className="h-10 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
           >
             {busy ? "Saving…" : `Save · ${label}`}
           </button>
         </div>
-      </div>
+      </form>
     </div>,
     document.body,
   );

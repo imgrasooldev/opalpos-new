@@ -286,6 +286,7 @@ function GeneralTab({
             <TextInput
               label="Trial length (days)"
               name="trial_days"
+              step={1}
               type="number"
               min={0}
               max={365}
@@ -338,6 +339,7 @@ function GeneralTab({
             <TextInput
               label="“Payment due” after (days late)"
               name="past_due_after_days"
+              step={1}
               type="number"
               min={0}
               max={60}
@@ -349,6 +351,7 @@ function GeneralTab({
             <TextInput
               label="Block the shop after (days late)"
               name="block_after_days"
+              step={1}
               type="number"
               min={1}
               max={180}
@@ -430,6 +433,7 @@ function BannerTab({
               value={shownMessage}
               onChange={(event) => setMessage(event.target.value)}
               maxLength={300}
+              required={settings.banner_enabled}
               rows={3}
               disabled={!canEdit}
               placeholder="e.g. OpalPOS will be updated tonight from 11 PM to 11:30 PM ET."
@@ -772,6 +776,8 @@ function FlagDialog({
           <TextInput
             label="Key (used in code)"
             name="key"
+            maxLength={40}
+            title="2–40 small letters, numbers or _"
             required={!flag}
             pattern="[a-z0-9_]{2,40}"
             defaultValue={flag?.key}

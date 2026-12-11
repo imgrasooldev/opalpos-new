@@ -401,6 +401,7 @@ function AddAdminDialog({
         <TextInput
           label="Full name"
           name="name"
+          maxLength={150}
           required
           minLength={2}
           autoFocus
@@ -420,7 +421,7 @@ function AddAdminDialog({
             ))}
           </select>
         </label>
-        <div>
+        <label className="block">
           <span className="text-xs font-semibold text-muted">
             First password
           </span>
@@ -432,6 +433,7 @@ function AddAdminDialog({
               minLength={10}
               autoComplete="new-password"
               placeholder="At least 10 characters"
+              maxLength={128}
               className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
             />
             <button
@@ -445,7 +447,7 @@ function AddAdminDialog({
           <p className="mt-1 text-xs text-slate-400">
             They should change it under My account and turn on two-step login.
           </p>
-        </div>
+        </label>
         <div className="flex justify-end gap-3 pt-2">
           <button
             type="button"
@@ -543,6 +545,7 @@ function EditAdminDialog({
         <TextInput
           label="Full name"
           name="name"
+          maxLength={150}
           defaultValue={member.name}
           required
           minLength={2}
@@ -560,7 +563,7 @@ function EditAdminDialog({
             Change your own password under My account.
           </p>
         ) : (
-          <div>
+          <label className="block">
             <span className="text-xs font-semibold text-muted">
               New password
             </span>
@@ -571,6 +574,7 @@ function EditAdminDialog({
                 minLength={10}
                 autoComplete="new-password"
                 placeholder="Leave empty to keep the current one"
+                maxLength={128}
                 className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
               />
               <button
@@ -584,7 +588,7 @@ function EditAdminDialog({
             <p className="mt-1 text-xs text-slate-400">
               A new email or password signs them out everywhere.
             </p>
-          </div>
+          </label>
         )}
         <div className="flex justify-end gap-3 pt-2">
           <button

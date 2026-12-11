@@ -424,7 +424,7 @@ function AddBusinessDialog({
       {
         business_name: text("business_name"),
         owner_name: text("owner_name"),
-        username: text("username"),
+        username: text("username").toLowerCase(),
         email: text("email") || null,
         phone: text("phone") || null,
         timezone: text("timezone"),
@@ -468,6 +468,7 @@ function AddBusinessDialog({
         <TextInput
           label="Business name"
           name="business_name"
+          maxLength={150}
           required
           minLength={2}
           autoFocus
@@ -478,6 +479,7 @@ function AddBusinessDialog({
           <TextInput
             label="Store web address (optional)"
             name="slug"
+            title="3–40 letters, numbers or dashes, not at the start or end"
             minLength={3}
             maxLength={40}
             pattern={SLUG_PATTERN}
@@ -493,12 +495,15 @@ function AddBusinessDialog({
           <TextInput
             label="Owner name"
             name="owner_name"
+            maxLength={150}
             required
             minLength={2}
           />
           <TextInput
             label="Owner username"
             name="username"
+            pattern="[A-Za-z0-9._]{3,30}"
+            title="3–30 letters, numbers, dot or underscore"
             required
             minLength={3}
             maxLength={30}
@@ -506,7 +511,13 @@ function AddBusinessDialog({
             hint="Small letters, numbers, dot or underscore"
           />
           <TextInput label="Owner email" name="email" type="email" />
-          <TextInput label="Owner phone" name="phone" type="tel" />
+          <TextInput
+            label="Owner phone"
+            name="phone"
+            type="tel"
+            minLength={7}
+            maxLength={30}
+          />
         </div>
         <label className="block">
           <span className="text-xs font-semibold text-muted">Time zone</span>
@@ -534,6 +545,7 @@ function AddBusinessDialog({
               minLength={8}
               autoComplete="new-password"
               placeholder="At least 8 characters"
+              maxLength={128}
               className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
             />
             <button

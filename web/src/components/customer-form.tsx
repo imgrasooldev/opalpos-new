@@ -219,6 +219,7 @@ export function CustomerDialog({
           <TextInput
             label="First name"
             value={draft.first_name}
+            name="first_name"
             onChange={(e) => patch({ first_name: e.target.value })}
             maxLength={80}
             autoFocus
@@ -227,6 +228,7 @@ export function CustomerDialog({
           <TextInput
             label="Last name"
             value={draft.last_name}
+            name="last_name"
             onChange={(e) => patch({ last_name: e.target.value })}
             maxLength={80}
             className="sm:col-span-3"
@@ -236,6 +238,8 @@ export function CustomerDialog({
             type="tel"
             inputMode="tel"
             value={draft.phone}
+            name="phone"
+            maxLength={30}
             onChange={(e) => patch({ phone: typePhone(e.target.value) })}
             placeholder="(212) 555-0123"
             className="sm:col-span-3"
@@ -244,6 +248,8 @@ export function CustomerDialog({
             label="Email"
             type="email"
             value={draft.email}
+            name="email"
+            maxLength={254}
             onChange={(e) => patch({ email: e.target.value })}
             className="sm:col-span-3"
           />
@@ -251,6 +257,8 @@ export function CustomerDialog({
             label="Birthday"
             type="date"
             value={draft.birthday}
+            name="birthday"
+            min="1900-01-01"
             onChange={(e) => patch({ birthday: e.target.value })}
             max={new Date().toISOString().slice(0, 10)}
             hint={
@@ -263,6 +271,7 @@ export function CustomerDialog({
           <TextInput
             label="Company (optional)"
             value={draft.company}
+            name="company"
             onChange={(e) => patch({ company: e.target.value })}
             maxLength={150}
             className="sm:col-span-4"
@@ -327,6 +336,9 @@ export function CustomerDialog({
           className="rounded-xl border border-slate-200 p-4"
           open={Boolean(
             draft.address ||
+            draft.city ||
+            draft.state ||
+            draft.postal_code ||
             draft.price_list_id ||
             draft.tax_exempt ||
             draft.note,
@@ -339,6 +351,7 @@ export function CustomerDialog({
             <TextInput
               label="Street address"
               value={draft.address}
+              name="address"
               onChange={(e) => patch({ address: e.target.value })}
               maxLength={200}
               className="sm:col-span-6"
@@ -353,6 +366,7 @@ export function CustomerDialog({
             <TextInput
               label="City"
               value={draft.city}
+              name="city"
               onChange={(e) => patch({ city: e.target.value })}
               maxLength={100}
               className="sm:col-span-3"
@@ -360,6 +374,7 @@ export function CustomerDialog({
             <SelectInput
               label="State"
               value={draft.state}
+              name="state"
               onChange={(e) => patch({ state: e.target.value })}
               options={[["", "Select…"], ...US_STATE_OPTIONS]}
               className="sm:col-span-2"
@@ -367,6 +382,10 @@ export function CustomerDialog({
             <TextInput
               label="ZIP"
               value={draft.postal_code}
+              name="postal_code"
+              pattern="\d{5}(-\d{4})?"
+              maxLength={10}
+              title="5-digit ZIP, or ZIP+4 like 78701-1234"
               onChange={(e) => patch({ postal_code: e.target.value })}
               inputMode="numeric"
               className="sm:col-span-1"
@@ -375,6 +394,7 @@ export function CustomerDialog({
               <SelectInput
                 label="Prices for this customer"
                 value={draft.price_list_id}
+                name="price_list_id"
                 onChange={(e) => patch({ price_list_id: e.target.value })}
                 options={[
                   ["", "Normal prices"],
@@ -397,6 +417,7 @@ export function CustomerDialog({
                 <TextInput
                   label="Certificate / permit number"
                   value={draft.tax_exempt_id}
+                  name="tax_exempt_id"
                   onChange={(e) => patch({ tax_exempt_id: e.target.value })}
                   maxLength={50}
                   className="mt-3"
@@ -407,6 +428,7 @@ export function CustomerDialog({
               <span className="text-xs font-semibold text-muted">Note</span>
               <textarea
                 value={draft.note}
+                name="note"
                 onChange={(e) => patch({ note: e.target.value })}
                 maxLength={2000}
                 rows={3}

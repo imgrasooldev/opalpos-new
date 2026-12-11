@@ -200,6 +200,7 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="Business name"
                 name="name"
+                maxLength={150}
                 defaultValue={business.name}
                 required
                 minLength={2}
@@ -209,6 +210,7 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="Legal business name"
                 name="legal_name"
+                maxLength={150}
                 defaultValue={business.legal_name ?? ""}
                 disabled={!canEdit}
                 placeholder="e.g. Cloud Nine Vapes LLC"
@@ -216,6 +218,9 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="EIN (federal tax ID)"
                 name="tax_id"
+                maxLength={10}
+                pattern="\d{2}-?\d{7}"
+                title="9-digit EIN, e.g. 12-3456789"
                 defaultValue={business.tax_id ?? ""}
                 disabled={!canEdit}
                 placeholder="12-3456789"
@@ -224,6 +229,9 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="Website"
                 name="website"
+                title="A web address, e.g. www.yourshop.com"
+                maxLength={200}
+                pattern="(https?://)?[^\s.]+\.\S+"
                 defaultValue={business.website ?? ""}
                 disabled={!canEdit}
                 placeholder="www.yourshop.com"
@@ -238,6 +246,8 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="Phone"
                 name="phone"
+                minLength={7}
+                maxLength={30}
                 type="tel"
                 defaultValue={business.phone ?? ""}
                 disabled={!canEdit}
@@ -253,6 +263,7 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="Street address"
                 name="address_line1"
+                maxLength={200}
                 defaultValue={business.address_line1 ?? ""}
                 disabled={!canEdit}
                 className="sm:col-span-6"
@@ -260,6 +271,7 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="Apt, suite, unit (optional)"
                 name="address_line2"
+                maxLength={200}
                 defaultValue={business.address_line2 ?? ""}
                 disabled={!canEdit}
                 className="sm:col-span-6"
@@ -267,6 +279,7 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="City"
                 name="city"
+                maxLength={100}
                 defaultValue={business.city ?? ""}
                 disabled={!canEdit}
                 className="sm:col-span-3"
@@ -282,6 +295,9 @@ export default function BusinessSettingsPage() {
               <TextInput
                 label="ZIP code"
                 name="postal_code"
+                title="5-digit ZIP, or ZIP+4 like 78701-1234"
+                pattern="\d{5}(-\d{4})?"
+                maxLength={10}
                 defaultValue={business.postal_code ?? ""}
                 disabled={!canEdit}
                 inputMode="numeric"

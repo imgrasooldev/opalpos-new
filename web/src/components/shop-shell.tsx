@@ -1,5 +1,6 @@
 "use client";
 
+import { announceFieldErrors, cleanMessage } from "@/lib/field-errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -222,10 +223,12 @@ export function useShop() {
           return { data: json as T, error: null };
         }
         const detail = json?.error?.details?.[0];
+        announceFieldErrors(json?.error?.details);
         return {
           data: null,
-          error:
-            detail?.message ?? json?.error?.message ?? "Something went wrong.",
+          error: detail?.message
+            ? cleanMessage(detail.message)
+            : (json?.error?.message ?? "Something went wrong."),
         };
       } catch {
         return {

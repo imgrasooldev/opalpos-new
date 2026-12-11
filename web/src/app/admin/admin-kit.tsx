@@ -1,5 +1,6 @@
 "use client";
 
+import { announceFieldErrors, cleanMessage } from "@/lib/field-errors";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
@@ -108,12 +109,12 @@ export async function sendAdmin<T>(
       return { data: json as T, error: null };
     }
     const detail = json?.error?.details?.[0];
+    announceFieldErrors(json?.error?.details);
     return {
       data: null,
-      error:
-        detail?.message ??
-        json?.error?.message ??
-        "Could not save. Please try again.",
+      error: detail?.message
+        ? cleanMessage(detail.message)
+        : (json?.error?.message ?? "Could not save. Please try again."),
     };
   } catch {
     return {

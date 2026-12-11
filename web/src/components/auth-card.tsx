@@ -20,7 +20,11 @@ export function AuthCard({
   title: string;
   subtitle: string;
   children: ReactNode;
-  footer?: { text: string; linkText: string; href: "/login" | "/register" | "/forgot-password" };
+  footer?: {
+    text: string;
+    linkText: string;
+    href: "/login" | "/register" | "/forgot-password";
+  };
   tab?: "login" | "register";
 }) {
   return (
@@ -28,7 +32,9 @@ export function AuthCard({
       <div className="relative flex w-full flex-col bg-[radial-gradient(900px_400px_at_0%_0%,#e9efff,transparent_60%)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
         <Logo dark />
 
-        <div className={`mx-auto flex w-full ${tab === "register" ? "max-w-md" : "max-w-sm"} flex-1 flex-col justify-center py-10`}>
+        <div
+          className={`mx-auto flex w-full ${tab === "register" ? "max-w-md" : "max-w-sm"} flex-1 flex-col justify-center py-10`}
+        >
           {tab && (
             <div className="mb-8 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
               {(["login", "register"] as const).map((key) => (
@@ -36,7 +42,9 @@ export function AuthCard({
                   key={key}
                   href={key === "login" ? "/login" : "/register"}
                   className={`rounded-lg py-2 text-center transition ${
-                    tab === key ? "bg-white text-navy shadow-sm" : "text-muted hover:text-navy"
+                    tab === key
+                      ? "bg-white text-navy shadow-sm"
+                      : "text-muted hover:text-navy"
                   }`}
                 >
                   {key === "login" ? "Log in" : "Create account"}
@@ -45,14 +53,19 @@ export function AuthCard({
             </div>
           )}
 
-          <h1 className="text-3xl font-extrabold tracking-tight text-navy">{title}</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight text-navy">
+            {title}
+          </h1>
           <p className="mt-2 text-sm text-muted">{subtitle}</p>
           <div className="mt-8">{children}</div>
 
           {footer && (
             <p className="mt-6 text-center text-sm text-muted">
               {footer.text}{" "}
-              <Link href={footer.href} className="font-semibold text-accent hover:underline">
+              <Link
+                href={footer.href}
+                className="font-semibold text-accent hover:underline"
+              >
                 {footer.linkText}
               </Link>
             </p>
@@ -64,7 +77,9 @@ export function AuthCard({
           </p>
         </div>
 
-        <p className="text-center text-xs text-slate-400 lg:text-left">Point of sale for smoke &amp; vape shops</p>
+        <p className="text-center text-xs text-slate-400 lg:text-left">
+          Point of sale for smoke &amp; vape shops
+        </p>
       </div>
 
       <Pitch />
@@ -82,7 +97,10 @@ function Pitch() {
           className="absolute inset-0 scale-105 bg-cover bg-[center_30%] blur-[2px]"
           style={{ backgroundImage: "url(/login-photo.jpg)" }}
         />
-        <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-navy/95 via-navy/75 to-accent/50" />
+        <div
+          aria-hidden
+          className="absolute inset-0 bg-gradient-to-br from-navy/95 via-navy/75 to-accent/50"
+        />
         {[
           { left: "60%", size: 340, delay: "0s", duration: "14s" },
           { left: "80%", size: 300, delay: "7s", duration: "16s" },
@@ -111,7 +129,8 @@ function Pitch() {
             <span className="text-[#8fa8ff]">counted.</span>
           </h2>
           <p className="mt-5 max-w-md text-white/70">
-            Ring up sales in seconds, keep every flavor and strength in stock, and see each branch at a glance.
+            Ring up sales in seconds, keep every flavor and strength in stock,
+            and see each branch at a glance.
           </p>
 
           <div className="mt-12 flex max-w-xl flex-wrap items-start gap-5">
@@ -162,9 +181,16 @@ function Pitch() {
 
 function Sparkline() {
   const points = [30, 42, 35, 55, 48, 66, 58, 80];
-  const path = points.map((y, i) => `${(i / (points.length - 1)) * 200},${90 - y}`).join(" L");
+  const path = points
+    .map((y, i) => `${(i / (points.length - 1)) * 200},${90 - y}`)
+    .join(" L");
   return (
-    <svg viewBox="0 0 200 90" className="mt-3 h-14 w-full" preserveAspectRatio="none" aria-hidden>
+    <svg
+      viewBox="0 0 200 90"
+      className="mt-3 h-14 w-full"
+      preserveAspectRatio="none"
+      aria-hidden
+    >
       <defs>
         <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#8fa8ff" stopOpacity="0.4" />
@@ -172,14 +198,28 @@ function Sparkline() {
         </linearGradient>
       </defs>
       <path d={`M${path} L200,90 L0,90 Z`} fill="url(#spark-fill)" />
-      <path d={`M${path}`} fill="none" stroke="#8fa8ff" strokeWidth="2.5" strokeLinejoin="round" />
+      <path
+        d={`M${path}`}
+        fill="none"
+        stroke="#8fa8ff"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
 
-function GlassCard({ className = "", children }: { className?: string; children: ReactNode }) {
+function GlassCard({
+  className = "",
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className={`rounded-2xl bg-white/10 p-4 shadow-xl shadow-black/20 ring-1 ring-white/20 backdrop-blur-xl ${className}`}>
+    <div
+      className={`rounded-2xl bg-white/10 p-4 shadow-xl shadow-black/20 ring-1 ring-white/20 backdrop-blur-xl ${className}`}
+    >
       {children}
     </div>
   );
@@ -199,6 +239,7 @@ export function Field({
   inputMode,
   pattern,
   maxLength,
+  title,
   onValueChange,
 }: {
   label: string;
@@ -214,6 +255,8 @@ export function Field({
   inputMode?: "numeric" | "text" | "email";
   pattern?: string;
   maxLength?: number;
+  /** Shown when the value does not match `pattern`. */
+  title?: string;
   onValueChange?: (value: string) => void;
 }) {
   const [show, setShow] = useState(false);
@@ -240,7 +283,12 @@ export function Field({
           defaultValue={defaultValue}
           inputMode={inputMode}
           pattern={pattern}
-          onChange={onValueChange ? (event) => onValueChange(event.target.value) : undefined}
+          title={title}
+          onChange={
+            onValueChange
+              ? (event) => onValueChange(event.target.value)
+              : undefined
+          }
           className={`h-12 w-full rounded-xl border border-slate-200 bg-white text-[15px] text-navy outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10 ${
             icon ? "pl-11" : "pl-4"
           } ${isPassword ? "pr-12" : "pr-4"}`}
@@ -252,7 +300,10 @@ export function Field({
             className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-navy"
             aria-label={show ? "Hide password" : "Show password"}
           >
-            <Icon name={show ? "eyeOff" : "eye"} className="h-[18px] w-[18px]" />
+            <Icon
+              name={show ? "eyeOff" : "eye"}
+              className="h-[18px] w-[18px]"
+            />
           </button>
         )}
       </span>
@@ -266,8 +317,13 @@ export function PasswordMeter({ password }: { password: string }) {
   if (!password) {
     return null;
   }
-  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(password)).length;
-  const score = password.length < 8 ? 1 : Math.min(4, kinds + (password.length >= 12 ? 1 : 0));
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) =>
+    re.test(password),
+  ).length;
+  const score =
+    password.length < 8
+      ? 1
+      : Math.min(4, kinds + (password.length >= 12 ? 1 : 0));
   const levels = [
     { label: "Too short", bar: "bg-rose-500", text: "text-rose-600" },
     { label: "Weak", bar: "bg-rose-500", text: "text-rose-600" },
@@ -279,24 +335,42 @@ export function PasswordMeter({ password }: { password: string }) {
     <div className="-mt-1 flex items-center gap-3" aria-live="polite">
       <div className="flex flex-1 gap-1">
         {[1, 2, 3, 4].map((step) => (
-          <span key={step} className={`h-1.5 flex-1 rounded-full ${step <= score ? level.bar : "bg-slate-200"}`} />
+          <span
+            key={step}
+            className={`h-1.5 flex-1 rounded-full ${step <= score ? level.bar : "bg-slate-200"}`}
+          />
         ))}
       </div>
-      <span className={`w-16 text-right text-xs font-semibold ${level.text}`}>{level.label}</span>
+      <span className={`w-16 text-right text-xs font-semibold ${level.text}`}>
+        {level.label}
+      </span>
     </div>
   );
 }
 
-export function SubmitButton({ busy, children }: { busy: boolean; children: ReactNode }) {
+export function SubmitButton({
+  busy,
+  children,
+}: {
+  busy: boolean;
+  children: ReactNode;
+}) {
   return (
     <button
       type="submit"
       disabled={busy}
       className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-accent to-accent-2 font-semibold text-white shadow-lg shadow-accent/25 transition hover:shadow-accent/40 disabled:opacity-60"
     >
-      {busy && <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />}
+      {busy && (
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+      )}
       <span>{busy ? "Please wait…" : children}</span>
-      {!busy && <Icon name="arrowRight" className="h-4 w-4 transition group-hover:translate-x-0.5" />}
+      {!busy && (
+        <Icon
+          name="arrowRight"
+          className="h-4 w-4 transition group-hover:translate-x-0.5"
+        />
+      )}
     </button>
   );
 }
@@ -306,7 +380,10 @@ export function ErrorMessage({ message }: { message: string | null }) {
     return null;
   }
   return (
-    <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+    <p
+      className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+      role="alert"
+    >
       {message}
     </p>
   );
