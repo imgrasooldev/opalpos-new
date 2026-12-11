@@ -24,6 +24,10 @@ function ResetPasswordView() {
   const router = useRouter();
   const params = useSearchParams();
   const login = params.get("login") ?? "";
+  // From the button in the email: the code is filled in already.
+  const emailedCode = (params.get("code") ?? "")
+    .replace(/[^0-9]/g, "")
+    .slice(0, 6);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -92,6 +96,7 @@ function ResetPasswordView() {
           maxLength={6}
           autoComplete="one-time-code"
           placeholder="123456"
+          defaultValue={emailedCode}
         />
         <Field
           label="New password"

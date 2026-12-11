@@ -122,7 +122,8 @@ async def send_test(data: TestEmail, admin: SuperAdmin, session: SessionDep) -> 
     await mailer.send_email(
         str(data.to),
         "OpalPOS test email",
-        f"This is a test email from OpalPOS, sent by {admin.name}.\n\nIf you can read this, email works.",
+        f"Hello,\n\nThis is a test email from OpalPOS, sent by {admin.name} from the admin panel.\n\n"
+        "If you can read this, email sending works.\n\nThanks,\nThe OpalPOS team",
     )
     audit(session, admin, "sent_test_email", str(data.to))
     await session.commit()

@@ -47,8 +47,8 @@ async def test_sign_up_sends_a_welcome_with_username_and_links(
     assert welcome["subject"].startswith("Welcome to OpalPOS")
     assert "Username: owner.one" in welcome["body"]
     assert "https://" in welcome["body"] and ".opalpossystems.com" in welcome["body"]  # the store address
-    assert "https://app.opalpossystems.com/forgot-password" in welcome["body"]
-    assert "free trial runs until" in welcome["body"]
+    assert "Forgot your password? Reset it" in welcome["body"]
+    assert "- Free trial ends:" in welcome["body"]
     assert "password" not in welcome["body"].lower().split("username")[1].split("\n")[0]  # never the password
 
 
@@ -64,7 +64,7 @@ async def test_admin_added_shop_gets_a_set_password_link(
     created = await client.post(ADD, json=new_shop(), headers=admin)
     assert created.status_code == 201, created.text
     [invite] = to(mails, "dana@example.com")
-    assert invite["subject"].startswith("Set your password")
+    assert invite["subject"].startswith("Set up your OpalPOS account")
     assert "https://puffpalace.opalpossystems.com" in invite["body"]
     assert "Username: puff.palace" in invite["body"]
     match = re.search(r"https://app\.opalpossystems\.com/set-password\?token=(\S+)", invite["body"])
@@ -106,5 +106,19 @@ async def test_owner_hears_when_the_shop_is_paused_and_back_on(
     subjects = [m["subject"] for m in to(mails, "dana@example.com")]
     assert subjects == [
         "Your OpalPOS shop Puff Palace is paused",
-        "Your OpalPOS shop Puff Palace 2 is back on",
+        "Your OpalPOS shop Puff Palace 2 is active again",
     ]
+
+
+async def test_reset_email_has_a_button_that_fills_in_the_code(
+    client: AsyncClient, mails: list[dict[str, str]]
+) -> None:
+    await register(client)
+    mails.clear()
+    await client.post("/api/v1/auth/password/forgot", json={"login": "owner.one"})
+    [email] = mails
+    code = re.search(r"code: ([0-9]{6})", email["subject"])
+    assert code
+    assert (
+        f"https://app.opalpossystems.com/reset-password?login=owner.one&code={code.group(1)}" in email["body"]
+    )

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.mailer import send_email
 from app.core.sorting import apply_sort, page_of, search_filter
@@ -20,7 +21,16 @@ from app.modules.notifications.schemas import AnnouncementCreate, Inbox, Notific
 
 INBOX_SIZE = 30
 KEEP_READ_DAYS = 90
-APP_URL_HINT = "Open OpalPOS to see more."
+
+
+def _page(link: str | None) -> str:
+    """Full address of an app page, shown as a button in the email."""
+    return get_settings().app_url + (link if link and link.startswith("/") else "/dashboard")
+
+
+def _email_body(text: str, link: str | None) -> str:
+    """A notification as an email: greeting, the message, a button to the page, sign-off."""
+    return f"Hello,\n\n{text}\n\n  {_page(link)}\n\nThanks,\nThe OpalPOS team"
 
 
 @dataclass
@@ -69,7 +79,7 @@ async def notify_users(
         )
         count += 1
         if email and user.email and outbox is not None:
-            outbox.emails.append((user.email, title, f"{body or title}\n\n{APP_URL_HINT}"))
+            outbox.emails.append((user.email, title, _email_body(body or title, link)))
     return count
 
 
@@ -112,7 +122,7 @@ async def notify_admins(
         )
         count += 1
         if email and outbox is not None:
-            outbox.emails.append((admin.email, title, f"{body or title}\n\nOpen OpalPOS Admin to see more."))
+            outbox.emails.append((admin.email, title, _email_body(body or title, link or "/admin")))
     return count
 
 
