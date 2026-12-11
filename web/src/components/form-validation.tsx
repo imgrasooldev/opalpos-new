@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
+
+import {
+  FIELD_ERRORS_EVENT,
+  cleanMessage,
+  type FieldError,
+} from "@/lib/field-errors";
 
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -15,6 +21,9 @@ function isField(target: EventTarget | null): target is Field {
 }
 
 function messageFor(field: Field) {
+  if (field.validity.customError) return field.validationMessage;
+  // The field's own words ("5-digit ZIP…") beat the browser's "Match the requested format".
+  if (field.validity.patternMismatch && field.title) return field.title;
   if (field.validity.valueMissing) {
     return field instanceof HTMLSelectElement ||
       (field instanceof HTMLInputElement &&
@@ -24,6 +33,15 @@ function messageFor(field: Field) {
   }
   return field.validationMessage;
 }
+
+const TEXT_TYPES = new Set([
+  "text",
+  "search",
+  "email",
+  "tel",
+  "url",
+  "password",
+]);
 
 const errors = new WeakMap<Field, HTMLElement>();
 
@@ -79,6 +97,55 @@ function clearError(field: Field) {
 export function FormValidation() {
   useEffect(() => {
     let focused = false;
+    let lastForm: HTMLFormElement | null = null;
+
+    /** Runs before the page's own submit handler: also refuse required text that is only spaces. */
+    function onSubmit(event: Event) {
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+      lastForm = form;
+      const blank = Array.from(
+        form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+          "input[required], textarea[required]",
+        ),
+      ).filter(
+        (field) =>
+          !field.disabled &&
+          field.value !== "" &&
+          field.value.trim() === "" &&
+          (field instanceof HTMLTextAreaElement || TEXT_TYPES.has(field.type)),
+      );
+      if (!blank.length) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      blank.forEach((field) =>
+        field.setCustomValidity("This field is required."),
+      );
+      form.reportValidity();
+    }
+
+    /** The server refused some fields: mark them in the form just sent (matched by `name`). */
+    function onServerErrors(event: Event) {
+      const form = lastForm?.isConnected ? lastForm : null;
+      if (!form) return;
+      let first: Field | null = null;
+      for (const { field, message } of (event as CustomEvent<FieldError[]>)
+        .detail) {
+        const parts = field.split(".");
+        const names = [field, parts[parts.length - 1]];
+        const target = names
+          .map((name) =>
+            form.querySelector<Field>(`[name="${CSS.escape(name)}"]`),
+          )
+          .find(Boolean);
+        if (!target) continue;
+        target.setCustomValidity(cleanMessage(message));
+        showError(target);
+        first ??= target;
+      }
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
 
     function onInvalid(event: Event) {
       if (!isField(event.target)) return;
@@ -98,6 +165,7 @@ export function FormValidation() {
     function onChange(event: Event) {
       const field = event.target;
       if (!isField(field) || !field.hasAttribute("aria-invalid")) return;
+      if (field.validity.customError) field.setCustomValidity(""); // edited: the server's reason no longer applies
       if (field.checkValidity()) clearError(field);
       else showError(field);
     }
@@ -112,11 +180,15 @@ export function FormValidation() {
     }
 
     document.addEventListener("invalid", onInvalid, true);
+    document.addEventListener("submit", onSubmit, true);
+    window.addEventListener(FIELD_ERRORS_EVENT, onServerErrors);
     document.addEventListener("input", onChange, true);
     document.addEventListener("change", onChange, true);
     document.addEventListener("reset", onReset, true);
     return () => {
       document.removeEventListener("invalid", onInvalid, true);
+      document.removeEventListener("submit", onSubmit, true);
+      window.removeEventListener(FIELD_ERRORS_EVENT, onServerErrors);
       document.removeEventListener("input", onChange, true);
       document.removeEventListener("change", onChange, true);
       document.removeEventListener("reset", onReset, true);
@@ -164,4 +236,18 @@ export function UiHelpers() {
   }, []);
 
   return null;
+}
+
+/**
+ * For big editors: Enter in a text box (a barcode scanner ends with Enter) must not save the whole
+ * form. Only the Save button does.
+ */
+export function blockEnterSubmit(event: ReactKeyboardEvent<HTMLFormElement>) {
+  if (
+    event.key === "Enter" &&
+    event.target instanceof HTMLInputElement &&
+    event.target.type !== "submit"
+  ) {
+    event.preventDefault();
+  }
 }

@@ -117,6 +117,7 @@ function PasswordCard() {
         <TextInput
           label="Current password"
           name="current"
+          maxLength={128}
           type="password"
           required
           autoComplete="current-password"
@@ -125,6 +126,7 @@ function PasswordCard() {
         <TextInput
           label="New password"
           name="new_password"
+          maxLength={128}
           type="password"
           required
           minLength={10}
@@ -133,6 +135,7 @@ function PasswordCard() {
         <TextInput
           label="Repeat new password"
           name="confirm"
+          maxLength={128}
           type="password"
           required
           minLength={10}
@@ -310,6 +313,7 @@ function TwoStepCard({
             <div className="flex gap-3">
               <input
                 name="code"
+                aria-label="6-digit code"
                 required
                 inputMode="numeric"
                 pattern="\d{6}"
@@ -359,6 +363,9 @@ function TwoStepCard({
           <TextInput
             label="Code from your app"
             name="code"
+            minLength={6}
+            pattern="\d{6}"
+            title="Enter the 6-digit code"
             required
             inputMode="numeric"
             maxLength={6}
@@ -383,6 +390,7 @@ function TwoStepCard({
           <TextInput
             label="Your password"
             name="password"
+            maxLength={128}
             type="password"
             required
             autoComplete="current-password"
@@ -390,6 +398,8 @@ function TwoStepCard({
           <TextInput
             label="Code from your app (or a recovery code)"
             name="code"
+            minLength={6}
+            maxLength={20}
             required
           />
           <div className="flex justify-end gap-3 sm:col-span-2">

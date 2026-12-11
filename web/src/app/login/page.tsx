@@ -102,6 +102,8 @@ function LoginView() {
         <Field
           label="Username, email or phone"
           name="login"
+          minLength={3}
+          maxLength={255}
           required
           autoComplete="username"
           icon="user"
@@ -110,6 +112,7 @@ function LoginView() {
         <Field
           label="Password"
           name="password"
+          maxLength={128}
           type="password"
           required
           autoComplete="current-password"

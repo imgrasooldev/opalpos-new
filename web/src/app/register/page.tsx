@@ -12,6 +12,7 @@ import {
   SubmitButton,
 } from "@/components/auth-card";
 import { StoreAddressPreview } from "@/components/store-address-preview";
+import { requireOneOf } from "@/lib/field-errors";
 import { postForm } from "@/lib/form";
 import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
 
@@ -33,6 +34,14 @@ export default function RegisterPage() {
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (
+      !requireOneOf(
+        event.currentTarget,
+        ["email", "phone"],
+        "Give an email or a phone number.",
+      )
+    )
+      return;
     setBusy(true);
     setError(null);
     const form = new FormData(event.currentTarget);
@@ -80,6 +89,8 @@ export default function RegisterPage() {
           <Field
             label="Business name"
             name="business_name"
+            minLength={2}
+            maxLength={150}
             required
             icon="store"
             placeholder="e.g. Cloud Nine Smoke Shop"
@@ -89,6 +100,7 @@ export default function RegisterPage() {
             <Field
               label="Store web address (optional)"
               name="slug"
+              title="3–40 letters, numbers or dashes, not at the start or end"
               icon="external"
               minLength={3}
               maxLength={40}
@@ -105,6 +117,8 @@ export default function RegisterPage() {
             <Field
               label="Your name"
               name="owner_name"
+              minLength={2}
+              maxLength={150}
               required
               autoComplete="name"
               icon="user"
@@ -113,6 +127,10 @@ export default function RegisterPage() {
             <Field
               label="Username"
               name="username"
+              pattern="[A-Za-z0-9._]{3,30}"
+              minLength={3}
+              maxLength={30}
+              title="3–30 letters, numbers, dot or underscore"
               required
               autoComplete="username"
               icon="sparkles"
@@ -122,6 +140,7 @@ export default function RegisterPage() {
             <Field
               label="Email"
               name="email"
+              maxLength={254}
               type="email"
               autoComplete="email"
               icon="mail"
@@ -130,6 +149,8 @@ export default function RegisterPage() {
             <Field
               label="Phone"
               name="phone"
+              minLength={7}
+              maxLength={30}
               type="tel"
               autoComplete="tel"
               icon="phone"
@@ -139,6 +160,7 @@ export default function RegisterPage() {
           <Field
             label="Password"
             name="password"
+            maxLength={128}
             type="password"
             required
             minLength={8}

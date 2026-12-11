@@ -3,11 +3,19 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-import { AuthCard, ErrorMessage, Field, SubmitButton } from "@/components/auth-card";
+import {
+  AuthCard,
+  ErrorMessage,
+  Field,
+  SubmitButton,
+} from "@/components/auth-card";
 
 type Step = "password" | "code";
 
-async function post(url: string, body: unknown): Promise<{ ok: boolean; json: Record<string, unknown> | null }> {
+async function post(
+  url: string,
+  body: unknown,
+): Promise<{ ok: boolean; json: Record<string, unknown> | null }> {
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -16,13 +24,29 @@ async function post(url: string, body: unknown): Promise<{ ok: boolean; json: Re
     });
     return { ok: response.ok, json: await response.json().catch(() => null) };
   } catch {
-    return { ok: false, json: { error: { message: "Cannot reach the server. Check your connection." } } };
+    return {
+      ok: false,
+      json: {
+        error: { message: "Cannot reach the server. Check your connection." },
+      },
+    };
   }
 }
 
-function errorOf(json: Record<string, unknown> | null): { code?: string; message: string } {
-  const error = (json?.error ?? {}) as { code?: string; message?: string; details?: { message: string }[] };
-  return { code: error.code, message: error.details?.[0]?.message ?? error.message ?? "Something went wrong." };
+function errorOf(json: Record<string, unknown> | null): {
+  code?: string;
+  message: string;
+} {
+  const error = (json?.error ?? {}) as {
+    code?: string;
+    message?: string;
+    details?: { message: string }[];
+  };
+  return {
+    code: error.code,
+    message:
+      error.details?.[0]?.message ?? error.message ?? "Something went wrong.",
+  };
 }
 
 export default function AdminLoginPage() {
@@ -37,7 +61,10 @@ export default function AdminLoginPage() {
     setBusy(true);
     setError(null);
     const form = new FormData(event.currentTarget);
-    const { ok, json } = await post("/api/admin/login", { email: form.get("email"), password: form.get("password") });
+    const { ok, json } = await post("/api/admin/login", {
+      email: form.get("email"),
+      password: form.get("password"),
+    });
     setBusy(false);
     if (!ok) {
       setError(errorOf(json).message);
@@ -54,7 +81,9 @@ export default function AdminLoginPage() {
     event.preventDefault();
     setBusy(true);
     setError(null);
-    const code = (new FormData(event.currentTarget).get("code") as string).trim();
+    const code = (
+      new FormData(event.currentTarget).get("code") as string
+    ).trim();
     const { ok, json } = await post("/api/admin/mfa", { code });
     setBusy(false);
     if (!ok) {
@@ -85,6 +114,8 @@ export default function AdminLoginPage() {
               key="recovery"
               label="Recovery code"
               name="code"
+              minLength={6}
+              maxLength={20}
               required
               icon="key"
               placeholder="abcd-efgh"
@@ -114,7 +145,9 @@ export default function AdminLoginPage() {
               }}
               className="font-semibold text-accent hover:underline"
             >
-              {useRecovery ? "Use the app code" : "Lost your phone? Use a recovery code"}
+              {useRecovery
+                ? "Use the app code"
+                : "Lost your phone? Use a recovery code"}
             </button>
             <button
               type="button"
@@ -136,8 +169,23 @@ export default function AdminLoginPage() {
     <AuthCard title="SaaS Admin" subtitle="For the OpalPOS team only.">
       <form onSubmit={onPassword} className="space-y-5">
         <ErrorMessage message={error} />
-        <Field label="Email" name="email" type="email" required autoComplete="username" icon="mail" />
-        <Field label="Password" name="password" type="password" required autoComplete="current-password" icon="lock" />
+        <Field
+          label="Email"
+          name="email"
+          type="email"
+          required
+          autoComplete="username"
+          icon="mail"
+        />
+        <Field
+          label="Password"
+          name="password"
+          type="password"
+          required
+          maxLength={128}
+          autoComplete="current-password"
+          icon="lock"
+        />
         <SubmitButton busy={busy}>Log in</SubmitButton>
       </form>
     </AuthCard>

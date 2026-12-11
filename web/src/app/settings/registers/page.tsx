@@ -373,6 +373,7 @@ function RegisterDialog({
         <SelectInput
           label="Location"
           name="branch_id"
+          required
           defaultValue={
             register?.branch_id ?? places.find((p) => p.is_active)?.id
           }

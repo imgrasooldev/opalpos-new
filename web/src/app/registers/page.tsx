@@ -469,6 +469,7 @@ function DrawerDialog({
                 : "Amount ($)"
           }
           name="amount"
+          max={1000000}
           type="number"
           min={kind === "pay_in" || kind === "pay_out" ? 0.01 : 0}
           step="0.01"

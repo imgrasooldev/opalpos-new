@@ -341,6 +341,7 @@ function LocationDialog({
           <TextInput
             label="Location name"
             name="name"
+            maxLength={150}
             defaultValue={branch?.name}
             required
             minLength={2}
@@ -351,6 +352,7 @@ function LocationDialog({
           <TextInput
             label="Phone"
             name="phone"
+            maxLength={30}
             type="tel"
             defaultValue={branch?.phone ?? ""}
             className="sm:col-span-3"
@@ -358,6 +360,7 @@ function LocationDialog({
           <TextInput
             label="Street address"
             name="address"
+            maxLength={500}
             defaultValue={branch?.address ?? ""}
             placeholder="e.g. 1200 Congress Ave"
             className="sm:col-span-6"
@@ -365,12 +368,14 @@ function LocationDialog({
           <TextInput
             label="Apt, suite, unit (optional)"
             name="address_line2"
+            maxLength={200}
             defaultValue={branch?.address_line2 ?? ""}
             className="sm:col-span-6"
           />
           <TextInput
             label="City"
             name="city"
+            maxLength={100}
             defaultValue={branch?.city ?? ""}
             className="sm:col-span-3"
           />
@@ -384,6 +389,9 @@ function LocationDialog({
           <TextInput
             label="ZIP code"
             name="postal_code"
+            pattern="\d{5}(-\d{4})?"
+            maxLength={10}
+            title="5-digit ZIP, or ZIP+4 like 78701-1234"
             defaultValue={branch?.postal_code ?? ""}
             inputMode="numeric"
             className="sm:col-span-1"
@@ -438,6 +446,7 @@ function LocationDialog({
                   <span className="flex items-center gap-2">
                     <input
                       type="time"
+                      required
                       value={h.open}
                       onChange={(e) => setDay(h.day, { open: e.target.value })}
                       aria-label={`${DAYS[h.day]} opens`}
@@ -446,6 +455,8 @@ function LocationDialog({
                     <span className="text-muted">to</span>
                     <input
                       type="time"
+                      required
+                      min={h.open || undefined}
                       value={h.close}
                       onChange={(e) => setDay(h.day, { close: e.target.value })}
                       aria-label={`${DAYS[h.day]} closes`}

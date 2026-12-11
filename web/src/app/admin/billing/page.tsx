@@ -912,7 +912,8 @@ function InvoiceDialog({
           label="Amount ($)"
           name="amount"
           inputMode="decimal"
-          pattern="\$?[0-9,]+(\.[0-9]{1,2})?"
+          pattern="\$?(?!0+(\.0+)?$)[0-9,]{1,7}(\.[0-9]{1,2})?"
+          title="An amount between $0.01 and $100,000, e.g. 49.99"
           placeholder="Plan price"
           hint="Empty: the shop's monthly plan price"
         />
@@ -1053,7 +1054,8 @@ function PaymentDialog({
           name="amount"
           required
           inputMode="decimal"
-          pattern="\$?[0-9,]+(\.[0-9]{1,2})?"
+          pattern="\$?(?!0+(\.0+)?$)[0-9,]{1,7}(\.[0-9]{1,2})?"
+          title="An amount between $0.01 and $100,000, e.g. 49.99"
           defaultValue={owed ? (owed / 100).toFixed(2) : ""}
         />
         <label className="block">
@@ -1146,6 +1148,7 @@ function RunDialog({
         <TextInput
           label="Due in (days)"
           name="due_in_days"
+          step={1}
           type="number"
           min={0}
           max={90}

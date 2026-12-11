@@ -256,6 +256,7 @@ function RoleDialog({
         <TextInput
           label="Role name"
           name="name"
+          maxLength={60}
           defaultValue={role?.name}
           required
           autoFocus

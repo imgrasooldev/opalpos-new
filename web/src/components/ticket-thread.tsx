@@ -250,7 +250,9 @@ export function ReplyBox({
             const picked = readyReplies.find((r) => r.id === e.target.value);
             if (!picked) return;
             const text = fill(picked.body);
-            setBody((current) => (current.trim() ? `${current.trimEnd()}\n\n${text}` : text));
+            setBody((current) =>
+              current.trim() ? `${current.trimEnd()}\n\n${text}` : text,
+            );
           }}
           aria-label="Ready reply"
           className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-navy outline-none focus:border-accent"
@@ -271,6 +273,8 @@ export function ReplyBox({
             e.currentTarget.form?.requestSubmit();
         }}
         rows={4}
+        required
+        aria-label="Reply"
         maxLength={5000}
         placeholder={placeholder}
         className={`w-full rounded-xl border px-3 py-2.5 text-sm text-navy outline-none focus:ring-4 ${

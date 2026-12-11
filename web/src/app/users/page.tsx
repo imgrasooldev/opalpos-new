@@ -182,6 +182,7 @@ export default function UsersPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by name, username, email or role"
+              aria-label="Search users"
               className="h-10 w-full max-w-sm rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
             />
             <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
@@ -495,6 +496,7 @@ function UserDialog({
           <TextInput
             label="Full name"
             name="name"
+            maxLength={150}
             defaultValue={user?.name}
             required
             autoFocus
@@ -502,9 +504,11 @@ function UserDialog({
           <TextInput
             label="Username"
             name="username"
+            title="3–30 letters, numbers, dot, dash or underscore"
             defaultValue={user?.username}
             required
             minLength={3}
+            maxLength={30}
             pattern="[A-Za-z0-9._\-]+"
             disabled={limited}
             hint="Letters, numbers, dot, dash, underscore."
@@ -518,6 +522,8 @@ function UserDialog({
           <TextInput
             label="Phone"
             name="phone"
+            type="tel"
+            maxLength={30}
             defaultValue={user?.phone ?? ""}
           />
           {!user?.is_owner && (
@@ -555,6 +561,7 @@ function UserDialog({
             <TextInput
               label={user ? "New password" : "Password"}
               name="password"
+              maxLength={128}
               type="password"
               minLength={8}
               required={!user}
@@ -569,6 +576,8 @@ function UserDialog({
           <TextInput
             label={user?.has_pin ? "New 4-digit PIN" : "4-digit PIN"}
             name="pin"
+            minLength={4}
+            title="Exactly 4 digits"
             inputMode="numeric"
             pattern="[0-9]{4}"
             maxLength={4}

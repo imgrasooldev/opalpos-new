@@ -655,6 +655,8 @@ function BusinessForm({
         <Input
           label="Business name"
           name="name"
+          minLength={2}
+          maxLength={150}
           defaultValue={business.name}
           required
           className="sm:col-span-2"
@@ -663,6 +665,7 @@ function BusinessForm({
           <Input
             label="Store address"
             name="slug"
+            title="3–40 letters, numbers or dashes, not at the start or end"
             defaultValue={business.slug}
             required
             minLength={3}
@@ -690,6 +693,8 @@ function BusinessForm({
         <Input
           label="Phone"
           name="phone"
+          minLength={7}
+          maxLength={30}
           type="tel"
           defaultValue={business.phone ?? ""}
         />
@@ -780,12 +785,18 @@ function OwnerForm({
         <Input
           label="Full name"
           name="name"
+          minLength={2}
+          maxLength={150}
           defaultValue={owner.name}
           required
         />
         <Input
           label="Username"
           name="username"
+          pattern="[A-Za-z0-9._]{3,30}"
+          minLength={3}
+          maxLength={30}
+          title="3–30 letters, numbers, dot or underscore"
           defaultValue={owner.username}
           required
           hint="Used to log in"
@@ -799,6 +810,8 @@ function OwnerForm({
         <Input
           label="Phone"
           name="phone"
+          minLength={7}
+          maxLength={30}
           type="tel"
           defaultValue={owner.phone ?? ""}
         />
@@ -877,6 +890,7 @@ function PasswordForm({
               required
               autoComplete="new-password"
               placeholder="At least 8 characters"
+              maxLength={128}
               className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-3 pr-11 font-mono text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
             />
             <button

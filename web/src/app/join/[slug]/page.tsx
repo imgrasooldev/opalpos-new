@@ -169,6 +169,8 @@ function JoinView() {
               </span>
               <input
                 type="tel"
+                name="phone"
+                maxLength={30}
                 inputMode="tel"
                 autoComplete="tel"
                 value={phone}
@@ -181,6 +183,8 @@ function JoinView() {
               <span className="text-xs font-semibold text-muted">Email</span>
               <input
                 type="email"
+                name="email"
+                maxLength={254}
                 autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -192,6 +196,7 @@ function JoinView() {
               <input
                 type="date"
                 name="birthday"
+                min="1900-01-01"
                 required
                 autoComplete="bday"
                 max={new Date().toISOString().slice(0, 10)}

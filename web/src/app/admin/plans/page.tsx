@@ -283,6 +283,7 @@ function PlanDialog({
           <TextInput
             label="Name"
             name="name"
+            maxLength={60}
             required
             minLength={2}
             defaultValue={plan?.name}
@@ -299,6 +300,8 @@ function PlanDialog({
             <TextInput
               label="Code"
               name="code"
+              maxLength={30}
+              title="2–30 small letters, numbers or dashes"
               required
               pattern="[a-z0-9-]{2,30}"
               placeholder="e.g. enterprise"
@@ -308,6 +311,7 @@ function PlanDialog({
           <TextInput
             label="Price per month (USD)"
             name="price"
+            max={100000}
             type="number"
             required
             min={0}
@@ -319,6 +323,7 @@ function PlanDialog({
           <TextInput
             label="Order on the plans page"
             name="sort_order"
+            step={1}
             type="number"
             defaultValue={String(plan?.sort_order ?? 0)}
           />
@@ -326,6 +331,7 @@ function PlanDialog({
         <TextInput
           label="Short description"
           name="description"
+          maxLength={255}
           defaultValue={plan?.description ?? ""}
         />
         <div>
@@ -338,6 +344,7 @@ function PlanDialog({
                 key={l.key}
                 label={l.label}
                 name={l.key}
+                step={1}
                 type="number"
                 min={1}
                 placeholder="Unlimited"
