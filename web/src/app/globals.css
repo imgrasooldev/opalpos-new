@@ -179,20 +179,48 @@ fieldset:disabled button {
 }
 
 /* Required fields: a red star after the label text. */
-label:has(> :is(input, select, textarea):required) > span:first-child::after,
-label:has(> span > :is(input, select, textarea):required) > span:first-child::after {
+label:has(:is(input, select, textarea):required) > span:first-child::after {
   content: " *";
   color: #e11d48;
   font-weight: 700;
 }
 
-/* After a submit with a missing or wrong field: the field turns red until it is fixed. */
+/* After a submit with a missing or wrong field: a red outline and the reason under it, until fixed. */
 :is(input, select, textarea)[aria-invalid="true"] {
   border-color: #f43f5e !important;
-  box-shadow: 0 0 0 4px rgb(244 63 94 / 0.12) !important;
-  background-color: #fff1f2;
+  box-shadow: 0 0 0 3px rgb(244 63 94 / 0.12) !important;
 }
 
-label:has([aria-invalid="true"]) > span:first-child {
+[data-field-error] {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
   color: #e11d48;
+  animation: rise-in 0.15s ease-out;
+}
+
+[data-field-error]::before {
+  content: "";
+  width: 0.875rem;
+  height: 0.875rem;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 16.5h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 7v6M12 16.5h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* An open dialog keeps the page behind it still. */
+html:has([aria-modal="true"]) {
+  overflow: hidden;
+}
+
+/* Keyboard users see where they are; mouse clicks don't leave a ring. */
+:is(a, button, summary, [role="button"], [role="switch"], [role="tab"], [tabindex]):focus-visible {
+  outline: 2px solid #3056d3;
+  outline-offset: 2px;
+  border-radius: 0.75rem;
 }

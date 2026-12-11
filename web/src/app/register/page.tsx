@@ -11,13 +11,17 @@ import {
   PasswordMeter,
   SubmitButton,
 } from "@/components/auth-card";
+import { StoreAddressPreview } from "@/components/store-address-preview";
 import { postForm } from "@/lib/form";
+import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
 
 export default function RegisterPage() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [businessName, setBusinessName] = useState("");
+  const [slug, setSlug] = useState("");
   const [signupsOpen, setSignupsOpen] = useState(true);
 
   useEffect(() => {
@@ -42,6 +46,7 @@ export default function RegisterPage() {
       phone: optional("phone"),
       password: form.get("password"),
       device_name: "Web",
+      slug: slug.trim().toLowerCase() || null,
     });
     if (message) {
       setError(message);
@@ -78,7 +83,24 @@ export default function RegisterPage() {
             required
             icon="store"
             placeholder="e.g. Cloud Nine Smoke Shop"
+            onValueChange={setBusinessName}
           />
+          <div>
+            <Field
+              label="Store web address (optional)"
+              name="slug"
+              icon="external"
+              minLength={3}
+              maxLength={40}
+              pattern={SLUG_PATTERN}
+              placeholder={suggestSlug(businessName) || "e.g. cloud9"}
+              onValueChange={setSlug}
+              hint="A short name for your online store. Letters, numbers and dashes."
+            />
+            <StoreAddressPreview
+              slug={slug.trim().toLowerCase() || suggestSlug(businessName)}
+            />
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label="Your name"
