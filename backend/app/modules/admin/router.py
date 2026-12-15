@@ -4,14 +4,16 @@ from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
+from fastapi.responses import StreamingResponse
 
 from app.core.config import get_settings
 from app.core.dashboard_layout import DashboardLayout
+from app.core.errors import AppError
 from app.core.mailer import send_email
 from app.core.periods import FromParam, ToParam
 from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.core.throttle import client_ip
-from app.modules.admin import account, health, search, service, team, trends
+from app.modules.admin import account, backup, health, search, service, team, trends
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.schemas import (
@@ -283,6 +285,53 @@ async def export_business(business_id: uuid.UUID, admin: SupportAdmin, session: 
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{export.file_name(business)}"'},
     )
+
+
+async def _backup_response(
+    session: SessionDep, admin: CurrentAdmin, business: Business | None
+) -> StreamingResponse:
+    out = backup.spool()
+    try:
+        counts = await backup.write_backup(
+            session, out, business_id=business.id if business else None, made_by=admin.email
+        )
+    except Exception:
+        out.close()
+        raise
+    size = out.tell()
+    audit(
+        session,
+        admin,
+        "downloaded_backup",
+        f"{'Shop' if business else 'Full'} backup: {sum(counts.values()):,} rows in {len(counts)} tables",
+        business,
+    )
+    await session.commit()
+    return StreamingResponse(
+        backup.chunks(out),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{backup.file_name(business)}"',
+            "Content-Length": str(size),
+        },
+    )
+
+
+@router.get("/backups/all")
+async def backup_all(admin: SuperAdmin, session: SessionDep) -> StreamingResponse:
+    """Every shop and the platform's own tables, as one ZIP (no passwords, PINs or tokens)."""
+    return await _backup_response(session, admin, None)
+
+
+@router.get("/businesses/{business_id}/backup")
+async def backup_business(
+    business_id: uuid.UUID, admin: SuperAdmin, session: SessionDep
+) -> StreamingResponse:
+    """All of one shop's data, every table, as one ZIP (no passwords, PINs or tokens)."""
+    business = await session.get(Business, business_id)
+    if business is None:
+        raise AppError(404, "not_found", "Business not found.")
+    return await _backup_response(session, admin, business)
 
 
 @router.post("/businesses/{business_id}/deletion", response_model=BusinessDetail)

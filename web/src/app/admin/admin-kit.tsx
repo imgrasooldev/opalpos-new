@@ -87,6 +87,34 @@ export type AdminAction = {
   created_at: string;
 };
 
+/** Download a file (ZIP / CSV) from the admin API. Returns an error message, or null when saved. */
+export async function downloadAdmin(path: string): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/admin/${path}`);
+    if (response.status === 401) {
+      window.location.assign(new URL("/admin/login", window.location.origin));
+      return "Please log in.";
+    }
+    if (!response.ok) {
+      const json = await response.json().catch(() => null);
+      return json?.error?.message ?? "Could not download. Please try again.";
+    }
+    const name =
+      /filename="([^"]+)"/.exec(
+        response.headers.get("content-disposition") ?? "",
+      )?.[1] ?? "opalpos-download.zip";
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return null;
+  } catch {
+    return "Cannot reach the server. Check your connection.";
+  }
+}
+
 /** Send JSON to the admin API. Returns the parsed body, or a readable error message. */
 export async function sendAdmin<T>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
@@ -185,6 +213,7 @@ const ACTION_LABELS: Record<string, string> = {
   removed_payment: "Removed a payment",
   deleted_business: "Deleted a business",
   exported_data: "Downloaded the shop's data",
+  downloaded_backup: "Downloaded a backup",
   scheduled_deletion: "Set the shop to be deleted",
   canceled_deletion: "Canceled the shop's deletion",
   sent_test_email: "Sent a test email",
@@ -232,6 +261,7 @@ function navFor(admin: Admin | null): NavSection[] {
       0,
       { label: "Admin team", icon: "shield", href: "/admin/team" },
       { label: "Audit log", icon: "clock", href: "/admin/audit-log" },
+      { label: "Backups", icon: "database", href: "/admin/backups" },
     );
   }
   if (canManageShops(admin)) {
@@ -284,6 +314,7 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/team": "admins staff members roles invite",
   "/admin/audit-log": "audit log history activity who changed actions",
   "/admin/emails": "email log sent mail smtp test email",
+  "/admin/backups": "backup download export all shops data zip restore",
   "/admin/settings":
     "sign-ups free trial overdue bills maintenance banner feature flags switches",
   "/admin/account":

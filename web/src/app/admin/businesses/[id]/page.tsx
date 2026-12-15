@@ -23,6 +23,7 @@ import {
   canBill,
   canManageShops,
   daysLeft,
+  downloadAdmin,
   formatMoney,
   formatDate,
   formatPhone,
@@ -70,6 +71,7 @@ function BusinessDetailView() {
   const [missing, setMissing] = useState(false);
   // Rows admins added while open as the owner, not deleted yet.
   const [testData, setTestData] = useState<TestData | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
 
   const reload = useCallback(async () => {
     const [detail, actions, test] = await Promise.all([
@@ -111,21 +113,16 @@ function BusinessDetailView() {
 
   async function downloadData() {
     if (!business) return;
-    const response = await fetch(`/api/admin/businesses/${business.id}/export`);
-    if (!response.ok) {
-      feedback.toast("Could not download the data.", "error");
-      return;
-    }
-    const name =
-      /filename="([^"]+)"/.exec(
-        response.headers.get("content-disposition") ?? "",
-      )?.[1] ?? "opalpos-data.zip";
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    URL.revokeObjectURL(url);
+    const error = await downloadAdmin(`businesses/${business.id}/export`);
+    if (error) feedback.toast(error, "error");
+  }
+
+  async function downloadBackup() {
+    if (!business) return;
+    setBackingUp(true);
+    const error = await downloadAdmin(`businesses/${business.id}/backup`);
+    setBackingUp(false);
+    feedback.toast(error ?? "Backup downloaded.", error ? "error" : "success");
   }
 
   async function scheduleDeletion() {
@@ -326,6 +323,18 @@ function BusinessDetailView() {
                     onClick={downloadData}
                     tone="accent"
                   />
+                  {admin?.role === "super_admin" && (
+                    <DangerButton
+                      icon="database"
+                      label={
+                        backingUp ? "Making backup…" : "Download full backup"
+                      }
+                      hint="Every table of this shop: items, stock, customers, staff, registers"
+                      onClick={downloadBackup}
+                      tone="accent"
+                      disabled={backingUp}
+                    />
+                  )}
                   <DangerButton
                     icon="pause"
                     label={

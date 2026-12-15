@@ -16,7 +16,7 @@ const ALLOWED = [
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
   new RegExp(
-    `^businesses/${ID}/(owner|owner/password|sign-out|activity|export|deletion|test-data)$`,
+    `^businesses/${ID}/(owner|owner/password|sign-out|activity|export|backup|deletion|test-data)$`,
   ),
   /^auth\/2fa\/(setup|enable|disable|recovery-codes)$/,
   /^admins$/,
@@ -42,6 +42,7 @@ const ALLOWED = [
   /^feature-flags$/,
   new RegExp(`^feature-flags/${ID}$`),
   /^audit-log$/,
+  /^backups\/all$/,
   /^billing$/,
   /^billing\/(invoices|payments|invoices\/run)$/,
   new RegExp(`^billing/invoices/${ID}/void$`),
