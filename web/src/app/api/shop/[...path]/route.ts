@@ -45,6 +45,8 @@ const ALLOWED = [
   /^subscription\/invoices$/,
   /^subscription\/discount$/,
   /^referrals$/,
+  /^whats-new(\/seen)?$/,
+  /^nps$/,
   /^features$/,
   /^support\/tickets$/,
   /^support\/tickets\/[0-9a-f-]{36}$/,

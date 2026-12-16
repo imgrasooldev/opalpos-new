@@ -225,6 +225,11 @@ const ACTION_LABELS: Record<string, string> = {
   changed_referrals: "Changed the referral program",
   rewarded_referral: "Gave a referral reward",
   rejected_referral: "Rejected a referral",
+  drafted_note: "Drafted a What's new note",
+  published_note: "Published a What's new note",
+  edited_note: "Edited a What's new note",
+  deleted_note: "Deleted a What's new note",
+  changed_nps: "Changed the feedback survey",
   changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",
@@ -301,6 +306,8 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Onboarding", icon: "sparkles", href: "/admin/onboarding" },
         { label: "Registers", icon: "receipt", href: "/admin/registers" },
         { label: "Referrals", icon: "users", href: "/admin/referrals" },
+        { label: "What's new", icon: "bolt", href: "/admin/whats-new" },
+        { label: "Feedback", icon: "trend", href: "/admin/feedback" },
         ...(canBill(admin)
           ? [
               {
@@ -340,6 +347,10 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/backups": "backup download export all shops data zip restore",
   "/admin/onboarding":
     "onboarding setup progress checklist funnel stuck new shops activation remind",
+  "/admin/whats-new":
+    "what's new changelog release notes updates announce features",
+  "/admin/feedback":
+    "feedback nps net promoter score survey rating comments satisfaction",
   "/admin/referrals":
     "referrals refer a friend invite link credit reward affiliate",
   "/admin/registers":

@@ -12,7 +12,9 @@ import {
 } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
+import { NpsSurvey } from "@/components/nps-survey";
 import { PinSwitch } from "@/components/pin-switch";
+import { WhatsNewButton } from "@/components/whats-new";
 
 /** The release this tab loaded (git commit); "dev" locally. */
 export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "dev";
@@ -295,6 +297,7 @@ export function ShopShell({
       headerTools={
         <>
           <PinSwitch />
+          <WhatsNewButton />
           <NotificationBell base="/api/shop" />
         </>
       }
@@ -319,6 +322,9 @@ export function ShopShell({
       ) : (
         children
       )}
+      {me &&
+        !me.admin_view &&
+        (me.role === "owner" || me.role === "manager") && <NpsSurvey />}
     </AppShell>
   );
 }
