@@ -220,7 +220,7 @@ async def businesses(
     status: Literal["active", "suspended"] | None = None,
     plan_status: Literal["trialing", "active", "past_due", "expired", "canceled", "unpaid"] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    page_size: Annotated[int, Query(ge=1, le=1000)] = 20,
     sort: SortParam = None,
     joined_from: FromParam = None,
     joined_to: ToParam = None,

@@ -3,6 +3,7 @@
 import {
   useEffect,
   useState,
+  useSyncExternalStore,
   type ReactNode,
   type ThHTMLAttributes,
 } from "react";
@@ -116,17 +117,50 @@ export function SearchBox({
 }
 
 /** "Showing 21–40 of 132" and page buttons; hidden when everything fits on one page and nothing is shown. */
+/** Rows per page people can pick. "All" asks for ALL_ROWS (the API's most per page). */
+export const PAGE_SIZES = [10, 20, 30, 50, 100];
+export const ALL_ROWS = 1000;
+
+const sizeListeners = new Set<() => void>();
+
+/** Rows per page for one list, remembered on this device (like Shopify / Square). */
+export function usePageSize(
+  key: string,
+  fallback: number,
+): [number, (size: number) => void] {
+  const storageKey = `opalpos.rows.${key}`;
+  const size = useSyncExternalStore(
+    (listener) => {
+      sizeListeners.add(listener);
+      return () => sizeListeners.delete(listener);
+    },
+    () => {
+      const saved = Number(localStorage.getItem(storageKey));
+      return [...PAGE_SIZES, ALL_ROWS].includes(saved) ? saved : fallback;
+    },
+    () => fallback,
+  );
+  function setSize(next: number) {
+    localStorage.setItem(storageKey, String(next));
+    sizeListeners.forEach((listener) => listener());
+  }
+  return [size, setSize];
+}
+
 export function TablePager({
   page,
   pageSize,
   total,
   onPage,
+  onPageSize,
   className = "",
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPage: (page: number) => void;
+  /** Shows "Rows per page" (10, 20, 30, 50, 100, All); the list goes back to page 1. */
+  onPageSize?: (size: number) => void;
   className?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -144,20 +178,42 @@ export function TablePager({
     <div
       className={`flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-6 py-4 text-sm text-muted sm:flex-row ${className}`}
     >
-      <p>
-        Showing{" "}
-        <span className="font-semibold text-navy">
-          {first.toLocaleString("en-US")}
-        </span>
-        –
-        <span className="font-semibold text-navy">
-          {last.toLocaleString("en-US")}
-        </span>{" "}
-        of{" "}
-        <span className="font-semibold text-navy">
-          {total.toLocaleString("en-US")}
-        </span>
-      </p>
+      <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+        {onPageSize && (
+          <label className="flex items-center gap-2">
+            Rows per page
+            <select
+              value={pageSize}
+              onChange={(event) => {
+                onPageSize(Number(event.target.value));
+                onPage(1);
+              }}
+              className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-navy outline-none transition hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10"
+            >
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+              <option value={ALL_ROWS}>All</option>
+            </select>
+          </label>
+        )}
+        <p>
+          Showing{" "}
+          <span className="font-semibold text-navy">
+            {first.toLocaleString("en-US")}
+          </span>
+          –
+          <span className="font-semibold text-navy">
+            {last.toLocaleString("en-US")}
+          </span>{" "}
+          of{" "}
+          <span className="font-semibold text-navy">
+            {total.toLocaleString("en-US")}
+          </span>
+        </p>
+      </div>
       {pages > 1 && (
         <div className="flex items-center gap-1">
           <button
@@ -210,11 +266,12 @@ export function useServerList<T>(
   getJson: <R>(path: string) => Promise<R | null>,
   path: string,
   {
-    pageSize = 25,
+    pageSize: initialPageSize = 25,
     defaultSort = "",
     filters = {},
     version = 0,
   }: {
+    /** The starting rows per page; people can change it (remembered per list). */
     pageSize?: number;
     defaultSort?: string;
     filters?: Record<string, string>;
@@ -225,6 +282,7 @@ export function useServerList<T>(
   const [q, setQ] = useState("");
   const [sort, setSortValue] = useState(defaultSort);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize(path, initialPageSize);
   const [data, setData] = useState<ListPage<T> | null>(null);
   const filterKey = JSON.stringify(filters);
 
@@ -266,6 +324,10 @@ export function useServerList<T>(
     page,
     setPage,
     pageSize,
+    setPageSize: (size: number) => {
+      setPageSize(size);
+      setPage(1);
+    },
     /** Use when a filter changes, so the list starts on page 1. */
     firstPage: () => setPage(1),
   };

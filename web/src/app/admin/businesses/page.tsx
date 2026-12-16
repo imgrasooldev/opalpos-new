@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, US_TIMEZONES } from "@/components/form-bits";
-import { SortTh, TablePager } from "@/components/data-table";
+import { SortTh, TablePager, usePageSize } from "@/components/data-table";
 import {
   ALL_TIME,
   DateRangePicker,
@@ -37,8 +37,6 @@ type Status = "" | "active" | "suspended" | "trialing" | "expired";
 
 const STATUSES: Status[] = ["active", "suspended", "trialing", "expired"];
 
-const PAGE_SIZE = 15;
-
 export default function BusinessesPage() {
   return (
     <Suspense>
@@ -60,6 +58,7 @@ function BusinessesView() {
     return STATUSES.includes(value as Status) ? (value as Status) : "";
   });
   const [pageNumber, setPageNumber] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("businesses", 20);
   const [sort, setSort] = useState("-created");
   const [joined, setJoined] = useState<DateRange>(ALL_TIME);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -72,7 +71,7 @@ function BusinessesView() {
   useEffect(() => {
     const query = new URLSearchParams({
       page: String(pageNumber),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
       sort,
     });
     if (search.trim()) {
@@ -91,7 +90,7 @@ function BusinessesView() {
       getJson<BusinessPage>(`businesses?${query}`).then(setPage);
     }, 250);
     return () => clearTimeout(timer);
-  }, [getJson, search, status, pageNumber, sort, joined]);
+  }, [getJson, search, status, pageNumber, pageSize, sort, joined]);
 
   async function toggle(business: BusinessRow) {
     setSavingId(business.id);
@@ -364,9 +363,10 @@ function BusinessesView() {
         {page && (
           <TablePager
             page={pageNumber}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
             total={page.total}
             onPage={setPageNumber}
+            onPageSize={setPageSize}
           />
         )}
       </Card>

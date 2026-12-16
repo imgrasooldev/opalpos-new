@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { TablePager } from "@/components/data-table";
+import { TablePager, usePageSize } from "@/components/data-table";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -29,8 +29,6 @@ type Page = {
 type Tab = TicketStatus | "overdue" | "";
 type Who = "" | "mine" | "unassigned";
 
-const PAGE_SIZE = 20;
-
 export default function TicketsPage() {
   return (
     <Suspense>
@@ -55,13 +53,14 @@ function TicketsView() {
   const [who, setWho] = useState<Who>("");
   const [search, setSearch] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("tickets", 20);
   const [sort, setSort] = useState("");
   const [page, setPage] = useState<Page | null>(null);
 
   useEffect(() => {
     const query = new URLSearchParams({
       page: String(pageNumber),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (tab) query.set("status", tab);
     if (who) query.set(who, "true");
@@ -75,7 +74,7 @@ function TicketsView() {
       active = false;
       clearTimeout(timer);
     };
-  }, [getJson, tab, who, search, pageNumber, sort]);
+  }, [getJson, tab, who, search, pageNumber, pageSize, sort]);
 
   const counts = page?.counts;
   const tabs: { key: Tab; label: string; count?: number }[] = [
@@ -243,9 +242,10 @@ function TicketsView() {
         {page && (
           <TablePager
             page={pageNumber}
-            pageSize={PAGE_SIZE}
+            pageSize={pageSize}
             total={page.total}
             onPage={setPageNumber}
+            onPageSize={setPageSize}
           />
         )}
       </Card>

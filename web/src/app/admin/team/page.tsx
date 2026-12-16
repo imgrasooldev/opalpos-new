@@ -288,6 +288,7 @@ export default function AdminTeamPage() {
             <TablePager
               page={list.page}
               pageSize={list.pageSize}
+              onPageSize={list.setPageSize}
               total={list.data.total}
               onPage={list.setPage}
             />

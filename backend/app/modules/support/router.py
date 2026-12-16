@@ -62,7 +62,7 @@ async def admin_tickets(
     unassigned: bool = False,
     search: Annotated[str | None, Query(max_length=100)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    page_size: Annotated[int, Query(ge=1, le=1000)] = 20,
     sort: SortParam = None,
 ) -> TicketPage:
     return await service.list_admin_tickets(

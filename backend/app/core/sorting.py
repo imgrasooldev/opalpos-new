@@ -35,7 +35,7 @@ def apply_sort[T: Select[Any]](
 
 
 PageParam = Annotated[int, Query(ge=1, le=100_000)]
-PageSizeParam = Annotated[int, Query(ge=1, le=100)]
+PageSizeParam = Annotated[int, Query(ge=1, le=1000)]  # 1000 = "All" in the web pager
 SearchParam = Annotated[str | None, Query(max_length=100)]
 
 
