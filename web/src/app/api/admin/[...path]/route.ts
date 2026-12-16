@@ -33,6 +33,7 @@ const ALLOWED = [
   new RegExp(`^tickets/replies/${ID}$`),
   new RegExp(`^tickets/${ID}(/messages)?$`),
   /^monitoring$/,
+  /^monitoring\/alerts(\/settings|\/test)?$/,
   /^reports$/,
   /^reports\/export$/,
   /^monitoring\/errors$/,

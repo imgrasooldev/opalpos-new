@@ -1,9 +1,9 @@
 """Monitoring data: server errors, fixes, and when each background job last ran."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, String, Text, Uuid
+from sqlalchemy import Date, DateTime, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, utcnow
@@ -62,3 +62,36 @@ class EmailLog(IdMixin, Base):
     subject: Mapped[str] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(12))  # sent | failed | not_sent (no SMTP settings)
     error: Mapped[str | None] = mapped_column(String(500))
+
+
+class Alert(IdMixin, Base):
+    """Something wrong, found by the alert checks (worker, every 5 minutes). One row per incident.
+
+    public: shown on the status page (with a plain title, no details).
+    """
+
+    __tablename__ = "alerts"
+
+    key: Mapped[str] = mapped_column(String(80), index=True)
+    level: Mapped[str] = mapped_column(String(10))  # warning | critical
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str | None] = mapped_column(String(1000))
+    public_title: Mapped[str | None] = mapped_column(String(200))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class StatusDay(Base):
+    """Per component and day: how many checks ran and how many were fine (status page uptime)."""
+
+    __tablename__ = "status_days"
+
+    component: Mapped[str] = mapped_column(String(30), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    checks: Mapped[int] = mapped_column(default=0)
+    ok: Mapped[int] = mapped_column(default=0)
+    worst: Mapped[str] = mapped_column(String(10), default="ok")  # ok | warn | down
+    last_status: Mapped[str] = mapped_column(String(10), default="ok")
+    last_detail: Mapped[str | None] = mapped_column(String(300))
+    last_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

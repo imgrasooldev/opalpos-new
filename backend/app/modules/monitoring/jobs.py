@@ -21,6 +21,7 @@ JOBS: dict[str, tuple[str, int]] = {
     "delete_closed_shops": ("Delete shops whose deletion date has passed", 86400),
     "delete_old_logins": ("Delete login history older than 180 days", 86400),
     "check_backups": ("Check server backups and the off-site copy", 21600),
+    "check_alerts": ("Check the platform and send alerts", 300),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -138,3 +139,9 @@ async def check_backups(session: AsyncSession) -> str:
     from app.modules.admin.server_backups import alert_if_needed
 
     return await alert_if_needed(session)
+
+
+async def check_alerts(session: AsyncSession) -> str:
+    from app.modules.monitoring.alerts import run_checks
+
+    return await run_checks(session)

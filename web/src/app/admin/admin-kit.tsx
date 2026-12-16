@@ -217,6 +217,8 @@ const ACTION_LABELS: Record<string, string> = {
   ended_session: "Signed out a browser",
   sent_setup_reminder: "Sent a setup reminder",
   restored_shop: "Restored a shop from a backup",
+  changed_alerts: "Changed alert settings",
+  sent_test_alert: "Sent a test alert",
   changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",
@@ -263,6 +265,7 @@ export function canManageShops(admin: Admin | null) {
 function navFor(admin: Admin | null): NavSection[] {
   const system: NavSection["items"] = [
     { label: "Monitoring", icon: "pulse", href: "/admin/monitoring" },
+    { label: "Alerts", icon: "bell", href: "/admin/alerts" },
     { label: "My account", icon: "user", href: "/admin/account" },
   ];
   if (admin?.role === "super_admin") {
@@ -329,6 +332,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/backups": "backup download export all shops data zip restore",
   "/admin/onboarding":
     "onboarding setup progress checklist funnel stuck new shops activation remind",
+  "/admin/alerts":
+    "alerts incidents downtime outage status page uptime errors email failing on call notify",
   "/admin/security":
     "security sessions signed in browsers devices ip address allowlist office logins history",
   "/admin/settings":

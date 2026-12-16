@@ -82,3 +82,9 @@ def delete_old_logins() -> str:
 def check_backups() -> str:
     """Server backups late or not copied off the server: tell super admins."""
     return asyncio.run(jobs.run_recorded("check_backups", jobs.check_backups))
+
+
+@celery_app.task
+def check_alerts() -> str:
+    """Web app, API, emails, jobs, disk and errors: open or resolve alerts."""
+    return asyncio.run(jobs.run_recorded("check_alerts", jobs.check_alerts))

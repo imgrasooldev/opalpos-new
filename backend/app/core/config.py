@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # The nightly server backups (infra/backup.sh), mounted read-only, for Admin → Backups.
     backup_dir: str = "/backups"
     backup_keep_days: int = 14
+    # Alert checks (worker, every 5 minutes): the API's health address from inside the server.
+    # Empty: not checked (local / tests). The web app is checked at app_url.
+    api_check_url: str = ""
 
     # Email (password reset codes). Empty smtp_host: emails are only logged (local / test).
     smtp_host: str = ""

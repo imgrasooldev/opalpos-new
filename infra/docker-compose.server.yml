@@ -17,6 +17,7 @@ x-backend: &backend
   env_file: .env
   environment:
     FORWARDED_ALLOW_IPS: "*"
+    API_CHECK_URL: http://api:8000/health  # alert checks (worker) call the API from inside
   volumes:
     - ./backups:/backups:ro  # nightly backups, for Admin -> Backups (status only)
   restart: unless-stopped
