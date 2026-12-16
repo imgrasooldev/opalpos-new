@@ -47,9 +47,12 @@ async function visitorAddress(): Promise<Record<string, string>> {
       "";
     // The browser's User-Agent, for the login history ("Chrome on Windows").
     const agent = incoming.get("user-agent")?.slice(0, 300) ?? "";
+    // The app build the browser tab has loaded, for Admin → Registers.
+    const version = incoming.get("x-app-version") ?? "";
     return {
       ...(address ? { "X-Forwarded-For": address } : {}),
       ...(agent ? { "User-Agent": agent } : {}),
+      ...(/^[\w.-]{1,40}$/.test(version) ? { "X-App-Version": version } : {}),
     };
   } catch {
     return {}; // not inside a request (build time)

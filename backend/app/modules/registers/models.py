@@ -33,6 +33,9 @@ class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     device_name: Mapped[str | None] = mapped_column(String(100))
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The web app build the device has loaded (git commit), and its browser ("Chrome on Windows").
+    app_version: Mapped[str | None] = mapped_column(String(40))
+    browser: Mapped[str | None] = mapped_column(String(60))
     is_active: Mapped[bool] = mapped_column(default=True)
 
 

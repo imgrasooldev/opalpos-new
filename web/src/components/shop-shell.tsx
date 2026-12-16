@@ -14,6 +14,9 @@ import { Icon } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
 import { PinSwitch } from "@/components/pin-switch";
 
+/** The release this tab loaded (git commit); "dev" locally. */
+export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "dev";
+
 export type Me = {
   id: string;
   business_id: string;
@@ -208,7 +211,10 @@ export function useShop() {
       try {
         const response = await fetch(`/api/shop/${path}`, {
           method,
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "X-App-Version": APP_VERSION,
+          },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         if (response.status === 401) {

@@ -17,6 +17,7 @@ from app.core.throttle import client_ip
 from app.modules.admin import (
     account,
     backup,
+    devices,
     health,
     onboarding,
     restore,
@@ -231,6 +232,22 @@ async def set_allowed_ips(
 ) -> security.AllowedIps:
     """Empty list: any address. Otherwise the admin panel works only from these addresses or ranges."""
     return await security.set_allowed(session, admin, request, data)
+
+
+@router.get("/devices", response_model=devices.DevicesPage)
+async def device_list(
+    _: CurrentAdmin,
+    session: SessionDep,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=1000)] = 25,
+    show: devices.Show = "all",
+    q: Annotated[str, Query(max_length=100)] = "",
+    current: Annotated[str, Query(max_length=40)] = "",
+) -> devices.DevicesPage:
+    """Every shop's registers: online, last seen, browser and the app build it has loaded."""
+    return await devices.devices_page(
+        session, page=page, page_size=page_size, show=show, q=q, current=current
+    )
 
 
 @router.get("/onboarding", response_model=onboarding.OnboardingPage)

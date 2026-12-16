@@ -296,6 +296,7 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
         { label: "Shop health", icon: "pulse", href: "/admin/shop-health" },
         { label: "Onboarding", icon: "sparkles", href: "/admin/onboarding" },
+        { label: "Registers", icon: "receipt", href: "/admin/registers" },
         ...(canBill(admin)
           ? [
               {
@@ -335,6 +336,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/backups": "backup download export all shops data zip restore",
   "/admin/onboarding":
     "onboarding setup progress checklist funnel stuck new shops activation remind",
+  "/admin/registers":
+    "registers devices pos terminals online offline app version browser paired",
   "/admin/alerts":
     "alerts incidents downtime outage status page uptime errors email failing on call notify",
   "/admin/security":

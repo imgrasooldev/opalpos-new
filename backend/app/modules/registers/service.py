@@ -1,6 +1,7 @@
 """Registers, cash drawers and the time clock (see models.py)."""
 
 import hashlib
+import re
 import secrets
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
@@ -12,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.modules.auth.logins import device_of
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
@@ -42,6 +44,8 @@ PAIR_CODE_HOURS = 24
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
 MAX_SHIFT = timedelta(hours=24)
 CENT = Decimal("0.01")
+
+VERSION = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 
 
 def _sha(text: str) -> str:
@@ -359,8 +363,18 @@ async def _clock_state(session: AsyncSession, user: User) -> ClockState:
     )
 
 
-async def here(session: AsyncSession, user: User, token: str | None) -> Here:
+async def here(
+    session: AsyncSession,
+    user: User,
+    token: str | None,
+    app_version: str | None = None,
+    user_agent: str | None = None,
+) -> Here:
     register = await device_register(session, user, token)
+    if app_version and VERSION.match(app_version):
+        register.app_version = app_version
+    if user_agent:
+        register.browser = device_of(user_agent)[:60]
     await session.commit()
     return Here(
         device=(await _register_rows(session, [register]))[0],

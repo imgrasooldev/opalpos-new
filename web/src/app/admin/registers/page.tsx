@@ -1,0 +1,335 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+import { Card } from "@/components/app-shell";
+import { TablePager, usePageSize } from "@/components/data-table";
+import { Icon } from "@/components/icons";
+import { APP_VERSION } from "@/components/shop-shell";
+
+import { AdminShell, formatDate, timeAgo, useAdmin } from "../admin-kit";
+
+type Show = "all" | "online" | "offline" | "quiet" | "unpaired" | "outdated";
+type Device = {
+  id: string;
+  business_id: string;
+  shop: string;
+  branch: string;
+  name: string;
+  device_name: string | null;
+  browser: string | null;
+  app_version: string | null;
+  paired: boolean;
+  paired_at: string | null;
+  last_seen_at: string | null;
+  online: boolean;
+  outdated: boolean;
+  drawer_open: boolean;
+  is_active: boolean;
+};
+type DevicesPage = {
+  items: Device[];
+  total: number;
+  counts: Record<Show, number>;
+  versions: { version: string; registers: number; current: boolean }[];
+  online_minutes: number;
+  quiet_days: number;
+};
+
+const TABS: [Show, string][] = [
+  ["all", "All"],
+  ["online", "Online"],
+  ["offline", "Offline"],
+  ["quiet", "Quiet"],
+  ["unpaired", "Not paired"],
+  ["outdated", "Old version"],
+];
+
+const short = (v: string) => (/^[0-9a-f]{12,}$/.test(v) ? v.slice(0, 7) : v);
+
+function Status({ d }: { d: Device }) {
+  const [label, tone] = !d.is_active
+    ? ["Turned off", "bg-slate-100 text-slate-500"]
+    : !d.paired
+      ? ["Not paired", "bg-slate-100 text-slate-500"]
+      : d.online
+        ? ["Online", "bg-teal/10 text-teal"]
+        : ["Offline", "bg-amber-50 text-amber-700"];
+  return (
+    <span
+      className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+export default function RegistersAdminPage() {
+  const { admin, getJson, logout } = useAdmin();
+  const [show, setShow] = useState<Show>("all");
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("registers", 25);
+  const [data, setData] = useState<DevicesPage | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQ(search);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    let active = true;
+    const query = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+      show,
+      current: APP_VERSION,
+    });
+    if (q.trim()) query.set("q", q.trim());
+    const load = () =>
+      getJson<DevicesPage>(`devices?${query}`).then(
+        (r) => active && setData(r),
+      );
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [getJson, page, pageSize, q, show]);
+
+  const paired = data ? data.counts.all - data.counts.unpaired : 0;
+
+  return (
+    <AdminShell
+      admin={admin}
+      onLogout={logout}
+      active="/admin/registers"
+      title="Registers"
+      subtitle="Every shop's registers in one place: which are online, when each was last used, and the app version it runs."
+      breadcrumb={["Admin", "Platform", "Registers"]}
+    >
+      <div className="space-y-6">
+        <div className="grid gap-6 md:grid-cols-3">
+          <Card title="Online now">
+            {!data ? (
+              <div className="h-12 animate-pulse rounded-xl bg-slate-100" />
+            ) : (
+              <>
+                <p className="text-3xl font-bold text-navy">
+                  {data.counts.online}
+                  <span className="ml-1 text-base font-medium text-muted">
+                    of {paired} paired
+                  </span>
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  Used in the last {data.online_minutes} minutes.
+                </p>
+              </>
+            )}
+          </Card>
+          <Card title="Quiet">
+            {!data ? (
+              <div className="h-12 animate-pulse rounded-xl bg-slate-100" />
+            ) : (
+              <>
+                <p className="text-3xl font-bold text-navy">
+                  {data.counts.quiet}
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  Paired but not used for {data.quiet_days}+ days.
+                </p>
+              </>
+            )}
+          </Card>
+          <Card title="App versions" subtitle={`Latest: ${short(APP_VERSION)}`}>
+            {!data ? (
+              <div className="h-12 animate-pulse rounded-xl bg-slate-100" />
+            ) : data.versions.length === 0 ? (
+              <p className="text-sm text-muted">
+                No register has reported yet.
+              </p>
+            ) : (
+              <ul className="space-y-1.5 text-sm">
+                {data.versions.slice(0, 4).map((v) => (
+                  <li
+                    key={v.version}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="font-mono text-xs text-navy">
+                      {short(v.version)}
+                      {v.current && (
+                        <span className="ml-2 rounded-full bg-teal/10 px-2 py-0.5 font-sans text-[11px] font-semibold text-teal">
+                          Latest
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-muted">
+                      {v.registers} register{v.registers === 1 ? "" : "s"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+
+        <Card flush>
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-6 py-4">
+            <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+              {TABS.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setShow(value);
+                    setPage(1);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
+                    show === value
+                      ? "bg-white text-navy shadow-sm"
+                      : "text-muted hover:text-navy"
+                  }`}
+                >
+                  {label}
+                  {data && (
+                    <span className="ml-1.5 text-xs font-medium text-muted">
+                      {data.counts[value]}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <div className="relative min-w-56 flex-1">
+              <Icon
+                name="search"
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search shop, register or device"
+                className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
+              />
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-muted">
+                <tr>
+                  <th className="px-6 py-3 font-semibold">Register</th>
+                  <th className="px-6 py-3 font-semibold">Shop</th>
+                  <th className="px-6 py-3 font-semibold">Status</th>
+                  <th className="px-6 py-3 font-semibold">Last used</th>
+                  <th className="px-6 py-3 font-semibold">Device</th>
+                  <th className="px-6 py-3 font-semibold">Version</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!data &&
+                  Array.from({ length: 5 }, (_, i) => (
+                    <tr key={i}>
+                      <td colSpan={6} className="px-6 py-3">
+                        <div className="h-8 animate-pulse rounded-lg bg-slate-100" />
+                      </td>
+                    </tr>
+                  ))}
+                {data?.items.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-6 py-12 text-center text-muted"
+                    >
+                      No registers here.
+                    </td>
+                  </tr>
+                )}
+                {data?.items.map((d) => (
+                  <tr key={d.id} className="align-top">
+                    <td className="px-6 py-3">
+                      <p className="font-semibold text-navy">{d.name}</p>
+                      <p className="text-xs text-muted">{d.branch}</p>
+                      {d.drawer_open && (
+                        <p className="mt-1 text-xs font-semibold text-accent">
+                          Drawer open
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-6 py-3">
+                      <Link
+                        href={`/admin/businesses/${d.business_id}`}
+                        className="font-semibold text-navy hover:text-accent"
+                      >
+                        {d.shop}
+                      </Link>
+                    </td>
+                    <td className="px-6 py-3">
+                      <Status d={d} />
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-3 text-muted">
+                      {d.last_seen_at ? (
+                        <>
+                          {timeAgo(d.last_seen_at)}
+                          <p className="text-xs text-slate-400">
+                            {formatDate(d.last_seen_at)}
+                          </p>
+                        </>
+                      ) : (
+                        "Never"
+                      )}
+                    </td>
+                    <td className="px-6 py-3 text-navy">
+                      {d.device_name ?? (
+                        <span className="text-muted">No name</span>
+                      )}
+                      {d.browser && (
+                        <p className="text-xs text-muted">{d.browser}</p>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-3">
+                      {d.app_version ? (
+                        <span className="font-mono text-xs text-navy">
+                          {short(d.app_version)}
+                        </span>
+                      ) : (
+                        <span className="text-muted">Unknown</span>
+                      )}
+                      {d.outdated && (
+                        <p
+                          className="mt-1 text-xs font-semibold text-amber-700"
+                          title="This tab was not reloaded after the last release. Reloading the register page updates it."
+                        >
+                          Needs reload
+                        </p>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data && (
+            <TablePager
+              page={page}
+              pageSize={pageSize}
+              total={data.total}
+              onPage={setPage}
+              onPageSize={setPageSize}
+            />
+          )}
+        </Card>
+        <p className="text-xs text-muted">
+          Registers run in the browser, so the version is the OpalPOS release
+          the register&apos;s tab loaded. It updates when the register page is
+          opened or reloaded.
+        </p>
+      </div>
+    </AdminShell>
+  );
+}

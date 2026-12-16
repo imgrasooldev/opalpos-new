@@ -82,8 +82,14 @@ async def delete_register(register_id: uuid.UUID, user: Edit, session: SessionDe
 
 
 @router.get("/register", response_model=Here)
-async def here(user: CurrentUser, session: SessionDep, token: DeviceToken = None) -> Here:
-    return await service.here(session, user, token)
+async def here(
+    user: CurrentUser,
+    session: SessionDep,
+    token: DeviceToken = None,
+    app_version: Annotated[str | None, Header(alias="X-App-Version")] = None,
+    user_agent: Annotated[str | None, Header(alias="User-Agent")] = None,
+) -> Here:
+    return await service.here(session, user, token, app_version, user_agent)
 
 
 @router.post("/register/drawer/start", response_model=Here)

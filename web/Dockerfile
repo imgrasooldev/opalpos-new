@@ -17,6 +17,9 @@ CMD ["npm", "run", "dev", "--", "--hostname", "0.0.0.0", "--port", "3000"]
 
 # ---- build ----
 FROM deps AS build
+# The release (git commit), baked into the app: registers report which build they have loaded.
+ARG APP_VERSION=dev
+ENV NEXT_PUBLIC_APP_VERSION=$APP_VERSION
 COPY . .
 RUN npm run build
 
