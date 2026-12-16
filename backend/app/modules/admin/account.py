@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 import pyotp
 import segno
+from fastapi import Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from app.core.security import (
     hash_password_async,
     verify_password,
 )
+from app.modules.admin import security
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminResetCode, PlatformAdmin
 from app.modules.admin.schemas import AdminLoginResponse, TotpSetupOut
@@ -43,17 +45,23 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def _signed_in(admin: PlatformAdmin) -> AdminLoginResponse:
+async def _signed_in(
+    session: AsyncSession, admin: PlatformAdmin, request: Request | None
+) -> AdminLoginResponse:
+    """A token for a new signed-in browser (AdminSession), so it can be listed and signed out."""
     admin.failed_logins = 0
     admin.locked_until = None
     admin.last_login_at = _now()
+    browser = await security.start_session(session, admin, request)
     return AdminLoginResponse(
-        access_token=create_admin_token(admin.id, admin.token_version),
+        access_token=create_admin_token(admin.id, admin.token_version, session_id=browser.id),
         expires_in=get_settings().admin_token_minutes * 60,
     )
 
 
-async def login(session: AsyncSession, email: str, password: str, ip: str = "") -> AdminLoginResponse:
+async def login(
+    session: AsyncSession, email: str, password: str, ip: str = "", request: Request | None = None
+) -> AdminLoginResponse:
     # Counted before the password is checked: 5 wrong in a row lock this email for 15 minutes.
     # Unknown emails count the same way and get the same answer, so admins can't be discovered.
     email = email.strip().lower()
@@ -74,13 +82,24 @@ async def login(session: AsyncSession, email: str, password: str, ip: str = "") 
             admin.id, admin.token_version, kind="admin_mfa", minutes=MFA_TICKET_MINUTES
         )
         return AdminLoginResponse(mfa_required=True, mfa_token=ticket)
-    response = _signed_in(admin)
+    response = await _signed_in(session, admin, request)
     audit(session, admin, "signed_in")
     await session.commit()
     return response
 
 
-async def login_with_code(session: AsyncSession, mfa_token: str, code: str) -> AdminLoginResponse:
+def admin_id_of_ticket(mfa_token: str) -> uuid.UUID | None:
+    """Whose 2-step ticket this is (for the login history), even when it has expired."""
+    try:
+        payload = decode_admin_token(mfa_token, kind="admin_mfa", verify_exp=False)
+        return uuid.UUID(payload["sub"])
+    except jwt.InvalidTokenError, KeyError, ValueError:
+        return None
+
+
+async def login_with_code(
+    session: AsyncSession, mfa_token: str, code: str, request: Request | None = None
+) -> AdminLoginResponse:
     """Second step: a code from the authenticator app, or one of the recovery codes."""
     try:
         payload = decode_admin_token(mfa_token, kind="admin_mfa")
@@ -98,14 +117,14 @@ async def login_with_code(session: AsyncSession, mfa_token: str, code: str) -> A
     if not (_check_totp(admin, code) or _use_recovery_code(admin, code)):
         raise WRONG_CODE
     await throttle.clear(session, throttle.ADMIN_CODE, str(admin.id))
-    response = _signed_in(admin)
+    response = await _signed_in(session, admin, request)
     audit(session, admin, "signed_in", "with two-step code")
     await session.commit()
     return response
 
 
 async def change_password(
-    session: AsyncSession, admin: PlatformAdmin, current: str, new: str
+    session: AsyncSession, admin: PlatformAdmin, current: str, new: str, request: Request | None = None
 ) -> AdminLoginResponse:
     if not verify_password(current, admin.password_hash)[0]:
         raise AppError(400, "wrong_password", "Your current password is not right.")
@@ -113,7 +132,8 @@ async def change_password(
         raise AppError(400, "same_password", "Choose a password you haven't used here.")
     admin.password_hash = hash_password(new)
     admin.token_version += 1  # other browsers are signed out; this one gets a fresh token
-    response = _signed_in(admin)
+    await security.end_all_sessions(session, admin.id)
+    response = await _signed_in(session, admin, request)
     audit(session, admin, "changed_own_password")
     await session.commit()
     return response
@@ -206,7 +226,7 @@ def _new_recovery_codes(admin: PlatformAdmin) -> list[str]:
 def reset_totp_by_super_admin(admin: PlatformAdmin) -> None:
     """For an admin who lost their phone and recovery codes."""
     _clear_totp(admin)
-    admin.token_version += 1
+    admin.token_version += 1  # its open sessions no longer match the token version
 
 
 async def start_password_reset(session: AsyncSession, email: str, ip: str = "") -> tuple[str, str] | None:
@@ -261,6 +281,7 @@ async def reset_password(session: AsyncSession, email: str, code: str, password:
     stored.used_at = now
     admin.password_hash = await hash_password_async(password)
     admin.token_version += 1
+    await security.end_all_sessions(session, admin.id)
     await throttle.clear(session, throttle.RESET_CODE, f"admin:{admin.id}")
     await throttle.clear(session, throttle.ADMIN_LOGIN, admin.email)
     audit(session, admin, "reset_own_password", "with an emailed code")

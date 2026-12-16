@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.dashboard_layout import DashboardLayout
@@ -13,9 +14,10 @@ from app.core.mailer import send_email
 from app.core.periods import FromParam, ToParam
 from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.core.throttle import client_ip
-from app.modules.admin import account, backup, health, search, service, team, trends
+from app.modules.admin import account, backup, health, search, security, service, team, trends
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
+from app.modules.admin.models import PlatformAdmin
 from app.modules.admin.schemas import (
     ActionOut,
     AdminCreate,
@@ -47,6 +49,7 @@ from app.modules.admin.schemas import (
 )
 from app.modules.auth import logins
 from app.modules.auth.deps import SessionDep
+from app.modules.auth.models import LoginEvent
 from app.modules.auth.schemas import MessageOut
 from app.modules.billing import admin as billing_admin
 from app.modules.billing import reports
@@ -60,11 +63,28 @@ router = APIRouter(prefix="/admin", tags=["saas admin"])
 
 
 @router.post("/auth/login", response_model=AdminLoginResponse)
-async def login(data: AdminLoginRequest, session: SessionDep, request: Request) -> AdminLoginResponse:
+async def login(
+    data: AdminLoginRequest, session: SessionDep, request: Request, background: BackgroundTasks
+) -> AdminLoginResponse:
     """Password step. With two-step login on, returns mfa_required and a 5-minute mfa_token.
 
-    5 wrong passwords in a row lock the email for 15 minutes (429)."""
-    return await account.login(session, data.email, data.password, client_ip(request))
+    5 wrong passwords in a row lock the email for 15 minutes (429). Only from allowed addresses."""
+    try:
+        await security.check_address(session, request)
+        response = await account.login(session, data.email, data.password, client_ip(request), request)
+    except AppError as error:
+        await logins.record(
+            request,
+            login=data.email,
+            method="password",
+            success=False,
+            reason=error.code,
+            admin_email=data.email,
+        )
+        raise
+    if not response.mfa_required:
+        await _signed_in_event(request, background, session, data.email, "password")
+    return response
 
 
 @router.post("/auth/password/forgot", response_model=MessageOut)
@@ -89,9 +109,114 @@ async def reset_password(data: AdminResetRequest, session: SessionDep) -> None:
 
 
 @router.post("/auth/mfa", response_model=AdminLoginResponse)
-async def login_with_code(data: AdminMfaRequest, session: SessionDep) -> AdminLoginResponse:
+async def login_with_code(
+    data: AdminMfaRequest, session: SessionDep, request: Request, background: BackgroundTasks
+) -> AdminLoginResponse:
     """Code step: 6-digit code from the authenticator app, or a recovery code."""
-    return await account.login_with_code(session, data.mfa_token, data.code)
+    admin_id = account.admin_id_of_ticket(data.mfa_token)
+    try:
+        await security.check_address(session, request)
+        response = await account.login_with_code(session, data.mfa_token, data.code, request)
+    except AppError as error:
+        if admin_id is not None:
+            await logins.record(
+                request,
+                login="2-step code",
+                method="code",
+                success=False,
+                reason=error.code,
+                admin_id=admin_id,
+            )
+        raise
+    admin = await session.get(PlatformAdmin, admin_id) if admin_id else None
+    if admin is not None:
+        await _signed_in_event(request, background, session, admin.email, "code")
+    return response
+
+
+async def _signed_in_event(
+    request: Request, background: BackgroundTasks, session: SessionDep, email: str, method: str
+) -> None:
+    """Login history, and an email when this admin signs in from a device and address never used before."""
+    admin = await session.scalar(select(PlatformAdmin).where(PlatformAdmin.email == email.strip().lower()))
+    if admin is None:
+        return
+    event = await logins.record(request, login=admin.email, method=method, success=True, admin_id=admin.id)
+    had_logins = await session.scalar(
+        select(LoginEvent.id).where(
+            LoginEvent.admin_id == admin.id, LoginEvent.success.is_(True), LoginEvent.id != event.id
+        )
+    )
+    if had_logins is not None and await logins.is_new_device(session, event):
+        subject, body = security.new_device_email(admin, event)
+        background.add_task(send_email, admin.email, subject, body)
+
+
+@router.get("/auth/sessions", response_model=list[security.SessionOut])
+async def my_sessions(
+    admin: CurrentAdmin, session: SessionDep, request: Request
+) -> list[security.SessionOut]:
+    """Browsers where I'm signed in to the admin panel (this one is marked current)."""
+    return await security.open_sessions(session, admin.id, getattr(request.state, "admin_session_id", None))
+
+
+@router.delete("/auth/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def end_my_session(session_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> None:
+    await security.end_session(session, admin, session_id)
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(admin: CurrentAdmin, session: SessionDep, request: Request) -> None:
+    """Ends this browser's session, so its token stops working even if it was copied."""
+    current = getattr(request.state, "admin_session_id", None)
+    if current is not None:
+        await security.end_session(session, admin, current, quiet=True)
+
+
+@router.post("/auth/sessions/sign-out-others", response_model=MessageOut)
+async def end_my_other_sessions(admin: CurrentAdmin, session: SessionDep, request: Request) -> MessageOut:
+    count = await security.end_other_sessions(
+        session, admin, getattr(request.state, "admin_session_id", None)
+    )
+    return MessageOut(message=f"Signed out {count} other browser{'s' if count != 1 else ''}.")
+
+
+@router.get("/auth/logins", response_model=list[logins.LoginOut])
+async def my_logins(admin: CurrentAdmin, session: SessionDep) -> list[logins.LoginOut]:
+    """My last 50 tries to log in to the admin panel."""
+    return await security.admin_logins(session, admin.id)
+
+
+@router.get("/security/sessions", response_model=list[security.SessionOut])
+async def all_sessions(_: SuperAdmin, session: SessionDep, request: Request) -> list[security.SessionOut]:
+    """Every admin's signed-in browsers."""
+    return await security.open_sessions(session, None, getattr(request.state, "admin_session_id", None))
+
+
+@router.delete("/security/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def end_any_session(session_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> None:
+    await security.end_session(session, admin, session_id, any_admin=True)
+
+
+@router.get("/security/logins", response_model=list[logins.LoginOut])
+async def all_admin_logins(
+    _: SuperAdmin, session: SessionDep, admin_id: uuid.UUID | None = None
+) -> list[logins.LoginOut]:
+    """The last 50 admin logins (good and failed), for one admin or all."""
+    return await security.admin_logins(session, admin_id)
+
+
+@router.get("/security/allowed-ips", response_model=security.AllowedIps)
+async def allowed_ips(_: SuperAdmin, session: SessionDep, request: Request) -> security.AllowedIps:
+    return await security.get_allowed(session, request)
+
+
+@router.put("/security/allowed-ips", response_model=security.AllowedIps)
+async def set_allowed_ips(
+    data: security.AllowedIps, admin: SuperAdmin, session: SessionDep, request: Request
+) -> security.AllowedIps:
+    """Empty list: any address. Otherwise the admin panel works only from these addresses or ranges."""
+    return await security.set_allowed(session, admin, request, data)
 
 
 @router.get("/search", response_model=search.SearchOut)
@@ -124,10 +249,10 @@ async def me(admin: CurrentAdmin) -> AdminOut:
 
 @router.post("/auth/password", response_model=AdminLoginResponse)
 async def change_password(
-    data: PasswordChange, admin: CurrentAdmin, session: SessionDep
+    data: PasswordChange, admin: CurrentAdmin, session: SessionDep, request: Request
 ) -> AdminLoginResponse:
     """Other sessions are signed out; this one gets a new token."""
-    return await account.change_password(session, admin, data.current_password, data.new_password)
+    return await account.change_password(session, admin, data.current_password, data.new_password, request)
 
 
 @router.post("/auth/2fa/setup", response_model=TotpSetupOut)

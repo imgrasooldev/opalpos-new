@@ -14,11 +14,12 @@ import {
   useAdmin,
   type Admin,
 } from "../admin-kit";
+import { SessionsCard } from "../sessions";
 
 type Setup = { secret: string; otpauth_uri: string; qr_svg: string };
 
 export default function AdminAccountPage() {
-  const { admin, logout, refreshAdmin } = useAdmin();
+  const { admin, logout, refreshAdmin, getJson } = useAdmin();
 
   return (
     <AdminShell
@@ -26,13 +27,14 @@ export default function AdminAccountPage() {
       onLogout={logout}
       active="/admin/account"
       title="My account"
-      subtitle="Your password and two-step login."
+      subtitle="Your password, two-step login and where you're signed in."
       breadcrumb={["Admin", "System", "My account"]}
     >
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <TwoStepCard admin={admin} onChanged={refreshAdmin} />
           <PasswordCard />
+          <SessionsCard getJson={getJson} />
         </div>
         <Card id="profile" title="Profile">
           {admin ? (

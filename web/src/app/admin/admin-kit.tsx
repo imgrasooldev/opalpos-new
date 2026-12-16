@@ -214,6 +214,8 @@ const ACTION_LABELS: Record<string, string> = {
   deleted_business: "Deleted a business",
   exported_data: "Downloaded the shop's data",
   downloaded_backup: "Downloaded a backup",
+  ended_session: "Signed out a browser",
+  changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",
   applied_coupon: "Applied a promo code",
@@ -268,6 +270,7 @@ function navFor(admin: Admin | null): NavSection[] {
       { label: "Admin team", icon: "shield", href: "/admin/team" },
       { label: "Audit log", icon: "clock", href: "/admin/audit-log" },
       { label: "Backups", icon: "database", href: "/admin/backups" },
+      { label: "Security", icon: "lock", href: "/admin/security" },
     );
   }
   if (canManageShops(admin)) {
@@ -321,6 +324,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/audit-log": "audit log history activity who changed actions",
   "/admin/emails": "email log sent mail smtp test email",
   "/admin/backups": "backup download export all shops data zip restore",
+  "/admin/security":
+    "security sessions signed in browsers devices ip address allowlist office logins history",
   "/admin/settings":
     "sign-ups free trial overdue bills maintenance banner feature flags switches",
   "/admin/account":
@@ -389,6 +394,12 @@ const PAGE_PARTS: {
     label: "Change password",
     href: "/admin/account#password",
     words: "my password reset",
+  },
+  {
+    parent: "/admin/account",
+    label: "Where you're signed in",
+    href: "/admin/account#sessions",
+    words: "sessions browsers devices sign out logins history",
   },
   {
     parent: "/admin/account",

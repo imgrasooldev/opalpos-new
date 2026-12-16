@@ -71,3 +71,22 @@ class AdminResetCode(IdMixin, TimestampMixin, Base):
     code_hash: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AdminSession(IdMixin, Base):
+    """One signed-in browser of a platform admin. The admin token carries its id ("sid").
+
+    Revoking it signs that browser out on its next request.
+    """
+
+    __tablename__ = "admin_sessions"
+
+    admin_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("platform_admins.id", ondelete="CASCADE"), index=True
+    )
+    ip: Mapped[str] = mapped_column(String(64))
+    device: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

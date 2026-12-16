@@ -73,11 +73,20 @@ async def record(
     user: User | None = None,
     business_id: uuid.UUID | None = None,
     admin_id: uuid.UUID | None = None,
+    admin_email: str | None = None,
 ) -> LoginEvent:
     """Save one try (in its own session). For an unknown login the shop is found from the name, if any."""
     agent = user_agent_of(request)
     async with database.SessionLocal() as session:
-        if user is None and admin_id is None and business_id is None and login:
+        if admin_email:
+            from app.modules.admin.models import PlatformAdmin
+
+            admin_id = await session.scalar(
+                select(PlatformAdmin.id).where(PlatformAdmin.email == admin_email.strip().lower())
+            )
+            if admin_id is None:
+                return LoginEvent()  # not an admin: nothing to keep (nobody's history)
+        elif user is None and admin_id is None and business_id is None and login:
             from app.modules.auth.service import find_by_login
 
             found = await find_by_login(session, login)

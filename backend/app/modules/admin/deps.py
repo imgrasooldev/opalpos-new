@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.errors import AppError
 from app.core.security import decode_admin_token
+from app.modules.admin import security
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.auth.deps import SessionDep
 
@@ -31,6 +32,9 @@ async def get_current_admin(
     admin = await session.get(PlatformAdmin, admin_id)
     if admin is None or not admin.is_active or payload.get("ver", 0) != admin.token_version:
         raise AppError(401, "invalid_token", "Please log in.")
+    await security.check_address(session, request)
+    if "sid" in payload:
+        request.state.admin_session_id = (await security.check_session(session, admin.id, payload["sid"])).id
     request.state.admin_id = admin.id
     return admin
 

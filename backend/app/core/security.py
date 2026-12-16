@@ -99,7 +99,12 @@ def decode_access_token(token: str) -> dict[str, Any]:
 
 
 def create_admin_token(
-    admin_id: uuid.UUID, version: int = 0, *, kind: str = "admin", minutes: int | None = None
+    admin_id: uuid.UUID,
+    version: int = 0,
+    *,
+    kind: str = "admin",
+    minutes: int | None = None,
+    session_id: uuid.UUID | None = None,
 ) -> str:
     """Platform (SaaS) admin token. A different type, so it never works on shop routes.
 
@@ -114,12 +119,16 @@ def create_admin_token(
         "iat": now,
         "exp": now + timedelta(minutes=minutes or settings.admin_token_minutes),
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)  # the admin's signed-in browser (AdminSession)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def decode_admin_token(token: str, kind: str = "admin") -> dict[str, Any]:
+def decode_admin_token(token: str, kind: str = "admin", *, verify_exp: bool = True) -> dict[str, Any]:
     settings = get_settings()
-    payload: dict[str, Any] = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    payload: dict[str, Any] = jwt.decode(
+        token, settings.jwt_secret, algorithms=[settings.jwt_algorithm], options={"verify_exp": verify_exp}
+    )
     if payload.get("type") != kind:
         raise jwt.InvalidTokenError("Wrong token type")
     return payload

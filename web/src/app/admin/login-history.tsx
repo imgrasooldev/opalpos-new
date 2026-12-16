@@ -95,7 +95,7 @@ export function LoginTable({ rows }: { rows: LoginRow[] | null }) {
               </td>
               <td className="px-6 py-3">
                 {row.success ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-teal/10 px-2.5 py-1 text-xs font-semibold text-teal">
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-teal/10 px-2.5 py-1 text-xs font-semibold text-teal">
                     <Icon name="check" className="h-3.5 w-3.5" />
                     Logged in
                   </span>
