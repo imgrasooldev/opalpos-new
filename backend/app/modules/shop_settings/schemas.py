@@ -173,13 +173,28 @@ class NotificationSettings(BaseModel):
         return self
 
 
-Section = Literal["receipt", "numbering", "payments", "age_check", "notifications"]
+# ---------- Manager approval ----------
+
+
+class ApprovalSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Taking cash out of the drawer (pay out) above this amount; 0 = every pay out.
+    pay_out: bool = False
+    pay_out_over: Decimal = Field(default=Decimal(0), ge=0, le=100000, decimal_places=2)
+    # Ending a drawer whose count is off by more than this (over or short).
+    cash_difference: bool = False
+    cash_difference_over: Decimal = Field(default=Decimal(5), ge=0, le=100000, decimal_places=2)
+
+
+Section = Literal["receipt", "numbering", "payments", "age_check", "notifications", "approvals"]
 SECTIONS: dict[str, type[BaseModel]] = {
     "receipt": ReceiptSettings,
     "numbering": NumberingSettings,
     "payments": PaymentSettings,
     "age_check": AgeCheckSettings,
     "notifications": NotificationSettings,
+    "approvals": ApprovalSettings,
 }
 
 
@@ -188,6 +203,7 @@ class ShopSettingsOut(BaseModel):
     numbering: NumberingSettings
     payments: PaymentSettings
     age_check: AgeCheckSettings
+    approvals: ApprovalSettings
     # Hidden (null) for people who can't edit settings.
     notifications: NotificationSettings | None
 

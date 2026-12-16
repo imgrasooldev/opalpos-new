@@ -13,7 +13,7 @@ const ALLOWED = [
   /^branches$/,
   /^branches\/[0-9a-f-]{36}$/,
   /^settings$/,
-  /^settings\/(receipt|numbering|payments|age_check|notifications)$/,
+  /^settings\/(receipt|numbering|payments|age_check|notifications|approvals)$/,
   /^taxes$/,
   /^taxes\/[0-9a-f-]{36}$/,
   /^(categories|brands|units|item-options|price-lists)$/,

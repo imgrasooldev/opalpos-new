@@ -279,6 +279,8 @@ function DrawerDetail({
             {drawer.closed_at
               ? ` → ${dateTime(drawer.closed_at)} by ${drawer.closed_by ?? "—"}`
               : " · still open"}
+            {drawer.close_approved_by &&
+              ` · difference approved by ${drawer.close_approved_by}`}
           </p>
         </div>
         <dl className="divide-y divide-slate-100 text-sm">
@@ -322,6 +324,7 @@ function DrawerDetail({
                     <p className="text-xs text-muted">
                       {e.kind === "pay_in" ? "Pay in" : "Pay out"} ·{" "}
                       {dateTime(e.created_at)} · {e.user_name ?? "—"}
+                      {e.approved_by && ` · approved by ${e.approved_by}`}
                     </p>
                   </div>
                   <span className="shrink-0 font-semibold tabular-nums text-navy">

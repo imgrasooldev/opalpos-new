@@ -22,7 +22,12 @@ async function call<T>(
   method: "GET" | "POST",
   path: string,
   body?: unknown,
-): Promise<{ data: T | null; status: number; error: string | null }> {
+): Promise<{
+  data: T | null;
+  status: number;
+  error: string | null;
+  code?: string;
+}> {
   try {
     const response = await fetch(path, {
       method,
@@ -35,6 +40,7 @@ async function call<T>(
     return {
       data: null,
       status: response.status,
+      code: json?.error?.code,
       error:
         json?.error?.details?.[0]?.message ??
         json?.error?.message ??
@@ -396,6 +402,8 @@ function DrawerDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when the shop wants a manager to approve: why, shown above the PIN box.
+  const [approval, setApproval] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -415,6 +423,7 @@ function DrawerDialog({
     const form = new FormData(event.currentTarget);
     const amount = String(form.get("amount") ?? "");
     const note = String(form.get("note") ?? "").trim();
+    const approverPin = String(form.get("approver_pin") ?? "") || null;
     setBusy(true);
     setError(null);
     const result =
@@ -426,13 +435,20 @@ function DrawerDialog({
           ? await call<Drawer>("POST", "/api/shop/register/drawer/end", {
               counted_cash: amount,
               note: note || null,
+              approver_pin: approverPin,
             })
           : await call("POST", "/api/shop/register/drawer/move", {
               kind,
               amount,
               note,
+              approver_pin: approverPin,
             });
     setBusy(false);
+    if (result.code === "approval_needed") {
+      setApproval(result.error);
+      setError(null);
+      return;
+    }
     if (result.error) {
       setError(result.error);
       return;
@@ -497,6 +513,26 @@ function DrawerDialog({
             }
           />
         )}
+        {approval && (
+          <div className="space-y-3 rounded-xl bg-amber-50 p-4">
+            <p className="flex items-center gap-2 text-sm font-semibold text-amber-800">
+              <Icon name="key" className="h-4 w-4" />
+              {approval}
+            </p>
+            <TextInput
+              label="Manager PIN"
+              name="approver_pin"
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              required
+              autoFocus
+              autoComplete="off"
+              hint="A manager types their own 4-digit PIN to approve."
+            />
+          </div>
+        )}
         {kind === "pay_out" && expected && (
           <p className="text-xs text-muted">
             In the drawer now: {money(expected)}
@@ -510,7 +546,9 @@ function DrawerDialog({
           >
             Cancel
           </button>
-          <SaveButton busy={busy}>{titles[kind]}</SaveButton>
+          <SaveButton busy={busy}>
+            {approval ? "Approve" : titles[kind]}
+          </SaveButton>
         </div>
       </form>
     </div>,

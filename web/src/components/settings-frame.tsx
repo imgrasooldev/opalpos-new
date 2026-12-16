@@ -115,6 +115,21 @@ export const SECTIONS: {
     keywords: ["age", "id", "21", "verify", "scan", "license", "tobacco"],
   },
   {
+    href: "/settings/approvals",
+    label: "Manager approval",
+    icon: "key",
+    hint: "Actions that need a manager's PIN",
+    keywords: [
+      "approval",
+      "manager",
+      "override",
+      "pin",
+      "pay out",
+      "cash difference",
+      "short",
+    ],
+  },
+  {
     href: "/settings/notifications",
     label: "Notifications",
     icon: "bell",
@@ -264,6 +279,12 @@ export type ShopSettings = {
     when: "every_sale" | "restricted_items";
     allow_manual_entry: boolean;
     remember_verified_customers: boolean;
+  };
+  approvals: {
+    pay_out: boolean;
+    pay_out_over: string;
+    cash_difference: boolean;
+    cash_difference_over: string;
   };
   notifications: {
     daily_summary: { enabled: boolean; recipients: string[] };

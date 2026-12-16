@@ -16,6 +16,7 @@ from app.core.errors import AppError
 from app.modules.auth.logins import device_of
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
+from app.modules.registers import approval
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
 from app.modules.registers.schemas import (
     ClockResult,
@@ -453,17 +454,37 @@ async def move_cash(session: AsyncSession, user: User, token: str | None, data: 
     if drawer is None:
         raise AppError(409, "drawer_closed", "Start the cash drawer first.")
     amount = data.amount if data.kind == "pay_in" else -data.amount
+    approver_id = None
     if data.kind == "pay_out":
         pay_in, pay_out = (await _moves(session, [drawer.id])).get(drawer.id, (Decimal(0), Decimal(0)))
         if drawer.opening_cash + pay_in - pay_out < data.amount:
             raise AppError(422, "not_enough_cash", "There isn't that much cash in the drawer.")
+        rules = await approval.settings_of(session, user.business_id)
+        approver_id = await approval.approve(
+            session,
+            user,
+            register,
+            needed=rules.pay_out and data.amount > rules.pay_out_over,
+            pin=data.approver_pin,
+            what="This pay out",
+        )
     session.add(
         DrawerEvent(
-            session_id=drawer.id, kind=data.kind, amount=amount, note=data.note.strip(), user_id=user.id
+            session_id=drawer.id,
+            kind=data.kind,
+            amount=amount,
+            note=data.note.strip(),
+            user_id=user.id,
+            approved_by_id=approver_id,
         )
     )
     await session.commit()
     return await here(session, user, token)
+
+
+def money_text(value: Decimal) -> str:
+    sign = "-" if value < 0 else "+"
+    return f"{sign}${abs(value):,.2f}"
 
 
 async def end_drawer(session: AsyncSession, user: User, token: str | None, data: DrawerEnd) -> DrawerOut:
@@ -472,7 +493,17 @@ async def end_drawer(session: AsyncSession, user: User, token: str | None, data:
     if drawer is None:
         raise AppError(409, "drawer_closed", "This register's drawer isn't started.")
     pay_in, pay_out = (await _moves(session, [drawer.id])).get(drawer.id, (Decimal(0), Decimal(0)))
-    drawer.expected_cash = drawer.opening_cash + pay_in - pay_out
+    expected = drawer.opening_cash + pay_in - pay_out
+    rules = await approval.settings_of(session, user.business_id)
+    drawer.close_approved_by_id = await approval.approve(
+        session,
+        user,
+        register,
+        needed=rules.cash_difference and abs(data.counted_cash - expected) > rules.cash_difference_over,
+        pin=data.approver_pin,
+        what=f"A cash difference of {money_text(data.counted_cash - expected)}",
+    )
+    drawer.expected_cash = expected
     drawer.counted_cash = data.counted_cash
     drawer.closed_at = datetime.now(UTC)
     drawer.closed_by_id = user.id
@@ -568,6 +599,7 @@ def _drawer_out(
         counted_cash=d.counted_cash,
         difference=(d.counted_cash - expected).quantize(CENT) if d.counted_cash is not None else None,
         note=d.note,
+        close_approved_by=names.get(d.close_approved_by_id) if d.close_approved_by_id else None,
     )
 
 
@@ -584,7 +616,12 @@ async def _drawer_rows(session: AsyncSession, drawers: list[DrawerSession]) -> l
             select(Branch.id, Branch.name).where(Branch.id.in_({d.branch_id for d in drawers}))
         )
     }
-    names = await _names(session, {d.opened_by_id for d in drawers} | {d.closed_by_id for d in drawers})
+    names = await _names(
+        session,
+        {d.opened_by_id for d in drawers}
+        | {d.closed_by_id for d in drawers}
+        | {d.close_approved_by_id for d in drawers},
+    )
     moves = await _moves(session, [d.id for d in drawers])
     zero = (Decimal(0), Decimal(0))
     return [_drawer_out(d, registers, branches, names, moves.get(d.id, zero)) for d in drawers]
@@ -636,7 +673,7 @@ async def drawer_detail(session: AsyncSession, actor: User, drawer_id: uuid.UUID
             select(DrawerEvent).where(DrawerEvent.session_id == drawer.id).order_by(DrawerEvent.created_at)
         )
     )
-    names = await _names(session, {e.user_id for e in events})
+    names = await _names(session, {e.user_id for e in events} | {e.approved_by_id for e in events})
     row.events = [
         DrawerEventOut(
             id=e.id,
@@ -644,6 +681,7 @@ async def drawer_detail(session: AsyncSession, actor: User, drawer_id: uuid.UUID
             amount=e.amount,
             note=e.note,
             user_name=names.get(e.user_id) if e.user_id else None,
+            approved_by=names.get(e.approved_by_id) if e.approved_by_id else None,
             created_at=_as_utc(e.created_at),
         )
         for e in events

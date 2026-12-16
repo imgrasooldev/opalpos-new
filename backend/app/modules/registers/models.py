@@ -60,6 +60,10 @@ class DrawerSession(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # Worked out when the drawer ends, so later changes can't move it.
     expected_cash: Mapped[Decimal | None] = mapped_column(MONEY)
     counted_cash: Mapped[Decimal | None] = mapped_column(MONEY)
+    # The manager who approved ending it with a cash difference.
+    close_approved_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
     note: Mapped[str | None] = mapped_column(String(500))
 
 
@@ -76,6 +80,8 @@ class DrawerEvent(IdMixin, TimestampMixin, Base):
     amount: Mapped[Decimal] = mapped_column(MONEY)
     note: Mapped[str | None] = mapped_column(String(200))
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The manager who approved it with their PIN, when the shop asks for approval.
+    approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 
 
 class TimeEntry(IdMixin, TimestampMixin, AdminTempMixin, Base):

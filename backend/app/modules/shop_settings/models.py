@@ -26,6 +26,8 @@ class ShopSettings(TimestampMixin, Base):
     payments: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     age_check: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     notifications: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Which register actions need a manager's PIN (see app.modules.registers.approval).
+    approvals: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class TaxRate(IdMixin, TimestampMixin, AdminTempMixin, Base):

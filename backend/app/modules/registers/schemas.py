@@ -82,11 +82,14 @@ class DrawerMove(BaseModel):
     kind: Literal["pay_in", "pay_out"]
     amount: CashMoved
     note: str = Field(min_length=1, max_length=200)
+    # A manager's PIN, when the shop asks for approval (403 approval_needed without it).
+    approver_pin: str | None = Field(default=None, pattern=r"^\d{4}$")
 
 
 class DrawerEnd(BaseModel):
     counted_cash: Cash
     note: str | None = Field(default=None, max_length=500)
+    approver_pin: str | None = Field(default=None, pattern=r"^\d{4}$")
 
 
 class DrawerEventOut(BaseModel):
@@ -95,6 +98,7 @@ class DrawerEventOut(BaseModel):
     amount: Decimal
     note: str | None
     user_name: str | None
+    approved_by: str | None = None
     created_at: datetime
 
 
@@ -115,6 +119,7 @@ class DrawerOut(BaseModel):
     counted_cash: Decimal | None
     difference: Decimal | None
     note: str | None
+    close_approved_by: str | None = None
     events: list[DrawerEventOut] = []
 
 

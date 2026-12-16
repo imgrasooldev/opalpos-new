@@ -44,6 +44,7 @@ export type DrawerEvent = {
   amount: string;
   note: string | null;
   user_name: string | null;
+  approved_by: string | null;
   created_at: string;
 };
 
@@ -61,6 +62,7 @@ export type Drawer = {
   expected_cash: string;
   closed_at: string | null;
   closed_by: string | null;
+  close_approved_by: string | null;
   counted_cash: string | null;
   difference: string | null;
   note: string | null;
