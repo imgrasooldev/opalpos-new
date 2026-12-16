@@ -46,7 +46,10 @@ const ALLOWED = [
   /^billing$/,
   /^billing\/(invoices|payments|invoices\/run)$/,
   new RegExp(`^billing/invoices/${ID}/void$`),
-  new RegExp(`^billing/payments/${ID}$`),
+  new RegExp(`^billing/payments/${ID}(/refunds)?$`),
+  /^billing\/coupons$/,
+  new RegExp(`^billing/coupons/${ID}$`),
+  new RegExp(`^billing/shops/${ID}/(extras|discount|credit)$`),
 ];
 
 async function forward(

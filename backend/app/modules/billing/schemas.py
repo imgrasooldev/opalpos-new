@@ -128,7 +128,7 @@ class ReportOut(BaseModel):
 
 
 InvoiceStatusName = Literal["open", "paid", "void"]
-MethodName = Literal["card", "ach", "check", "cash", "other"]
+MethodName = Literal["card", "ach", "check", "cash", "credit", "other"]
 
 
 class InvoiceOut(BaseModel):
@@ -143,6 +143,8 @@ class InvoiceOut(BaseModel):
     period_start: date | None
     period_end: date | None
     amount_cents: int
+    discount_cents: int = 0
+    discount_code: str | None = None
     paid_cents: int
     status: InvoiceStatusName
     due_on: date
@@ -198,6 +200,7 @@ class PaymentOut(BaseModel):
     notes: str | None
     recorded_by: str
     created_at: datetime
+    refunded_cents: int = 0
 
 
 class PaymentCreate(BaseModel):
@@ -252,6 +255,8 @@ class ShopInvoice(BaseModel):
     period_start: date | None
     period_end: date | None
     amount_cents: int
+    discount_cents: int = 0
+    discount_code: str | None = None
     paid_cents: int
     status: InvoiceStatusName
     due_on: date

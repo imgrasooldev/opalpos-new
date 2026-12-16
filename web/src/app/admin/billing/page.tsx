@@ -25,6 +25,7 @@ import {
   useAdmin,
 } from "../admin-kit";
 import { ShopPicker, type ShopRef } from "../shop-picker";
+import { CouponsPanel, RefundDialog } from "./extras";
 
 type Invoice = {
   id: string;
@@ -36,6 +37,8 @@ type Invoice = {
   period_start: string | null;
   period_end: string | null;
   amount_cents: number;
+  discount_cents: number;
+  discount_code: string | null;
   paid_cents: number;
   status: "open" | "paid" | "void";
   due_on: string;
@@ -59,9 +62,10 @@ type Payment = {
   notes: string | null;
   recorded_by: string;
   created_at: string;
+  refunded_cents: number;
 };
 
-type Method = "card" | "ach" | "check" | "cash" | "other";
+type Method = "card" | "ach" | "check" | "cash" | "credit" | "other";
 
 /** Rows per page, as the API sends them. */
 const PAGE_SIZE = 50;
@@ -145,7 +149,10 @@ export default function BillingPage() {
 function BillingView() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
-  const [tab, setTab] = useState<"invoices" | "payments">("invoices");
+  const [tab, setTab] = useState<"invoices" | "payments" | "coupons">(
+    "invoices",
+  );
+  const [refunding, setRefunding] = useState<Payment | null>(null);
   const [filter, setFilter] = useState<InvoiceFilter>("");
   const params = useSearchParams();
   const [shop, setShop] = useState<ShopRef | null>(() => {
@@ -172,7 +179,9 @@ function BillingView() {
     if (shop) query.set("business_id", shop.id);
     if (search.trim()) query.set("q", search.trim());
     if (sort) query.set("sort", sort);
-    if (tab === "invoices") {
+    if (tab === "coupons") {
+      // The coupons tab loads its own list.
+    } else if (tab === "invoices") {
       if (filter) query.set("status", filter);
       getJson<Paged<Invoice>>(`billing/invoices?${query}`).then(
         (p) => active && setInvoices(p),
@@ -375,7 +384,7 @@ function BillingView() {
           <Card flush>
             <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-6 py-4">
               <div className="flex rounded-xl bg-slate-100 p-1">
-                {(["invoices", "payments"] as const).map((key) => (
+                {(["invoices", "payments", "coupons"] as const).map((key) => (
                   <button
                     key={key}
                     type="button"
@@ -415,52 +424,62 @@ function BillingView() {
                   ))}
                 </div>
               )}
-              <SearchBox
-                value={search}
-                onChange={(value) => {
-                  setSearch(value);
-                  setPage(1);
-                }}
-                placeholder={
-                  tab === "invoices"
-                    ? "Search invoice # or shop"
-                    : "Search shop or reference"
-                }
-                className="ml-auto w-full sm:w-56"
-              />
-              <div className="w-full sm:w-64">
-                {shop ? (
-                  <div className="flex h-10 items-center justify-between rounded-xl bg-accent/5 px-3 text-sm ring-1 ring-accent/20">
-                    <span className="truncate font-semibold text-accent">
-                      {shop.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShop(null);
-                        setPage(1);
-                        window.history.replaceState(null, "", "/admin/billing");
-                      }}
-                      className="text-xs font-semibold text-muted hover:text-navy"
-                    >
-                      All shops
-                    </button>
-                  </div>
-                ) : (
-                  <ShopPicker
-                    label=""
-                    value={[]}
-                    onChange={(picked) => {
-                      setShop(picked[0] ?? null);
+              {tab !== "coupons" && (
+                <>
+                  <SearchBox
+                    value={search}
+                    onChange={(value) => {
+                      setSearch(value);
                       setPage(1);
                     }}
-                    getJson={getJson}
+                    placeholder={
+                      tab === "invoices"
+                        ? "Search invoice # or shop"
+                        : "Search shop or reference"
+                    }
+                    className="ml-auto w-full sm:w-56"
                   />
-                )}
-              </div>
+                  <div className="w-full sm:w-64">
+                    {shop ? (
+                      <div className="flex h-10 items-center justify-between rounded-xl bg-accent/5 px-3 text-sm ring-1 ring-accent/20">
+                        <span className="truncate font-semibold text-accent">
+                          {shop.name}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShop(null);
+                            setPage(1);
+                            window.history.replaceState(
+                              null,
+                              "",
+                              "/admin/billing",
+                            );
+                          }}
+                          className="text-xs font-semibold text-muted hover:text-navy"
+                        >
+                          All shops
+                        </button>
+                      </div>
+                    ) : (
+                      <ShopPicker
+                        label=""
+                        value={[]}
+                        onChange={(picked) => {
+                          setShop(picked[0] ?? null);
+                          setPage(1);
+                        }}
+                        getJson={getJson}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
             </div>
 
-            {tab === "invoices" ? (
+            {tab === "coupons" ? (
+              <CouponsPanel getJson={getJson} />
+            ) : tab === "invoices" ? (
               <InvoiceTable
                 page={invoices}
                 sort={sort}
@@ -475,17 +494,19 @@ function BillingView() {
                 onSort={sortBy}
                 canRemove={admin?.role === "super_admin"}
                 onRemove={removePayment}
+                onRefund={setRefunding}
               />
             )}
 
-            {(tab === "invoices" ? invoices : payments) && (
-              <TablePager
-                page={page}
-                pageSize={PAGE_SIZE}
-                total={(tab === "invoices" ? invoices : payments)?.total ?? 0}
-                onPage={setPage}
-              />
-            )}
+            {tab !== "coupons" &&
+              (tab === "invoices" ? invoices : payments) && (
+                <TablePager
+                  page={page}
+                  pageSize={PAGE_SIZE}
+                  total={(tab === "invoices" ? invoices : payments)?.total ?? 0}
+                  onPage={setPage}
+                />
+              )}
           </Card>
         </>
       )}
@@ -509,6 +530,16 @@ function BillingView() {
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);
+            reload();
+          }}
+        />
+      )}
+      {refunding && (
+        <RefundDialog
+          payment={refunding}
+          onClose={() => setRefunding(null)}
+          onDone={() => {
+            setRefunding(null);
             reload();
           }}
         />
@@ -655,6 +686,12 @@ function InvoiceTable({
                 <p className="font-semibold text-navy">
                   {formatMoney(invoice.amount_cents)}
                 </p>
+                {invoice.discount_cents > 0 && (
+                  <p className="text-xs text-teal">
+                    {invoice.discount_code} −
+                    {formatMoney(invoice.discount_cents)}
+                  </p>
+                )}
                 {invoice.paid_cents > 0 && invoice.status === "open" && (
                   <p className="text-xs text-muted">
                     {formatMoney(invoice.amount_cents - invoice.paid_cents)}{" "}
@@ -704,12 +741,14 @@ function PaymentTable({
   onSort,
   canRemove,
   onRemove,
+  onRefund,
 }: {
   page: Paged<Payment> | null;
   sort: string;
   onSort: (sort: string) => void;
   canRemove: boolean;
   onRemove: (payment: Payment) => void;
+  onRefund: (payment: Payment) => void;
 }) {
   const label = Object.fromEntries(METHODS) as Record<Method, string>;
   return (
@@ -770,9 +809,14 @@ function PaymentTable({
               </td>
               <td className="whitespace-nowrap px-6 py-3 text-right font-semibold text-navy">
                 {formatMoney(payment.amount_cents)}
+                {payment.refunded_cents > 0 && (
+                  <p className="text-xs font-medium text-rose-600">
+                    −{formatMoney(payment.refunded_cents)} refunded
+                  </p>
+                )}
               </td>
               <td className="px-6 py-3 text-muted">
-                {label[payment.method]}
+                {label[payment.method] ?? "OpalPOS credit"}
                 {payment.reference && (
                   <span className="text-slate-400"> · {payment.reference}</span>
                 )}
@@ -780,8 +824,17 @@ function PaymentTable({
               <td className="px-6 py-3 text-muted">
                 {payment.invoice_number ?? "Account credit"}
               </td>
-              <td className="px-6 py-3 text-right">
-                {canRemove && (
+              <td className="whitespace-nowrap px-6 py-3 text-right">
+                {payment.refunded_cents < payment.amount_cents && (
+                  <button
+                    type="button"
+                    onClick={() => onRefund(payment)}
+                    className="mr-4 text-sm font-semibold text-accent hover:underline"
+                  >
+                    Refund
+                  </button>
+                )}
+                {canRemove && payment.refunded_cents === 0 && (
                   <button
                     type="button"
                     aria-label="Remove payment"

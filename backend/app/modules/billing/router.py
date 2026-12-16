@@ -3,10 +3,12 @@
 from fastapi import APIRouter
 
 from app.core.errors import AppError
+from app.modules.admin.models import AdminRole
 from app.modules.auth.deps import CurrentUser, SessionDep
-from app.modules.billing import invoices, service
+from app.modules.billing import discounts, invoices, service
 from app.modules.billing.schemas import PlanOut, ShopInvoice, SubscriptionOut
 from app.modules.business.service import get_business
+from app.modules.notifications.service import notify_admins
 from app.modules.team.permissions import can
 
 router = APIRouter(prefix="/subscription", tags=["billing"])
@@ -29,3 +31,35 @@ async def my_invoices(user: CurrentUser, session: SessionDep) -> list[ShopInvoic
     if not await can(session, user, "billing.view"):
         raise AppError(403, "forbidden", "You don't have permission to see the shop's bills.")
     return await invoices.shop_invoices(session, user.business_id)
+
+
+async def _can_see_billing(session: SessionDep, user: CurrentUser) -> None:
+    if not await can(session, user, "billing.view"):
+        raise AppError(403, "forbidden", "You don't have permission to see the shop's bills.")
+
+
+@router.get("/discount", response_model=discounts.ShopSavings)
+async def my_discount(user: CurrentUser, session: SessionDep) -> discounts.ShopSavings:
+    """The shop's promo code (if one is running) and its OpalPOS credit."""
+    await _can_see_billing(session, user)
+    return await discounts.shop_savings(session, user.business_id)
+
+
+@router.post("/discount", response_model=discounts.ShopSavings)
+async def redeem_code(
+    data: discounts.ApplyCode, user: CurrentUser, session: SessionDep
+) -> discounts.ShopSavings:
+    """Enter a promo code. It is taken off the plan price on the next invoices."""
+    await _can_see_billing(session, user)
+    business = await get_business(session, user)
+    discount = await discounts.apply_code(session, business, data.code, f"{user.name} (shop)")
+    await notify_admins(
+        session,
+        (AdminRole.SuperAdmin, AdminRole.Billing),
+        kind="billing",
+        title=f"Promo code used: {discount.code}",
+        body=f"{business.name} entered {discount.code}.",
+        link=f"/admin/businesses/{business.id}",
+    )
+    await session.commit()
+    return await discounts.shop_savings(session, business.id)

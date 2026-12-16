@@ -12,8 +12,16 @@ from app.core.errors import AppError
 from app.core.sorting import apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
-from app.modules.billing import history
-from app.modules.billing.models import Invoice, InvoiceStatus, Payment, Plan, SubscriptionStatus
+from app.modules.billing import discounts, history
+from app.modules.billing.models import (
+    CreditEntry,
+    Invoice,
+    InvoiceStatus,
+    Payment,
+    PaymentMethod,
+    Plan,
+    SubscriptionStatus,
+)
 from app.modules.billing.schemas import (
     AgingBucket,
     BillingOverview,
@@ -32,7 +40,14 @@ from app.modules.business.models import Business
 from app.modules.notifications.service import Outbox, notify_admins, notify_owners
 
 PAGE_SIZE = 50
-METHOD_LABELS = {"card": "card", "ach": "ACH", "check": "check", "cash": "cash", "other": "other"}
+METHOD_LABELS = {
+    "card": "card",
+    "ach": "ACH",
+    "check": "check",
+    "cash": "cash",
+    "credit": "OpalPOS credit",
+    "other": "other",
+}
 
 
 def today() -> date:
@@ -103,10 +118,15 @@ async def _new_invoice(
     notes: str | None = None,
 ) -> Invoice:
     plan = await session.get(Plan, business.plan_id) if business.plan_id else None
+    discount_cents, discount_code = 0, None
     if amount_cents is None:
         if plan is None or plan.price_monthly_cents <= 0:
             raise AppError(422, "amount_needed", "This shop has no paid plan. Enter an amount.")
-        amount_cents = plan.price_monthly_cents
+        # Plan price: a running promo code takes its part off (and counts one month).
+        discount_cents, discount_code = await discounts.discount_for(
+            session, business.id, plan.price_monthly_cents
+        )
+        amount_cents = plan.price_monthly_cents - discount_cents
     if period_start and period_end and period_end < period_start:
         raise AppError(422, "bad_period", "The period ends before it starts.")
     if not description:
@@ -121,14 +141,18 @@ async def _new_invoice(
         period_start=period_start,
         period_end=period_end,
         amount_cents=amount_cents,
+        discount_cents=discount_cents,
+        discount_code=discount_code,
         paid_cents=0,
-        status=InvoiceStatus.Open,
+        status=InvoiceStatus.Open if amount_cents > 0 else InvoiceStatus.Paid,
+        paid_at=None if amount_cents > 0 else datetime.now(UTC),
         due_on=due_on,
         notes=notes,
         created_by=admin.name,
     )
     session.add(invoice)
     await session.flush()
+    await discounts.use_credit(session, invoice, admin.name)
     return invoice
 
 
@@ -189,7 +213,7 @@ async def run_month(session: AsyncSession, admin: PlatformAdmin, data: InvoiceRu
     )
     created = skipped = 0
     due_on = today() + timedelta(days=data.due_in_days)
-    for business, plan in shops.all():
+    for business, _plan in shops.all():
         if business.id in billed:
             skipped += 1
             continue
@@ -197,7 +221,7 @@ async def run_month(session: AsyncSession, admin: PlatformAdmin, data: InvoiceRu
             session,
             admin,
             business,
-            amount_cents=plan.price_monthly_cents,
+            amount_cents=None,
             description=None,
             period_start=start,
             period_end=end,
@@ -292,6 +316,10 @@ async def _payments_out(session: AsyncSession, payments: list[Payment]) -> list[
 
 async def record_payment(session: AsyncSession, admin: PlatformAdmin, data: PaymentCreate) -> PaymentOut:
     business = await _get_business(session, data.business_id)
+    if data.method == "credit":
+        raise AppError(
+            422, "use_credit", "Credit is used on new invoices by itself. Add credit to the shop instead."
+        )
     invoice = None
     if data.invoice_id:
         invoice = await _get_invoice(session, data.invoice_id)
@@ -364,6 +392,18 @@ async def delete_payment(session: AsyncSession, admin: PlatformAdmin, payment_id
     payment = await session.get(Payment, payment_id)
     if payment is None:
         raise AppError(404, "not_found", "Payment not found.")
+    if payment.refunded_cents > 0:
+        raise AppError(409, "has_refunds", "This payment has refunds, so it can't be removed.")
+    if payment.method == PaymentMethod.Credit and payment.business_id:
+        # Paid from credit: the credit goes back to the shop.
+        session.add(
+            CreditEntry(
+                business_id=payment.business_id,
+                amount_cents=payment.amount_cents,
+                reason="Credit payment removed",
+                created_by=admin.name,
+            )
+        )
     detail = (
         f"{money(payment.amount_cents)} by {METHOD_LABELS[payment.method]} on {payment.received_on:%b %d, %Y}"
     )

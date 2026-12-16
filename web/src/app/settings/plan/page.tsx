@@ -6,7 +6,13 @@ import { useEffect, useState } from "react";
 import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { DownloadDataCard } from "@/components/download-data";
-import { can, ShopShell, useShop, type Subscription } from "@/components/shop-shell";
+import { PromoCodeCard } from "@/components/promo-code";
+import {
+  can,
+  ShopShell,
+  useShop,
+  type Subscription,
+} from "@/components/shop-shell";
 
 type Plan = {
   id: string;
@@ -211,6 +217,8 @@ export default function PlanPage() {
             )}
           </Card>
         </div>
+
+        {seesBills && <PromoCodeCard request={request} />}
 
         {seesBills && invoices && invoices.length > 0 && (
           <Card title="Invoices" subtitle="Bills from OpalPOS" flush>

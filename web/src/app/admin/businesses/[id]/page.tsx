@@ -40,6 +40,7 @@ import {
   SUBSCRIPTION_LABELS,
   SubscriptionPill,
 } from "../../admin-kit";
+import { ShopSavingsCard } from "../../billing/extras";
 
 const TIMEZONES = [
   ["America/New_York", "Eastern"],
@@ -293,6 +294,14 @@ function BusinessDetailView() {
               canEdit={canBill(admin)}
               onSaved={reload}
             />
+            {canBill(admin) && (
+              <Card
+                title="Discounts & credit"
+                subtitle="Promo code and OpalPOS credit for the next invoices"
+              >
+                <ShopSavingsCard businessId={business.id} getJson={getJson} />
+              </Card>
+            )}
             <ActivityCard activity={activity} />
             {canManage && (
               <Card
