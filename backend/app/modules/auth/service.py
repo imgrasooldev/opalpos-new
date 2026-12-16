@@ -103,12 +103,19 @@ async def register(
     )
     if data.slug and data.slug.strip():
         business.slug = await check_new_slug(session, data.slug, business)
+    from app.modules.referrals.service import on_signup
+
+    referral = await on_signup(session, business, data.referral_code)
+    referred_by = ""
+    if referral is not None:
+        referrer = await session.get(Business, referral.referrer_id)
+        referred_by = f" Referred by {referrer.name}." if referrer else ""
     await notify_admins(
         session,
         list(AdminRole),
         kind="new_shop",
         title=f"New shop: {business.name}",
-        body=f"{data.owner_name} signed up and started a free trial.",
+        body=f"{data.owner_name} signed up and started a free trial.{referred_by}",
         link=f"/admin/businesses/{business.id}",
         email=True,
         outbox=outbox,

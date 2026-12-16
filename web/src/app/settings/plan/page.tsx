@@ -7,6 +7,7 @@ import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { DownloadDataCard } from "@/components/download-data";
 import { PromoCodeCard } from "@/components/promo-code";
+import { ReferAShopCard } from "@/components/refer-a-shop";
 import {
   can,
   ShopShell,
@@ -219,6 +220,8 @@ export default function PlanPage() {
         </div>
 
         {seesBills && <PromoCodeCard request={request} />}
+
+        {isOwner && <ReferAShopCard request={request} />}
 
         {seesBills && invoices && invoices.length > 0 && (
           <Card title="Invoices" subtitle="Bills from OpalPOS" flush>

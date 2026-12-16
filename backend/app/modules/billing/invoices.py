@@ -364,6 +364,9 @@ async def record_payment(session: AsyncSession, admin: PlatformAdmin, data: Paym
         await history.record(session, business, before)
         detail += "; status Active"
     audit(session, admin, "recorded_payment", detail, business)
+    from app.modules.referrals.service import on_payment
+
+    await on_payment(session, business.id, admin.name)
     await notify_owners(
         session,
         business.id,

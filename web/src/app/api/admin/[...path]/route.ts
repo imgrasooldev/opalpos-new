@@ -49,6 +49,8 @@ const ALLOWED = [
   /^backups\/(all|server)$/,
   /^onboarding$/,
   /^devices$/,
+  /^referrals(\/settings)?$/,
+  new RegExp(`^referrals/${ID}$`),
   new RegExp(`^businesses/${ID}/onboarding(/remind)?$`),
   /^auth\/(sessions|logins)$/,
   new RegExp(`^auth/sessions/${ID}$`),

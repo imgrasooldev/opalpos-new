@@ -222,6 +222,9 @@ const ACTION_LABELS: Record<string, string> = {
   changed_email_template: "Changed an email's wording",
   reset_email_template: "Reset an email to the built-in wording",
   sent_test_sms: "Sent a test SMS",
+  changed_referrals: "Changed the referral program",
+  rewarded_referral: "Gave a referral reward",
+  rejected_referral: "Rejected a referral",
   changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",
@@ -297,6 +300,7 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Shop health", icon: "pulse", href: "/admin/shop-health" },
         { label: "Onboarding", icon: "sparkles", href: "/admin/onboarding" },
         { label: "Registers", icon: "receipt", href: "/admin/registers" },
+        { label: "Referrals", icon: "users", href: "/admin/referrals" },
         ...(canBill(admin)
           ? [
               {
@@ -336,6 +340,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/backups": "backup download export all shops data zip restore",
   "/admin/onboarding":
     "onboarding setup progress checklist funnel stuck new shops activation remind",
+  "/admin/referrals":
+    "referrals refer a friend invite link credit reward affiliate",
   "/admin/registers":
     "registers devices pos terminals online offline app version browser paired",
   "/admin/alerts":

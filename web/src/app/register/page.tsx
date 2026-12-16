@@ -2,7 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 
 import {
   AuthCard,
@@ -16,6 +21,18 @@ import { requireOneOf } from "@/lib/field-errors";
 import { postForm } from "@/lib/form";
 import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
 
+/** The ?ref= code of a "Refer a shop" link, if the visitor came from one. */
+function useReferralCode(): string | null {
+  return useSyncExternalStore(
+    () => () => {},
+    () => {
+      const code = new URLSearchParams(window.location.search).get("ref");
+      return code && /^[A-Za-z0-9]{4,12}$/.test(code) ? code : null;
+    },
+    () => null,
+  );
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -24,6 +41,7 @@ export default function RegisterPage() {
   const [businessName, setBusinessName] = useState("");
   const [slug, setSlug] = useState("");
   const [signupsOpen, setSignupsOpen] = useState(true);
+  const referralCode = useReferralCode();
 
   useEffect(() => {
     fetch("/api/platform")
@@ -56,6 +74,7 @@ export default function RegisterPage() {
       password: form.get("password"),
       device_name: "Web",
       slug: slug.trim().toLowerCase() || null,
+      referral_code: referralCode,
     });
     if (message) {
       setError(message);
@@ -85,6 +104,11 @@ export default function RegisterPage() {
         </div>
       ) : (
         <form onSubmit={onSubmit} className="space-y-4">
+          {referralCode && (
+            <p className="rounded-xl bg-teal/10 px-4 py-3 text-sm text-teal">
+              You were invited by another OpalPOS shop.
+            </p>
+          )}
           <ErrorMessage message={error} />
           <Field
             label="Business name"

@@ -26,6 +26,7 @@ class RegisterRequest(BaseModel):
         max_length=40,
         description="Store web address (puff.<domain>); made from the name if empty",
     )
+    referral_code: str | None = Field(default=None, max_length=12, description="From a ?ref= link")
 
     @field_validator("username", mode="before")
     @classmethod
