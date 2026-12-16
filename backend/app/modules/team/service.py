@@ -242,6 +242,7 @@ def _row(
         role_name="Owner" if owner else (role.name if role else user.role.value.title()),
         pin_login=bool(role and role.pin_login) if not owner else False,
         has_pin=user.pin_hash is not None,
+        two_step=user.totp_enabled,
         commission_percent=user.commission_percent,
         admins=admins,
         branch_ids=[] if owner else sorted(branch_ids, key=str),
@@ -398,6 +399,24 @@ async def _place(session: AsyncSession, actor: User, user: User, data: UserIn) -
             applied_at=datetime.now(UTC),
         )
     )
+
+
+async def reset_two_step(session: AsyncSession, actor: User, user_id: uuid.UUID) -> UserRow:
+    """Turn off a staff member's two-step login (lost phone). The owner's is reset by OpalPOS support."""
+    from app.modules.auth import two_step
+
+    user = await _user(session, actor, user_id)
+    if user.role == Role.Owner:
+        raise AppError(403, "forbidden", "The owner's two-step login can only be reset by OpalPOS support.")
+    if user.id == actor.id:
+        raise AppError(403, "own_account", "Turn your own off in Your account.")
+    if user.role_id:
+        current = await session.get(BusinessRole, user.role_id)
+        await _check_grant(session, actor, current.permissions if current else [])
+    await two_step.reset(session, user)
+    await session.commit()
+    role = await session.get(BusinessRole, user.role_id) if user.role_id else None
+    return await _one_row(session, actor, user, role)
 
 
 async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, data: UserUpdate) -> UserRow:

@@ -35,6 +35,8 @@ type User = {
   department_id: string | null;
   department_name: string | null;
   jobs: PersonJob[];
+  /** Two-step login is on. */
+  two_step: boolean;
   is_active: boolean;
   last_login_at: string | null;
 };
@@ -127,6 +129,27 @@ export default function UsersPage() {
       return;
     }
     feedback.toast(`${user.name} deleted`);
+    await load();
+  }
+
+  async function resetTwoStep(user: User) {
+    const ok = await feedback.confirm({
+      title: `Turn off ${user.name}'s two-step login?`,
+      message:
+        "Do this when they lost their phone. They are signed out everywhere and log in with just their password, then can turn it on again in Your account.",
+      confirmLabel: "Turn off",
+      danger: true,
+    });
+    if (!ok) return;
+    const { error } = await request(
+      "POST",
+      `team/users/${user.id}/reset-two-step`,
+    );
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast(`${user.name}'s two-step login is off`);
     await load();
   }
 
@@ -290,6 +313,14 @@ export default function UsersPage() {
                               PIN
                             </span>
                           )}
+                          {user.two_step && (
+                            <span
+                              className="rounded bg-teal/10 px-1.5 font-semibold text-teal"
+                              title="Two-step login is on"
+                            >
+                              2-step
+                            </span>
+                          )}
                         </p>
                       </td>
                       <td className="px-4 py-3">{user.name}</td>
@@ -427,6 +458,18 @@ export default function UsersPage() {
                               History
                             </Link>
                           )}
+                          {canEdit &&
+                            user.two_step &&
+                            !user.is_owner &&
+                            !self && (
+                              <button
+                                onClick={() => resetTwoStep(user)}
+                                className={`${BUTTON} text-navy`}
+                                title="They lost their phone"
+                              >
+                                Reset 2-step
+                              </button>
+                            )}
                           {canDelete && !user.is_owner && !self && (
                             <button
                               onClick={() => remove(user)}

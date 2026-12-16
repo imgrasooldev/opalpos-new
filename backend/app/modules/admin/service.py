@@ -320,6 +320,17 @@ async def reset_owner_password(
     await session.commit()
 
 
+async def reset_owner_two_step(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> None:
+    """The owner lost their phone and recovery codes: two-step login off, signed out everywhere."""
+    from app.modules.auth import two_step
+
+    business = await _get_business(session, business_id)
+    owner = await _get_owner(session, business.id)
+    await two_step.reset(session, owner)
+    _log(session, admin, business, "reset_two_step", f"Owner @{owner.username}")
+    await session.commit()
+
+
 async def sign_out_everyone(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> int:
     """Revoke every refresh token in the business and end every open session."""
     business = await _get_business(session, business_id)

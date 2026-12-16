@@ -63,6 +63,8 @@ const ALLOWED = [
   /^team\/transfers\/[0-9a-f-]{36}\/cancel$/,
   /^departments$/,
   /^jobs$/,
+  /^auth\/two-step\/(setup|enable|disable|recovery-codes)$/,
+  /^team\/users\/[0-9a-f-]{36}\/reset-two-step$/,
   /^jobs\/[0-9a-f-]{36}$/,
   /^team\/users\/[0-9a-f-]{36}\/jobs$/,
   /^departments\/[0-9a-f-]{36}$/,

@@ -21,9 +21,10 @@ from app.core.security import (
     new_refresh_token,
 )
 from app.modules.admin.models import AdminRole
+from app.modules.auth import two_step
 from app.modules.auth.deps import ensure_business_active
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
-from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse
+from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse, TwoStepLogin, TwoStepNeeded
 from app.modules.billing.service import start_trial
 from app.modules.business.models import Branch, Business
 from app.modules.business.stores import check_new_slug, find_store, unique_slug
@@ -174,7 +175,7 @@ async def find_by_login(session: AsyncSession, login: str) -> User | None:
     )
 
 
-async def login(session: AsyncSession, data: LoginRequest, ip: str = "") -> TokenResponse:
+async def login(session: AsyncSession, data: LoginRequest, ip: str = "") -> TokenResponse | TwoStepNeeded:
     # Counted before the password is checked: 5 wrong in a row lock this login name, and one
     # address trying many names is slowed down too. Unknown names count the same way.
     await throttle.attempt(session, throttle.LOGIN_IP, ip)
@@ -197,10 +198,24 @@ async def login(session: AsyncSession, data: LoginRequest, ip: str = "") -> Toke
     await ensure_business_active(session, user)
     if new_hash:
         user.password_hash = new_hash
+    if user.totp_enabled:
+        await session.commit()
+        return two_step.ticket_for(user)
     user.last_login_at = datetime.now(UTC)
     tokens = await _issue_tokens(session, user, data.device_name)
     await session.commit()
     return tokens
+
+
+async def login_with_code(session: AsyncSession, data: TwoStepLogin) -> tuple[TokenResponse, User]:
+    """Second step: a code from the authenticator app, or one of the recovery codes."""
+    user = await two_step.user_of_ticket(session, data.two_step_token)
+    await two_step.check_login_code(session, user, data.code)
+    await ensure_business_active(session, user)
+    user.last_login_at = datetime.now(UTC)
+    tokens = await _issue_tokens(session, user, data.device_name)
+    await session.commit()
+    return tokens, user
 
 
 async def refresh(session: AsyncSession, token: str) -> TokenResponse:

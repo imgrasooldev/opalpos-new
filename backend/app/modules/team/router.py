@@ -94,6 +94,12 @@ async def update_user(
     return await service.update_user(session, user, user_id, data)
 
 
+@router.post("/users/{user_id}/reset-two-step", response_model=UserRow)
+async def reset_two_step(user_id: uuid.UUID, user: EditUser, session: SessionDep) -> UserRow:
+    """Turn off a staff member's two-step login when they lost their phone; they are signed out."""
+    return await service.reset_two_step(session, user, user_id)
+
+
 @router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_user(user_id: uuid.UUID, user: DeleteUser, session: SessionDep) -> None:
     await service.delete_user(session, user, user_id)

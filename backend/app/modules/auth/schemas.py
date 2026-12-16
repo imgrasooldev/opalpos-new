@@ -78,6 +78,38 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+class TwoStepNeeded(BaseModel):
+    """The password was right; now a code from their authenticator app (POST /auth/login/code)."""
+
+    two_step_required: bool = True
+    two_step_token: str
+
+
+class TwoStepLogin(BaseModel):
+    two_step_token: str = Field(max_length=2000)
+    code: str = Field(min_length=6, max_length=20, description="6-digit app code or a recovery code")
+    device_name: str | None = Field(default=None, max_length=100)
+
+
+class TwoStepSetup(BaseModel):
+    secret: str
+    otpauth_uri: str
+    qr_svg: str
+
+
+class TwoStepCode(BaseModel):
+    code: str = Field(min_length=6, max_length=20)
+
+
+class TwoStepOff(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+    code: str = Field(min_length=6, max_length=20)
+
+
+class RecoveryCodes(BaseModel):
+    codes: list[str]
+
+
 class AdminView(BaseModel):
     """Set when a SaaS admin opened the shop as this user ("Open as owner")."""
 
@@ -99,6 +131,10 @@ class UserOut(BaseModel):
     role_name: str = ""
     permissions: list[str] = []
     has_pin: bool = False
+    two_step: bool = False
+    recovery_codes_left: int = 0
+    # Logs in with a password (not PIN only), so two-step login applies.
+    password_login: bool = True
     # Set after a PIN switch: who opened this device with a password.
     device_admin: str | None = None
     admin_view: AdminView | None = None

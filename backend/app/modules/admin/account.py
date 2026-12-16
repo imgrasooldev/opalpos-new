@@ -2,19 +2,16 @@
 
 import hashlib
 import hmac
-import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
-import pyotp
-import segno
 from fastapi import Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import throttle
+from app.core import throttle, two_step
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.security import (
@@ -31,7 +28,6 @@ from app.modules.admin.models import AdminResetCode, PlatformAdmin
 from app.modules.admin.schemas import AdminLoginResponse, TotpSetupOut
 
 MFA_TICKET_MINUTES = 5
-RECOVERY_CODE_COUNT = 8
 
 WRONG_LOGIN = AppError(401, "invalid_credentials", "Wrong email or password.")
 WRONG_CODE = AppError(401, "invalid_code", "That code is not right. Try the newest one from your app.")
@@ -142,11 +138,9 @@ async def change_password(
 async def start_totp(session: AsyncSession, admin: PlatformAdmin) -> TotpSetupOut:
     if admin.totp_enabled:
         raise AppError(409, "already_enabled", "Two-step login is already on.")
-    admin.totp_secret = pyotp.random_base32()
+    secret, uri, qr = two_step.new_secret(admin, admin.email, "OpalPOS Admin")
     await session.commit()
-    uri = pyotp.TOTP(admin.totp_secret).provisioning_uri(name=admin.email, issuer_name="OpalPOS Admin")
-    qr = segno.make(uri, error="m").svg_inline(scale=5, border=2, dark="#1d2144")
-    return TotpSetupOut(secret=admin.totp_secret, otpauth_uri=uri, qr_svg=qr)
+    return TotpSetupOut(secret=secret, otpauth_uri=uri, qr_svg=qr)
 
 
 async def enable_totp(session: AsyncSession, admin: PlatformAdmin, code: str) -> list[str]:
@@ -182,45 +176,23 @@ async def regenerate_recovery_codes(session: AsyncSession, admin: PlatformAdmin,
 
 
 def recovery_codes_left(admin: PlatformAdmin) -> int:
-    return len([line for line in (admin.recovery_codes or "").splitlines() if line])
+    return two_step.recovery_codes_left(admin)
 
 
 def _clear_totp(admin: PlatformAdmin) -> None:
-    admin.totp_enabled = False
-    admin.totp_secret = None
-    admin.recovery_codes = None
+    two_step.clear(admin)
 
 
 def _check_totp(admin: PlatformAdmin, code: str) -> bool:
-    code = code.strip().replace(" ", "")
-    if not admin.totp_secret or not re.fullmatch(r"[0-9]{6}", code):
-        return False
-    return pyotp.TOTP(admin.totp_secret).verify(code, valid_window=1)
-
-
-def _hash_recovery(code: str) -> str:
-    return hashlib.sha256(code.strip().lower().replace("-", "").encode()).hexdigest()
+    return two_step.check_code(admin, code)
 
 
 def _use_recovery_code(admin: PlatformAdmin, code: str) -> bool:
-    hashes = [line for line in (admin.recovery_codes or "").splitlines() if line]
-    wanted = _hash_recovery(code)
-    for stored in hashes:
-        if hmac.compare_digest(stored, wanted):
-            hashes.remove(stored)
-            admin.recovery_codes = "\n".join(hashes)
-            return True
-    return False
+    return two_step.use_recovery_code(admin, code)
 
 
 def _new_recovery_codes(admin: PlatformAdmin) -> list[str]:
-    alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
-    codes = []
-    for _ in range(RECOVERY_CODE_COUNT):
-        raw = "".join(secrets.choice(alphabet) for _ in range(8))
-        codes.append(f"{raw[:4]}-{raw[4:]}")
-    admin.recovery_codes = "\n".join(_hash_recovery(c) for c in codes)
-    return codes
+    return two_step.new_recovery_codes(admin)
 
 
 def reset_totp_by_super_admin(admin: PlatformAdmin) -> None:

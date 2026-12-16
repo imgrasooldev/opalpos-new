@@ -87,6 +87,7 @@ class UserRow(BaseModel):
     role_name: str
     pin_login: bool
     has_pin: bool
+    two_step: bool = False
     commission_percent: Decimal | None
     admins: list[PersonRef]
     branch_ids: list[uuid.UUID] = []

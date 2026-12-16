@@ -113,7 +113,7 @@ export function AppShell({
   badge?: string;
   nav: NavSection[];
   active: string;
-  user: { name: string; detail?: string } | null;
+  user: { name: string; detail?: string; accountHref?: string } | null;
   onLogout: () => void;
   title: string;
   subtitle?: string;
@@ -342,7 +342,7 @@ function UserMenu({
   initials,
   onLogout,
 }: {
-  user: { name: string; detail?: string } | null;
+  user: { name: string; detail?: string; accountHref?: string } | null;
   initials: string;
   onLogout: () => void;
 }) {
@@ -389,6 +389,15 @@ function UserMenu({
             </div>
           </div>
           <div className="my-1 h-px bg-slate-100" />
+          {user?.accountHref && (
+            <Link
+              href={user.accountHref}
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-navy"
+            >
+              <Icon name="shield" className="h-[18px] w-[18px]" />
+              Your account
+            </Link>
+          )}
           <button
             onClick={onLogout}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600"

@@ -39,6 +39,7 @@ ADMIN_LOGIN = Rule("admin-login", 5, 15 * MINUTE, 15 * MINUTE, LOGIN.message)
 ADMIN_CODE = Rule(
     "admin-code", 5, 15 * MINUTE, 15 * MINUTE, "Too many wrong codes. Try again in {minutes} min."
 )
+LOGIN_CODE = Rule("login-code", 5, 15 * MINUTE, 15 * MINUTE, ADMIN_CODE.message)
 PIN = Rule("pin", 5, 15 * MINUTE, 15 * MINUTE, "Too many wrong PINs. Try again in {minutes} min.")
 PIN_DAY = Rule("pin-day", 15, 24 * HOUR, 24 * HOUR, "Too many wrong PINs today. Log in with a password.")
 RESET_CODE = Rule("reset-code", 5, HOUR, HOUR, "Too many wrong codes. Ask for a new code in {minutes} min.")

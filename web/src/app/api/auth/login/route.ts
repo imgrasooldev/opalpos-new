@@ -15,6 +15,12 @@ export async function POST(request: Request): Promise<Response> {
       headers: { "Content-Type": "application/json" },
     });
   }
-  await saveTokens((await response.json()) as TokenResponse);
+  const data = (await response.json()) as
+    TokenResponse | { two_step_required: true; two_step_token: string };
+  if ("two_step_required" in data) {
+    // Password right; the page asks for the authenticator code next.
+    return Response.json({ two_step_token: data.two_step_token });
+  }
+  await saveTokens(data);
   return Response.json({ ok: true });
 }

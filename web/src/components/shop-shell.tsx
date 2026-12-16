@@ -30,6 +30,11 @@ export type Me = {
   role_name: string;
   permissions: string[];
   has_pin: boolean;
+  /** Two-step login (authenticator app) is on. */
+  two_step: boolean;
+  recovery_codes_left: number;
+  /** Logs in with a password (not PIN only). */
+  password_login: boolean;
   /** Set after a PIN switch: who opened this device with a password. */
   device_admin: string | null;
   admin_view: {
@@ -301,6 +306,10 @@ export function ShopShell({
           ? {
               name: me.name,
               detail: `@${me.username} · ${me.role_name}${me.device_admin ? ` · ${me.device_admin}'s device` : ""}`,
+              accountHref:
+                me.password_login && !me.device_admin && !me.admin_view
+                  ? "/account"
+                  : undefined,
             }
           : null
       }

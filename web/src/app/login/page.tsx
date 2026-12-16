@@ -28,6 +28,8 @@ function LoginView() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set after a right password when two-step login is on: the code step is next.
+  const [ticket, setTicket] = useState<string | null>(null);
   // undefined: still checking; null: the main app address; "missing": no store at this address.
   const [store, setStore] = useState<Store | null | "missing" | undefined>(
     undefined,
@@ -56,14 +58,58 @@ function LoginView() {
     setBusy(true);
     setError(null);
     const form = new FormData(event.currentTarget);
-    const message = await postForm("/api/auth/login", {
-      login: form.get("login"),
-      password: form.get("password"),
+    let reply: Response;
+    try {
+      reply = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          login: form.get("login"),
+          password: form.get("password"),
+          device_name: "Web",
+        }),
+      });
+    } catch {
+      setError("Cannot reach the server. Check your connection.");
+      setBusy(false);
+      return;
+    }
+    const data = (await reply.json().catch(() => null)) as {
+      two_step_token?: string;
+      error?: { message?: string; details?: { message: string }[] };
+    } | null;
+    if (!reply.ok) {
+      setError(
+        data?.error?.details?.[0]?.message ??
+          data?.error?.message ??
+          "Something went wrong. Please try again.",
+      );
+      setBusy(false);
+      return;
+    }
+    if (data?.two_step_token) {
+      setTicket(data.two_step_token);
+      setBusy(false);
+      return;
+    }
+    router.replace("/dashboard");
+  }
+
+  async function onCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const code = String(new FormData(event.currentTarget).get("code") ?? "");
+    const message = await postForm("/api/auth/login/code", {
+      two_step_token: ticket,
+      code: code.trim(),
       device_name: "Web",
     });
     if (message) {
       setError(message);
       setBusy(false);
+      // An expired ticket means starting over with the password.
+      if (message.includes("took too long")) setTicket(null);
       return;
     }
     router.replace("/dashboard");
@@ -78,6 +124,41 @@ function LoginView() {
         <p className="text-sm text-muted">
           The address may have changed, or the store is closed.
         </p>
+      </AuthCard>
+    );
+  }
+
+  if (ticket) {
+    return (
+      <AuthCard
+        title="Two-step login"
+        subtitle="Enter the 6-digit code from your authenticator app."
+      >
+        <form onSubmit={onCode} className="space-y-5">
+          <ErrorMessage message={error} />
+          <Field
+            label="Code"
+            name="code"
+            minLength={6}
+            maxLength={20}
+            required
+            autoComplete="one-time-code"
+            icon="lock"
+            placeholder="123456"
+            hint="Lost your phone? Type one of your recovery codes instead."
+          />
+          <SubmitButton busy={busy}>Log in</SubmitButton>
+          <button
+            type="button"
+            onClick={() => {
+              setTicket(null);
+              setError(null);
+            }}
+            className="w-full text-sm font-semibold text-muted hover:text-navy"
+          >
+            Back
+          </button>
+        </form>
       </AuthCard>
     );
   }

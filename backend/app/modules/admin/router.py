@@ -601,6 +601,12 @@ async def reset_owner_password(
     await service.reset_owner_password(session, admin, business_id, data.password)
 
 
+@router.post("/businesses/{business_id}/owner/two-step/reset", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_owner_two_step(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> None:
+    """Turn off the owner's two-step login (lost phone and recovery codes). After checking who they are."""
+    await service.reset_owner_two_step(session, admin, business_id)
+
+
 @router.post("/businesses/{business_id}/sign-out", response_model=SignedOut)
 async def sign_out_everyone(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> SignedOut:
     return SignedOut(sessions=await service.sign_out_everyone(session, admin, business_id))

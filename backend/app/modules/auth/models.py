@@ -6,7 +6,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Enum, ForeignKey, Numeric, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base, IdMixin, TimestampMixin
@@ -55,6 +55,10 @@ class User(IdMixin, TimestampMixin, Base):
     pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Bumped on a password reset or "sign out everywhere": older access tokens stop working.
     token_version: Mapped[int] = mapped_column(default=0, server_default="0")
+    # Two-step login with an authenticator app (app.core.two_step), for password log-ins.
+    totp_secret: Mapped[str | None] = mapped_column(String(64))
+    totp_enabled: Mapped[bool] = mapped_column(default=False, server_default=false())
+    recovery_codes: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

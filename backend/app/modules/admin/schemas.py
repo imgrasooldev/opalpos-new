@@ -218,6 +218,7 @@ class BusinessUser(BaseModel):
     phone: str | None
     role: Role
     is_active: bool
+    totp_enabled: bool = False  # two-step login on
     last_login_at: datetime | None
 
 
