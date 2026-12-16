@@ -41,6 +41,7 @@ import {
   SubscriptionPill,
 } from "../../admin-kit";
 import { ShopSavingsCard } from "../../billing/extras";
+import { ShopLoginHistory } from "../../login-history";
 
 const TIMEZONES = [
   ["America/New_York", "Eastern"],
@@ -285,6 +286,9 @@ function BusinessDetailView() {
             />
             <PasswordForm business={business} onSaved={reload} />
             <UsersCard business={business} />
+            {canManage && (
+              <ShopLoginHistory businessId={business.id} getJson={getJson} />
+            )}
           </fieldset>
 
           <div className="space-y-6">

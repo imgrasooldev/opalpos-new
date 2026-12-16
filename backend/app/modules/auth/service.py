@@ -154,7 +154,7 @@ async def set_password_with_link(session: AsyncSession, token: str, password: st
     await session.commit()
 
 
-async def _find_by_login(session: AsyncSession, login: str) -> User | None:
+async def find_by_login(session: AsyncSession, login: str) -> User | None:
     value = login.strip()
     return await session.scalar(
         select(User).where(
@@ -172,7 +172,7 @@ async def login(session: AsyncSession, data: LoginRequest, ip: str = "") -> Toke
     # address trying many names is slowed down too. Unknown names count the same way.
     await throttle.attempt(session, throttle.LOGIN_IP, ip)
     await throttle.attempt(session, throttle.LOGIN, data.login)
-    user = await _find_by_login(session, data.login)
+    user = await find_by_login(session, data.login)
     active = user is not None and user.is_active
     valid, new_hash = await check_password(data.password, user.password_hash if user and active else None)
     if user is None or not active or not valid:
@@ -228,14 +228,14 @@ async def logout(session: AsyncSession, token: str) -> None:
 
 async def pin_switch(
     session: AsyncSession, current: User, via_id: uuid.UUID | None, pin: str, device_name: str | None
-) -> TokenResponse:
+) -> tuple[TokenResponse, User]:
     """Switch the person on this device with a 4-digit PIN (see app.modules.team.service)."""
     person, admin = await team.pin_target(session, current, via_id, pin)
     await ensure_business_active(session, person)
     person.last_login_at = datetime.now(UTC)
     tokens = await _issue_tokens(session, person, device_name, via=None if person.id == admin.id else admin)
     await session.commit()
-    return tokens
+    return tokens, person
 
 
 async def _issue_tokens(
@@ -278,7 +278,7 @@ async def start_password_reset(session: AsyncSession, login: str, ip: str = "") 
     """
     await throttle.attempt(session, throttle.FORGOT_IP, ip)
     await throttle.attempt(session, throttle.FORGOT, login)
-    user = await _find_by_login(session, login)
+    user = await find_by_login(session, login)
     if user is None or not user.is_active or not user.email:
         return None
     now = datetime.now(UTC)
@@ -301,7 +301,7 @@ async def start_password_reset(session: AsyncSession, login: str, ip: str = "") 
 
 
 async def reset_password(session: AsyncSession, login: str, code: str, password: str) -> None:
-    user = await _find_by_login(session, login)
+    user = await find_by_login(session, login)
     if user is None or not user.is_active:
         raise INVALID_CODE
     # 5 wrong codes an hour per account, counted before checking, across every code it was sent.

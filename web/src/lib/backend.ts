@@ -35,7 +35,7 @@ export async function callApi(
 }
 
 /**
- * The visitor's IP address, so the API's per-address limits (log-in, sign-up, reset emails)
+ * The visitor's IP address and browser, so the API's per-address limits (log-in, sign-up, reset emails)
  * count each visitor, not this server. Caddy replaces any X-Forwarded-For the browser sent.
  */
 async function visitorAddress(): Promise<Record<string, string>> {
@@ -45,7 +45,12 @@ async function visitorAddress(): Promise<Record<string, string>> {
       incoming.get("x-forwarded-for")?.split(",")[0]?.trim() ||
       incoming.get("x-real-ip") ||
       "";
-    return address ? { "X-Forwarded-For": address } : {};
+    // The browser's User-Agent, for the login history ("Chrome on Windows").
+    const agent = incoming.get("user-agent")?.slice(0, 300) ?? "";
+    return {
+      ...(address ? { "X-Forwarded-For": address } : {}),
+      ...(agent ? { "User-Agent": agent } : {}),
+    };
   } catch {
     return {}; // not inside a request (build time)
   }

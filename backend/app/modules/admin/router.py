@@ -45,6 +45,7 @@ from app.modules.admin.schemas import (
     TotpDisable,
     TotpSetupOut,
 )
+from app.modules.auth import logins
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.schemas import MessageOut
 from app.modules.billing import admin as billing_admin
@@ -315,6 +316,19 @@ async def _backup_response(
             "Content-Length": str(size),
         },
     )
+
+
+@router.get("/businesses/{business_id}/logins", response_model=logins.LoginPage)
+async def business_logins(
+    business_id: uuid.UUID,
+    _: SupportAdmin,
+    session: SessionDep,
+    page: PageParam = 1,
+    page_size: PageSizeParam = 20,
+    result: Literal["ok", "failed"] | None = None,
+) -> logins.LoginPage:
+    """Every try to log in to this shop (password and PIN), newest first. Kept 180 days."""
+    return await logins.shop_logins(session, business_id, page=page, page_size=page_size, result=result)
 
 
 @router.get("/backups/all")

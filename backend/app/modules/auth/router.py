@@ -3,9 +3,10 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, BackgroundTasks, Request, status
 
 from app.core.config import get_settings
+from app.core.errors import AppError
 from app.core.mailer import send_email
 from app.core.throttle import client_ip
-from app.modules.auth import service
+from app.modules.auth import logins, service
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.models import Role, User
 from app.modules.auth.schemas import (
@@ -45,8 +46,14 @@ async def register(
 
 @router.post("/login", response_model=TokenResponse)
 async def login(data: LoginRequest, session: SessionDep, request: Request) -> TokenResponse:
-    """5 wrong passwords in a row lock the account for 15 minutes (429)."""
-    return await service.login(session, data, client_ip(request))
+    """5 wrong passwords in a row lock the account for 15 minutes (429). Every try is in the login history."""
+    try:
+        tokens = await service.login(session, data, client_ip(request))
+    except AppError as error:
+        await logins.record(request, login=data.login, method="password", success=False, reason=error.code)
+        raise
+    await logins.record(request, login=data.login, method="password", success=True)
+    return tokens
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -91,9 +98,24 @@ async def pin_login(
     data: PinLogin, user: CurrentUser, request: Request, session: SessionDep
 ) -> TokenResponse:
     """Switch the person on this device with a 4-digit PIN. Needs the device's current session."""
-    return await service.pin_switch(
-        session, user, getattr(request.state, "via_user_id", None), data.pin, data.device_name
+    try:
+        tokens, person = await service.pin_switch(
+            session, user, getattr(request.state, "via_user_id", None), data.pin, data.device_name
+        )
+    except AppError as error:
+        await logins.record(
+            request,
+            login="PIN",
+            method="pin",
+            success=False,
+            reason="wrong_pin" if error.code == "invalid_pin" else error.code,
+            business_id=user.business_id,
+        )
+        raise
+    await logins.record(
+        request, login=person.username or person.name, method="pin", success=True, user=person
     )
+    return tokens
 
 
 @router.get("/me", response_model=UserOut)

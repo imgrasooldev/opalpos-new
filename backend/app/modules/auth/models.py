@@ -94,3 +94,28 @@ class AuthThrottle(Base):
     hits: Mapped[int] = mapped_column(default=0)
     window_start: Mapped[int] = mapped_column(default=0)
     locked_until: Mapped[int | None] = mapped_column()
+
+
+class LoginEvent(IdMixin, Base):
+    """One try to log in (shop user or platform admin), good or bad: who, when, from where, on what.
+
+    Kept 180 days (see app.modules.monitoring.jobs). The admin's own logins have admin_id set.
+    """
+
+    __tablename__ = "login_events"
+
+    business_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("platform_admins.id", ondelete="CASCADE"), index=True
+    )
+    login: Mapped[str] = mapped_column(String(150))  # what was typed (or "PIN")
+    method: Mapped[str] = mapped_column(String(20))  # password, pin, code (2-step)
+    success: Mapped[bool] = mapped_column()
+    reason: Mapped[str | None] = mapped_column(String(40))  # error code when it failed
+    ip: Mapped[str] = mapped_column(String(64))
+    device: Mapped[str] = mapped_column(String(80))  # "Chrome on Windows"
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

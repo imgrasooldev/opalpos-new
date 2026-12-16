@@ -16,7 +16,7 @@ const ALLOWED = [
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
   new RegExp(
-    `^businesses/${ID}/(owner|owner/password|sign-out|activity|export|backup|deletion|test-data)$`,
+    `^businesses/${ID}/(owner|owner/password|sign-out|activity|export|backup|logins|deletion|test-data)$`,
   ),
   /^auth\/2fa\/(setup|enable|disable|recovery-codes)$/,
   /^admins$/,
