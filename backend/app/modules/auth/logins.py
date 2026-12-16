@@ -126,7 +126,10 @@ async def is_new_device(session: AsyncSession, event: LoginEvent) -> bool:
 
 
 async def prune(session: AsyncSession) -> int:
-    cutoff = datetime.now(UTC) - timedelta(days=KEEP_DAYS)
+    from app.modules.privacy.retention import get_retention
+
+    days = (await get_retention(session)).login_history_days
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     result = await session.execute(delete(LoginEvent).where(LoginEvent.created_at < cutoff))
     await session.commit()
     return int(getattr(result, "rowcount", 0) or 0)

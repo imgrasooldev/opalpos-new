@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import { CustomerPrivacyCard } from "@/components/customer-privacy";
 import { CustomerDialog, Initials } from "@/components/customer-form";
 import { useFeedback } from "@/components/feedback";
 import { NoAccess } from "@/components/no-access";
@@ -242,6 +243,7 @@ function CustomerView() {
                 </Item>
               </dl>
             </Card>
+            {canDelete && <CustomerPrivacyCard id={c.id} name={c.name} />}
           </div>
         </div>
       )}

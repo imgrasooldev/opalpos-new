@@ -54,6 +54,8 @@ const ALLOWED = [
   /^changelog$/,
   new RegExp(`^changelog/${ID}$`),
   /^nps(\/settings)?$/,
+  /^privacy(\/requests|\/retention)?$/,
+  new RegExp(`^privacy/requests/${ID}$`),
   new RegExp(`^businesses/${ID}/onboarding(/remind)?$`),
   /^auth\/(sessions|logins)$/,
   new RegExp(`^auth/sessions/${ID}$`),

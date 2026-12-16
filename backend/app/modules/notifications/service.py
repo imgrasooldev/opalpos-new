@@ -187,7 +187,10 @@ async def mark_read(
 
 
 async def delete_old(session: AsyncSession) -> int:
-    cutoff = datetime.now(UTC) - timedelta(days=KEEP_READ_DAYS)
+    from app.modules.privacy.retention import get_retention
+
+    days = (await get_retention(session)).read_notification_days
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     result = await session.execute(
         delete(Notification).where(Notification.read_at.is_not(None), Notification.created_at < cutoff)
     )

@@ -230,6 +230,10 @@ const ACTION_LABELS: Record<string, string> = {
   edited_note: "Edited a What's new note",
   deleted_note: "Deleted a What's new note",
   changed_nps: "Changed the feedback survey",
+  logged_privacy_request: "Logged a privacy request",
+  closed_privacy_request_done: "Closed a privacy request",
+  closed_privacy_request_denied: "Denied a privacy request",
+  changed_retention: "Changed data retention",
   changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",
@@ -292,6 +296,7 @@ function navFor(admin: Admin | null): NavSection[] {
   if (canManageShops(admin)) {
     system.push({ label: "Emails", icon: "mail", href: "/admin/emails" });
   }
+  system.push({ label: "Privacy", icon: "shield", href: "/admin/privacy" });
   system.push({ label: "Settings", icon: "settings", href: "/admin/settings" });
   return [
     { items: [{ label: "Dashboard", icon: "dashboard", href: "/admin" }] },
@@ -347,6 +352,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/backups": "backup download export all shops data zip restore",
   "/admin/onboarding":
     "onboarding setup progress checklist funnel stuck new shops activation remind",
+  "/admin/privacy":
+    "privacy ccpa data request delete my data right to know retention gdpr keep logs",
   "/admin/whats-new":
     "what's new changelog release notes updates announce features",
   "/admin/feedback":

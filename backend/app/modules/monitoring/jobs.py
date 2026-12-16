@@ -19,9 +19,10 @@ JOBS: dict[str, tuple[str, int]] = {
     "delete_old_notifications": ("Delete old read notifications", 86400),
     "enforce_overdue": ("Overdue bills: payment due, reminders, block", 3600),
     "delete_closed_shops": ("Delete shops whose deletion date has passed", 86400),
-    "delete_old_logins": ("Delete login history older than 180 days", 86400),
+    "delete_old_logins": ("Delete old login history", 86400),
     "check_backups": ("Check server backups and the off-site copy", 21600),
     "check_alerts": ("Check the platform and send alerts", 300),
+    "privacy_tasks": ("Privacy: old survey answers and requests, due-date reminders", 86400),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -87,15 +88,17 @@ async def delete_admin_temp_data(session: AsyncSession) -> str:
 
 
 async def delete_old_errors(session: AsyncSession) -> str:
-    cutoff = datetime.now(UTC) - timedelta(days=ERROR_KEEP_DAYS)
-    from app.modules.monitoring.emails import KEEP_DAYS, delete_old
+    from app.modules.monitoring.emails import delete_old
+    from app.modules.privacy.retention import get_retention
 
+    keep = await get_retention(session)
+    cutoff = datetime.now(UTC) - timedelta(days=keep.error_report_days)
     result = await session.execute(delete(ErrorEvent).where(ErrorEvent.created_at < cutoff))
     emails = await delete_old(session)
     await session.commit()
     return (
-        f"Deleted {result.rowcount or 0} error reports older than {ERROR_KEEP_DAYS} days"  # type: ignore[attr-defined]
-        f" and {emails} email log rows older than {KEEP_DAYS} days"
+        f"Deleted {result.rowcount or 0} error reports older than {keep.error_report_days} days"  # type: ignore[attr-defined]
+        f" and {emails} email / SMS log rows older than {keep.email_log_days} days"
     )
 
 
@@ -145,3 +148,9 @@ async def check_alerts(session: AsyncSession) -> str:
     from app.modules.monitoring.alerts import run_checks
 
     return await run_checks(session)
+
+
+async def privacy_tasks(session: AsyncSession) -> str:
+    from app.modules.privacy.service import daily
+
+    return await daily(session)

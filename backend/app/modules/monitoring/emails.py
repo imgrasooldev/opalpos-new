@@ -247,7 +247,10 @@ async def sms_test(data: TestSms, admin: SuperAdmin, session: SessionDep) -> Sms
 
 
 async def delete_old(session: AsyncSession) -> int:
-    cutoff = datetime.now(UTC) - timedelta(days=KEEP_DAYS)
+    from app.modules.privacy.retention import get_retention
+
+    days = (await get_retention(session)).email_log_days
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     result = await session.execute(delete(EmailLog).where(EmailLog.created_at < cutoff))
     texts = await session.execute(delete(SmsLog).where(SmsLog.created_at < cutoff))
     return int(result.rowcount or 0) + int(texts.rowcount or 0)  # type: ignore[attr-defined]

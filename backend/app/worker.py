@@ -88,3 +88,9 @@ def check_backups() -> str:
 def check_alerts() -> str:
     """Web app, API, emails, jobs, disk and errors: open or resolve alerts."""
     return asyncio.run(jobs.run_recorded("check_alerts", jobs.check_alerts))
+
+
+@celery_app.task
+def privacy_tasks() -> str:
+    """Delete survey answers and privacy requests past their keep time; remind about requests due soon."""
+    return asyncio.run(jobs.run_recorded("privacy_tasks", jobs.privacy_tasks))

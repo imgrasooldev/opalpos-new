@@ -25,6 +25,8 @@ const ALLOWED = [
   /^customers$/,
   /^customers\/(bulk|export|import|signup-form|qr)$/,
   /^customers\/[0-9a-f-]{36}$/,
+  /^customers\/[0-9a-f-]{36}\/privacy-(export|delete)$/,
+  /^privacy-requests$/,
   /^customer-groups$/,
   /^customer-groups\/[0-9a-f-]{36}$/,
   /^variants\/prices$/,
