@@ -7,6 +7,7 @@ from decimal import Decimal
 from pydantic import BaseModel, EmailStr, Field
 
 from app.core.phones import Phone
+from app.modules.staff.jobs import PersonJob
 
 USERNAME = r"^[A-Za-z0-9._-]+$"
 PIN = r"^[0-9]{4}$"
@@ -92,6 +93,8 @@ class UserRow(BaseModel):
     home_branch_id: uuid.UUID | None = None
     department_id: uuid.UUID | None = None
     department_name: str | None = None
+    # Jobs they do (rates only for people with pay.view).
+    jobs: list[PersonJob] = []
     is_active: bool
     last_login_at: datetime | None
 

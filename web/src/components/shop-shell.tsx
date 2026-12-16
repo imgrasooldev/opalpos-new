@@ -76,6 +76,11 @@ function navFor(me: Me | null): NavSection[] {
       href: "/users/departments",
     },
     can(me, "users.view") && {
+      label: "Jobs",
+      icon: "card" as const,
+      href: "/users/jobs",
+    },
+    can(me, "users.view") && {
       label: "Transfers",
       icon: "history" as const,
       href: "/users/transfers",

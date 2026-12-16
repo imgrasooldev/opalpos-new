@@ -29,6 +29,7 @@ export type ClockState = {
   clocked_in: boolean;
   since: string | null;
   branch_name: string | null;
+  job_name: string | null;
 };
 
 export type Here = {
@@ -36,6 +37,8 @@ export type Here = {
   allowed_here: boolean;
   can_use_drawer: boolean;
   clock: ClockState;
+  /** Jobs they can clock in as; with more than one they pick. */
+  jobs: { id: string; name: string }[];
 };
 
 export type DrawerEvent = {
@@ -78,6 +81,10 @@ export type TimeEntry = {
   clock_in: string;
   clock_out: string | null;
   hours: string | null;
+  job_name: string | null;
+  /** Rate and pay only for people with pay.view. */
+  hourly_rate: string | null;
+  pay: string | null;
   note: string | null;
   edited: boolean;
 };

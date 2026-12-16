@@ -12,6 +12,24 @@ export type Department = {
   is_active: boolean;
 };
 
+export type Job = {
+  id: string;
+  name: string;
+  /** Null for people without pay.view, or no rate set. */
+  hourly_rate: string | null;
+  people: number;
+  is_active: boolean;
+};
+
+export type PersonJob = {
+  job_id: string;
+  name: string;
+  /** Their own rate when set. */
+  hourly_rate: string | null;
+  /** What they are paid: their rate, else the job's. */
+  pay_rate: string | null;
+};
+
 export type Move = {
   id: string;
   user_id: string;

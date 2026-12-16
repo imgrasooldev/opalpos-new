@@ -23,6 +23,7 @@ MODULES: dict[str, tuple[str, list[str]]] = {
     "drawer": ("Cash drawer on a register (start / end, pay in / out)", ["use"]),
     "approvals": ("Manager approval (approve a cashier's action with their own PIN)", ["give"]),
     "timecards": ("Timecards (edit = fix clock times)", ["view", "edit"]),
+    "pay": ("Pay rates (see and set hourly wages and shift pay)", ["view", "edit"]),
     "users": ("Users", ["view", "add", "edit", "delete"]),
     "roles": ("Roles", ["view", "add", "edit", "delete"]),
     "branches": ("Locations", ["add", "edit"]),

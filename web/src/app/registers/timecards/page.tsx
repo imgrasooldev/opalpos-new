@@ -8,10 +8,16 @@ import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { money } from "@/lib/catalog";
 import { dateTime, localInput, type TimeEntry } from "@/lib/registers";
 
 type Option = { id: string; name: string };
-type Page = { items: TimeEntry[]; total_hours: string };
+type Page = {
+  items: TimeEntry[];
+  total_hours: string;
+  /** Null for people without pay.view. */
+  total_pay: string | null;
+};
 
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
@@ -31,6 +37,7 @@ export default function TimecardsPage() {
   const [version, setVersion] = useState(0);
   const allowed = can(me, "timecards.view");
   const canFix = can(me, "timecards.edit");
+  const showPay = page?.total_pay !== null && page?.total_pay !== undefined;
 
   useEffect(() => {
     if (!me || !allowed) return;
@@ -59,7 +66,9 @@ export default function TimecardsPage() {
     if (from) query.set("date_from", from);
     if (to) query.set("date_to", to);
     request<Page>("GET", `timecards?${query}`).then(
-      ({ data }) => active && setPage(data ?? { items: [], total_hours: "0" }),
+      ({ data }) =>
+        active &&
+        setPage(data ?? { items: [], total_hours: "0", total_pay: null }),
     );
     return () => {
       active = false;
@@ -99,7 +108,11 @@ export default function TimecardsPage() {
         <Card
           flush
           title={
-            page ? `${Number(page.total_hours).toFixed(2)} hours` : "Timecards"
+            page
+              ? `${Number(page.total_hours).toFixed(2)} hours${
+                  page.total_pay !== null ? ` · ${money(page.total_pay)}` : ""
+                }`
+              : "Timecards"
           }
           subtitle={
             page
@@ -163,7 +176,9 @@ export default function TimecardsPage() {
                   <th className="px-4 py-3">Location</th>
                   <th className="px-4 py-3">Clock in</th>
                   <th className="px-4 py-3">Clock out</th>
+                  <th className="px-4 py-3">Job</th>
                   <th className="px-4 py-3 text-right">Hours</th>
+                  {showPay && <th className="px-4 py-3 text-right">Pay</th>}
                   <th className="px-6 py-3 text-right">Action</th>
                 </tr>
               </thead>
@@ -171,7 +186,7 @@ export default function TimecardsPage() {
                 {!page &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
-                      <td colSpan={6} className="px-6 py-3">
+                      <td colSpan={showPay ? 8 : 7} className="px-6 py-3">
                         <div className="h-8 animate-pulse rounded-lg bg-slate-100" />
                       </td>
                     </tr>
@@ -179,7 +194,7 @@ export default function TimecardsPage() {
                 {page?.items.length === 0 && (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={showPay ? 8 : 7}
                       className="px-6 py-10 text-center text-muted"
                     >
                       No shifts. Staff clock in on a register (Registers → This
@@ -213,9 +228,22 @@ export default function TimecardsPage() {
                         </span>
                       )}
                     </td>
+                    <td className="px-4 py-3 text-xs">
+                      {e.job_name ?? <span className="text-slate-300">—</span>}
+                      {e.hourly_rate && (
+                        <span className="block text-muted">
+                          {money(e.hourly_rate)}/hr
+                        </span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       {e.hours ? Number(e.hours).toFixed(2) : "—"}
                     </td>
+                    {showPay && (
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums text-navy">
+                        {e.pay ? money(e.pay) : "—"}
+                      </td>
+                    )}
                     <td className="px-6 py-3">
                       {canFix && (
                         <div className="flex justify-end gap-2">

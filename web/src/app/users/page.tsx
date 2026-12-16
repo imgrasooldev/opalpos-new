@@ -9,8 +9,10 @@ import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop, type Me } from "@/components/shop-shell";
+import { PersonJobsDialog } from "@/components/person-jobs-dialog";
 import { TransferDialog } from "@/components/transfer-dialog";
-import type { Department } from "@/lib/staff";
+import { money } from "@/lib/catalog";
+import type { Department, Job, PersonJob } from "@/lib/staff";
 import type { Role } from "@/lib/team";
 
 type Person = { id: string; name: string };
@@ -32,6 +34,7 @@ type User = {
   home_branch_id: string | null;
   department_id: string | null;
   department_name: string | null;
+  jobs: PersonJob[];
   is_active: boolean;
   last_login_at: string | null;
 };
@@ -61,6 +64,8 @@ export default function UsersPage() {
   const [places, setPlaces] = useState<Place[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [moving, setMoving] = useState<User | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobsFor, setJobsFor] = useState<User | null>(null);
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
@@ -72,8 +77,12 @@ export default function UsersPage() {
       request<Role[]>("GET", "team/roles"),
       request<Person[]>("GET", "team/admins"),
     ]);
-    const deptList = await request<Department[]>("GET", "departments");
+    const [deptList, jobList] = await Promise.all([
+      request<Department[]>("GET", "departments"),
+      request<Job[]>("GET", "jobs"),
+    ]);
     setDepartments(deptList.data ?? []);
+    setJobs(jobList.data ?? []);
     setUsers(list.data ?? []);
     setRoles(roleList.data ?? []);
     setAdmins(adminList.data ?? []);
@@ -88,8 +97,10 @@ export default function UsersPage() {
       request<Person[]>("GET", "team/admins"),
       request<Place[]>("GET", "branches"),
       request<Department[]>("GET", "departments"),
-    ]).then(([list, roleList, adminList, placeList, deptList]) => {
+      request<Job[]>("GET", "jobs"),
+    ]).then(([list, roleList, adminList, placeList, deptList, jobList]) => {
       if (!active) return;
+      setJobs(jobList.data ?? []);
       setPlaces(placeList.data ?? []);
       setDepartments(deptList.data ?? []);
       setUsers(list.data ?? []);
@@ -233,6 +244,7 @@ export default function UsersPage() {
                   <th className="px-4 py-3 text-right">Sales commission (%)</th>
                   <th className="px-4 py-3">Assigned admin</th>
                   <th className="px-4 py-3">Works at</th>
+                  <th className="px-4 py-3">Jobs</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-6 py-3 text-right">Action</th>
                 </tr>
@@ -241,7 +253,7 @@ export default function UsersPage() {
                 {!shown &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
-                      <td colSpan={9} className="px-6 py-3">
+                      <td colSpan={10} className="px-6 py-3">
                         <div className="h-8 animate-pulse rounded-lg bg-slate-100" />
                       </td>
                     </tr>
@@ -249,7 +261,7 @@ export default function UsersPage() {
                 {shown?.length === 0 && (
                   <tr>
                     <td
-                      colSpan={9}
+                      colSpan={10}
                       className="px-6 py-10 text-center text-muted"
                     >
                       {needle
@@ -338,6 +350,30 @@ export default function UsersPage() {
                             .join(", ")
                         )}
                       </td>
+                      <td className="min-w-32 px-4 py-3 text-xs">
+                        {user.jobs.map((j) => (
+                          <p key={j.job_id} className="text-navy">
+                            {j.name}
+                            {j.pay_rate && (
+                              <span className="text-muted">
+                                {" "}
+                                · {money(j.pay_rate)}/hr
+                              </span>
+                            )}
+                          </p>
+                        ))}
+                        {canEdit && (
+                          <button
+                            onClick={() => setJobsFor(user)}
+                            className="font-semibold text-accent hover:underline"
+                          >
+                            {user.jobs.length ? "Change" : "Set jobs"}
+                          </button>
+                        )}
+                        {!canEdit && user.jobs.length === 0 && (
+                          <span className="text-slate-300">—</span>
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         {canEdit && !user.is_owner && !self ? (
                           <button
@@ -408,6 +444,19 @@ export default function UsersPage() {
             </table>
           </div>
         </Card>
+      )}
+
+      {jobsFor && (
+        <PersonJobsDialog
+          person={jobsFor}
+          jobs={jobs}
+          onClose={() => setJobsFor(null)}
+          onSaved={async () => {
+            feedback.toast(`${jobsFor.name}'s jobs saved`);
+            setJobsFor(null);
+            await load();
+          }}
+        />
       )}
 
       {moving && (

@@ -86,11 +86,16 @@ export default function RegisterPage() {
     };
   }, []);
 
+  const [jobId, setJobId] = useState("");
+
   async function clock(action: "in" | "out") {
     const result = await call<{
       clock: Here["clock"];
       ended_elsewhere: string | null;
-    }>("POST", "/api/shop/register/clock", { action });
+    }>("POST", "/api/shop/register/clock", {
+      action,
+      job_id: action === "in" ? jobId || null : null,
+    });
     if (!result.data) {
       feedback.toast(result.error ?? "Couldn't clock you", "error");
       return;
@@ -249,11 +254,34 @@ export default function RegisterPage() {
                     <p className="font-semibold text-navy">{me?.name}</p>
                     <p className="text-xs text-muted">
                       {here.clock.clocked_in
-                        ? `Clocked in at ${here.clock.branch_name} since ${dateTime(here.clock.since)}`
+                        ? `Clocked in${here.clock.job_name ? ` as ${here.clock.job_name}` : ""} at ${here.clock.branch_name} since ${dateTime(here.clock.since)}`
                         : "Not clocked in"}
                     </p>
                   </div>
                 </div>
+                {here.jobs.length > 1 &&
+                  !(
+                    here.clock.clocked_in &&
+                    here.clock.branch_name === device.branch_name
+                  ) && (
+                    <label className="block text-xs font-semibold text-muted">
+                      Job
+                      <select
+                        value={jobId}
+                        onChange={(e) => setJobId(e.target.value)}
+                        className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy"
+                      >
+                        <option value="">
+                          Pick the job you&apos;re working
+                        </option>
+                        {here.jobs.map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                 {here.clock.clocked_in &&
                 here.clock.branch_name === device.branch_name ? (
                   <button
@@ -265,7 +293,9 @@ export default function RegisterPage() {
                 ) : (
                   <button
                     onClick={() => clock("in")}
-                    disabled={!here.allowed_here}
+                    disabled={
+                      !here.allowed_here || (here.jobs.length > 1 && !jobId)
+                    }
                     className="h-11 w-full rounded-xl bg-accent text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-40"
                   >
                     {here.clock.clocked_in

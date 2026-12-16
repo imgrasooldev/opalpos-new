@@ -97,6 +97,9 @@ class TimeEntry(IdMixin, TimestampMixin, AdminTempMixin, Base):
     register_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("registers.id", ondelete="SET NULL"))
     # The department they worked in on this shift (kept as it was, even after a transfer).
     department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"))
+    # The job worked on this shift and its hourly pay at clock-in (kept, so pay changes don't rewrite it).
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
+    hourly_rate: Mapped[Decimal | None] = mapped_column(MONEY)
     # = user_id while clocked in, NULL after: one open shift per person.
     open_user_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
     clock_in: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

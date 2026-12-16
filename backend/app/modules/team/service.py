@@ -27,6 +27,7 @@ from app.modules.business.models import Branch
 from app.modules.notifications.models import Notification
 from app.modules.registers.models import UserBranch
 from app.modules.registers.service import branch_ids_for, set_user_branches
+from app.modules.staff.jobs import forget_person, jobs_of
 from app.modules.staff.models import Department, StaffMove
 from app.modules.staff.service import department_staff_of
 from app.modules.support.models import Ticket, TicketMessage
@@ -191,7 +192,8 @@ async def list_users(session: AsyncSession, actor: User) -> list[UserRow]:
     admins = await _admins_of(session, [u.id for u in users])
     places = await branch_ids_for(session, [u.id for u in users])
     departments = await _department_names(session, actor.business_id)
-    return [
+    work = await jobs_of(session, actor, [u.id for u in users])
+    rows = [
         _row(
             u,
             roles.get(u.role_id) if u.role_id else None,
@@ -201,6 +203,9 @@ async def list_users(session: AsyncSession, actor: User) -> list[UserRow]:
         )
         for u in users
     ]
+    for row in rows:
+        row.jobs = work.get(row.id, [])
+    return rows
 
 
 async def _department_names(session: AsyncSession, business_id: uuid.UUID) -> dict[uuid.UUID, str]:
@@ -210,10 +215,12 @@ async def _department_names(session: AsyncSession, business_id: uuid.UUID) -> di
     return {i: n for i, n in rows.all()}
 
 
-async def _one_row(session: AsyncSession, user: User, role: BusinessRole | None) -> UserRow:
+async def _one_row(session: AsyncSession, actor: User, user: User, role: BusinessRole | None) -> UserRow:
     admins = (await _admins_of(session, [user.id])).get(user.id, [])
     places = (await branch_ids_for(session, [user.id])).get(user.id, [])
-    return _row(user, role, admins, places, await _department_names(session, user.business_id))
+    row = _row(user, role, admins, places, await _department_names(session, user.business_id))
+    row.jobs = (await jobs_of(session, actor, [user.id])).get(user.id, [])
+    return row
 
 
 def _row(
@@ -359,7 +366,7 @@ async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserR
     if data.home_branch_id:
         await _place(session, actor, user, data)
     await session.commit()
-    return await _one_row(session, user, role)
+    return await _one_row(session, actor, user, role)
 
 
 async def _place(session: AsyncSession, actor: User, user: User, data: UserIn) -> None:
@@ -457,7 +464,7 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
             await _sign_out(session, user)
         user.is_active = data.is_active
     await session.commit()
-    return await _one_row(session, user, role)
+    return await _one_row(session, actor, user, role)
 
 
 async def delete_user(session: AsyncSession, actor: User, user_id: uuid.UUID) -> None:
@@ -476,6 +483,7 @@ async def delete_user(session: AsyncSession, actor: User, user_id: uuid.UUID) ->
     )
     await session.execute(delete(UserBranch).where(UserBranch.user_id == user.id))
     await session.execute(delete(StaffMove).where(StaffMove.user_id == user.id))
+    await forget_person(session, user.id)
     await session.execute(update(StaffMove).where(StaffMove.by_id == user.id).values(by_id=None))
     await session.execute(update(Department).where(Department.manager_id == user.id).values(manager_id=None))
     await session.execute(delete(Notification).where(Notification.user_id == user.id))

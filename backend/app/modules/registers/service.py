@@ -28,6 +28,7 @@ from app.modules.registers.schemas import (
     DrawerPage,
     DrawerStart,
     Here,
+    JobPick,
     OpenDrawer,
     Paired,
     PairIn,
@@ -38,6 +39,7 @@ from app.modules.registers.schemas import (
     TimeEntryPage,
     TimeEntryUpdate,
 )
+from app.modules.staff.jobs import choices_for
 from app.modules.team.permissions import can
 
 MAX_REGISTERS = 50
@@ -390,8 +392,14 @@ async def _clock_state(session: AsyncSession, user: User) -> ClockState:
     if entry is None:
         return ClockState(clocked_in=False, since=None, branch_name=None)
     branch = await session.get(Branch, entry.branch_id)
+    from app.modules.staff.models import Job
+
+    job = await session.get(Job, entry.job_id) if entry.job_id else None
     return ClockState(
-        clocked_in=True, since=_as_utc(entry.clock_in), branch_name=branch.name if branch else None
+        clocked_in=True,
+        since=_as_utc(entry.clock_in),
+        branch_name=branch.name if branch else None,
+        job_name=job.name if job else None,
     )
 
 
@@ -413,6 +421,7 @@ async def here(
         allowed_here=await works_at(session, user, register.branch_id),
         can_use_drawer=await can(session, user, "drawer.use"),
         clock=await _clock_state(session, user),
+        jobs=[JobPick(id=c.id, name=c.name) for c in await choices_for(session, user)],
     )
 
 
@@ -513,7 +522,9 @@ async def end_drawer(session: AsyncSession, user: User, token: str | None, data:
     return await drawer_detail(session, user, drawer.id)
 
 
-async def clock(session: AsyncSession, user: User, token: str | None, action: str) -> ClockResult:
+async def clock(
+    session: AsyncSession, user: User, token: str | None, action: str, job_id: uuid.UUID | None = None
+) -> ClockResult:
     register = await device_register(session, user, token)
     now = datetime.now(UTC)
     current = await session.scalar(select(TimeEntry).where(TimeEntry.open_user_id == user.id))
@@ -526,9 +537,12 @@ async def clock(session: AsyncSession, user: User, token: str | None, action: st
     else:
         if not await works_at(session, user, register.branch_id):
             raise AppError(403, "not_this_location", "You aren't set up to work at this location.")
+        if current is not None and current.branch_id == register.branch_id:
+            raise AppError(409, "clocked_in", "You're already clocked in here.")
+        from app.modules.staff.jobs import pick_for_clock_in
+
+        job, rate = await pick_for_clock_in(session, user, job_id)
         if current is not None:
-            if current.branch_id == register.branch_id:
-                raise AppError(409, "clocked_in", "You're already clocked in here.")
             # Moved to another store mid-day: the shift there ends now, a new one starts here.
             other = await session.get(Branch, current.branch_id)
             ended_elsewhere = other.name if other else "another location"
@@ -544,6 +558,8 @@ async def clock(session: AsyncSession, user: User, token: str | None, action: st
                 # The register's department, else theirs if it is at this location.
                 department_id=register.department_id
                 or await _home_department_at(session, user, register.branch_id),
+                job_id=job,
+                hourly_rate=rate,
                 open_user_id=user.id,
                 clock_in=now,
             )
@@ -724,6 +740,15 @@ async def list_time_entries(
             select(Branch.id, Branch.name).where(Branch.id.in_({e.branch_id for e in entries}))
         )
     }
+    from app.modules.staff.models import Job
+
+    show_pay = await can(session, actor, "pay.view")
+    job_ids = {e.job_id for e in entries if e.job_id}
+    job_names = (
+        dict((await session.execute(select(Job.id, Job.name).where(Job.id.in_(job_ids)))).all())
+        if job_ids
+        else {}
+    )
     items = [
         TimeEntryOut(
             id=e.id,
@@ -736,11 +761,22 @@ async def list_time_entries(
             hours=_hours(e),
             note=e.note,
             edited=e.edited_by_id is not None,
+            job_name=job_names.get(e.job_id) if e.job_id else None,
+            hourly_rate=e.hourly_rate if show_pay else None,
+            pay=_pay(e) if show_pay else None,
         )
         for e in entries
     ]
     total = sum((i.hours or Decimal(0) for i in items), Decimal(0))
-    return TimeEntryPage(items=items, total_hours=total)
+    total_pay = sum((i.pay or Decimal(0) for i in items), Decimal(0)) if show_pay else None
+    return TimeEntryPage(items=items, total_hours=total, total_pay=total_pay)
+
+
+def _pay(entry: TimeEntry) -> Decimal | None:
+    hours = _hours(entry)
+    if hours is None or entry.hourly_rate is None:
+        return None
+    return (hours * entry.hourly_rate).quantize(CENT)
 
 
 async def _entry(session: AsyncSession, actor: User, entry_id: uuid.UUID) -> TimeEntry:

@@ -62,6 +62,9 @@ const ALLOWED = [
   /^team\/transfers$/,
   /^team\/transfers\/[0-9a-f-]{36}\/cancel$/,
   /^departments$/,
+  /^jobs$/,
+  /^jobs\/[0-9a-f-]{36}$/,
+  /^team\/users\/[0-9a-f-]{36}\/jobs$/,
   /^departments\/[0-9a-f-]{36}$/,
 ];
 

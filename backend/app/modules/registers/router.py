@@ -118,7 +118,7 @@ async def end_drawer(
 async def clock(
     data: ClockIn, user: CurrentUser, session: SessionDep, token: DeviceToken = None
 ) -> ClockResult:
-    return await service.clock(session, user, token, data.action)
+    return await service.clock(session, user, token, data.action, data.job_id)
 
 
 # ---------- reports ----------

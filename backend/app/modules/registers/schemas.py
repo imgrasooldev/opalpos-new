@@ -63,6 +63,12 @@ class ClockState(BaseModel):
     clocked_in: bool
     since: datetime | None
     branch_name: str | None
+    job_name: str | None = None
+
+
+class JobPick(BaseModel):
+    id: uuid.UUID
+    name: str
 
 
 class Here(BaseModel):
@@ -72,6 +78,8 @@ class Here(BaseModel):
     allowed_here: bool
     can_use_drawer: bool
     clock: ClockState
+    # The jobs they can clock in as; with more than one they pick.
+    jobs: list[JobPick] = []
 
 
 class DrawerStart(BaseModel):
@@ -130,6 +138,8 @@ class DrawerPage(BaseModel):
 
 class ClockIn(BaseModel):
     action: Literal["in", "out"]
+    # Which of their jobs; needed when they have more than one (409 pick_job).
+    job_id: uuid.UUID | None = None
 
 
 class ClockResult(BaseModel):
@@ -149,11 +159,16 @@ class TimeEntryOut(BaseModel):
     hours: Decimal | None
     note: str | None
     edited: bool
+    job_name: str | None = None
+    # Rate and pay only for people with pay.view.
+    hourly_rate: Decimal | None = None
+    pay: Decimal | None = None
 
 
 class TimeEntryPage(BaseModel):
     items: list[TimeEntryOut]
     total_hours: Decimal
+    total_pay: Decimal | None = None
 
 
 class TimeEntryUpdate(BaseModel):
