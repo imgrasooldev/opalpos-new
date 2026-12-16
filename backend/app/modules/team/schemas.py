@@ -55,6 +55,9 @@ class UserIn(BaseModel):
     admin_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
     # Locations this person may work at; empty = every location.
     branch_ids: list[uuid.UUID] = Field(default_factory=list, max_length=100)
+    # Where they normally work; later changes go through a transfer (kept as history).
+    home_branch_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
 
 
 class UserUpdate(BaseModel):
@@ -86,6 +89,9 @@ class UserRow(BaseModel):
     commission_percent: Decimal | None
     admins: list[PersonRef]
     branch_ids: list[uuid.UUID] = []
+    home_branch_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
+    department_name: str | None = None
     is_active: bool
     last_login_at: datetime | None
 

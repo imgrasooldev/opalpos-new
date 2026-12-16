@@ -5,13 +5,14 @@ import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
-import { SaveButton, SelectInput, TextInput } from "@/components/form-bits";
+import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { SettingsFrame } from "@/components/settings-frame";
 import { can, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
 import { dateTime, type Register } from "@/lib/registers";
+import type { Department } from "@/lib/staff";
 
 type Place = { id: string; name: string; is_active: boolean };
 
@@ -24,6 +25,7 @@ export default function RegistersPage() {
   const feedback = useFeedback();
   const [registers, setRegisters] = useState<Register[] | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [editing, setEditing] = useState<Register | "new" | null>(null);
   const [code, setCode] = useState<Register | null>(null);
   const canView = can(me, "registers.view");
@@ -40,10 +42,12 @@ export default function RegistersPage() {
     Promise.all([
       request<Register[]>("GET", "registers"),
       request<Place[]>("GET", "branches"),
-    ]).then(([list, placeList]) => {
+      request<Department[]>("GET", "departments"),
+    ]).then(([list, placeList, deptList]) => {
       if (!active) return;
       setRegisters(list.data ?? []);
       setPlaces(placeList.data ?? []);
+      setDepartments(deptList.data ?? []);
     });
     return () => {
       active = false;
@@ -190,6 +194,11 @@ export default function RegistersPage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-semibold text-navy">
                           {r.name}
+                          {r.department_name && (
+                            <span className="ml-2 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                              {r.department_name}
+                            </span>
+                          )}
                         </p>
                         <p className="truncate text-xs text-muted">
                           {!r.is_active
@@ -275,6 +284,7 @@ export default function RegistersPage() {
         <RegisterDialog
           register={editing === "new" ? null : editing}
           places={places}
+          departments={departments}
           onClose={() => setEditing(null)}
           save={(body) =>
             editing === "new"
@@ -305,21 +315,32 @@ function useEscape(onClose: () => void) {
 function RegisterDialog({
   register,
   places,
+  departments,
   onClose,
   save,
   onSaved,
 }: {
   register: Register | null;
   places: Place[];
+  departments: Department[];
   onClose: () => void;
   save: (body: {
     name: string;
     branch_id: string;
+    department_id: string | null;
   }) => Promise<{ data: Register | null; error: string | null }>;
   onSaved: (saved: Register) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [branchId, setBranchId] = useState(
+    register?.branch_id ?? places.find((p) => p.is_active)?.id ?? "",
+  );
+  const choices = departments.filter(
+    (d) =>
+      d.branch_id === branchId &&
+      (d.is_active || d.id === register?.department_id),
+  );
   useEscape(onClose);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -329,7 +350,8 @@ function RegisterDialog({
     setError(null);
     const { data, error: failed } = await save({
       name: String(form.get("name") ?? "").trim(),
-      branch_id: String(form.get("branch_id") ?? ""),
+      branch_id: branchId,
+      department_id: String(form.get("department_id") ?? "") || null,
     });
     setBusy(false);
     if (failed || !data) {
@@ -370,17 +392,40 @@ function RegisterDialog({
           autoFocus
           placeholder="e.g. Front counter"
         />
-        <SelectInput
-          label="Location"
-          name="branch_id"
-          required
-          defaultValue={
-            register?.branch_id ?? places.find((p) => p.is_active)?.id
-          }
-          options={places
-            .filter((p) => p.is_active || p.id === register?.branch_id)
-            .map((p): [string, string] => [p.id, p.name])}
-        />
+        <label className="block text-sm font-semibold text-navy">
+          Location
+          <select
+            value={branchId}
+            onChange={(e) => setBranchId(e.target.value)}
+            className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent"
+          >
+            {places
+              .filter((p) => p.is_active || p.id === register?.branch_id)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        {choices.length > 0 && (
+          <label className="block text-sm font-semibold text-navy">
+            Department
+            <select
+              key={branchId}
+              name="department_id"
+              defaultValue={register?.department_id ?? ""}
+              className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent"
+            >
+              <option value="">Whole location</option>
+              {choices.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!register && (
           <p className="text-xs text-muted">
             You get a pairing code next. Type it on the device to make it this

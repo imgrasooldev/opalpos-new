@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
@@ -8,6 +9,8 @@ import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop, type Me } from "@/components/shop-shell";
+import { TransferDialog } from "@/components/transfer-dialog";
+import type { Department } from "@/lib/staff";
 import type { Role } from "@/lib/team";
 
 type Person = { id: string; name: string };
@@ -26,6 +29,9 @@ type User = {
   admins: Person[];
   /** Locations they may work at; empty = every location. */
   branch_ids: string[];
+  home_branch_id: string | null;
+  department_id: string | null;
+  department_name: string | null;
   is_active: boolean;
   last_login_at: string | null;
 };
@@ -53,6 +59,8 @@ export default function UsersPage() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [admins, setAdmins] = useState<Person[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [moving, setMoving] = useState<User | null>(null);
   const [editing, setEditing] = useState<User | "new" | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | "active" | "inactive">("all");
@@ -64,6 +72,8 @@ export default function UsersPage() {
       request<Role[]>("GET", "team/roles"),
       request<Person[]>("GET", "team/admins"),
     ]);
+    const deptList = await request<Department[]>("GET", "departments");
+    setDepartments(deptList.data ?? []);
     setUsers(list.data ?? []);
     setRoles(roleList.data ?? []);
     setAdmins(adminList.data ?? []);
@@ -77,9 +87,11 @@ export default function UsersPage() {
       request<Role[]>("GET", "team/roles"),
       request<Person[]>("GET", "team/admins"),
       request<Place[]>("GET", "branches"),
-    ]).then(([list, roleList, adminList, placeList]) => {
+      request<Department[]>("GET", "departments"),
+    ]).then(([list, roleList, adminList, placeList, deptList]) => {
       if (!active) return;
       setPlaces(placeList.data ?? []);
+      setDepartments(deptList.data ?? []);
       setUsers(list.data ?? []);
       setRoles(roleList.data ?? []);
       setAdmins(adminList.data ?? []);
@@ -220,7 +232,7 @@ export default function UsersPage() {
                   <th className="px-4 py-3">Email</th>
                   <th className="px-4 py-3 text-right">Sales commission (%)</th>
                   <th className="px-4 py-3">Assigned admin</th>
-                  <th className="px-4 py-3">Locations</th>
+                  <th className="px-4 py-3">Works at</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-6 py-3 text-right">Action</th>
                 </tr>
@@ -308,7 +320,15 @@ export default function UsersPage() {
                           <span className="text-slate-300">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-xs">
+                      <td className="min-w-40 px-4 py-3 text-xs">
+                        {user.home_branch_id && (
+                          <p className="font-semibold text-navy">
+                            {places.find((p) => p.id === user.home_branch_id)
+                              ?.name ?? "Home"}
+                            {user.department_name &&
+                              ` · ${user.department_name}`}
+                          </p>
+                        )}
                         {user.branch_ids.length === 0 ? (
                           <span className="text-muted">All</span>
                         ) : (
@@ -355,6 +375,22 @@ export default function UsersPage() {
                               Edit
                             </button>
                           )}
+                          {canEdit && !user.is_owner && user.is_active && (
+                            <button
+                              onClick={() => setMoving(user)}
+                              className={`${BUTTON} text-navy`}
+                            >
+                              Transfer
+                            </button>
+                          )}
+                          {!user.is_owner && (
+                            <Link
+                              href={`/users/transfers?user=${user.id}`}
+                              className={`${BUTTON} text-navy`}
+                            >
+                              History
+                            </Link>
+                          )}
                           {canDelete && !user.is_owner && !self && (
                             <button
                               onClick={() => remove(user)}
@@ -374,6 +410,24 @@ export default function UsersPage() {
         </Card>
       )}
 
+      {moving && (
+        <TransferDialog
+          person={moving}
+          places={places}
+          departments={departments}
+          onClose={() => setMoving(null)}
+          onDone={async (move) => {
+            setMoving(null);
+            feedback.toast(
+              move.status === "done"
+                ? `${move.user_name} now works at ${move.to_place}`
+                : `${move.user_name}'s transfer is scheduled`,
+            );
+            await load();
+          }}
+        />
+      )}
+
       {editing && me && (
         <UserDialog
           me={me}
@@ -381,6 +435,7 @@ export default function UsersPage() {
           roles={roles}
           admins={admins}
           places={places}
+          departments={departments}
           onClose={() => setEditing(null)}
           onSaved={async (message) => {
             setEditing(null);
@@ -404,6 +459,7 @@ function UserDialog({
   roles,
   admins,
   places,
+  departments,
   onClose,
   onSaved,
   save,
@@ -413,6 +469,7 @@ function UserDialog({
   roles: Role[];
   admins: Person[];
   places: Place[];
+  departments: Department[];
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
   save: (body: Record<string, unknown>) => Promise<{ error: string | null }>;
@@ -426,6 +483,7 @@ function UserDialog({
     user?.admins.map((a) => a.id) ?? [],
   );
   const [worksAt, setWorksAt] = useState<string[]>(user?.branch_ids ?? []);
+  const [home, setHome] = useState("");
   const self = user?.id === me.id;
   // Only these fields when someone edits their own account without users.edit, or edits the owner.
   const limited = Boolean(user?.is_owner) || (self && !can(me, "users.edit"));
@@ -457,6 +515,12 @@ function UserDialog({
       body.commission_percent = text("commission") || null;
       body.admin_ids = pinLogin ? assigned : [];
       body.branch_ids = worksAt;
+      if (!user && home) {
+        body.home_branch_id = home;
+        body.department_id = text("department_id") || null;
+        if (worksAt.length > 0 && !worksAt.includes(home))
+          body.branch_ids = [...worksAt, home];
+      }
       if (user && !self) body.is_active = form.get("is_active") === "on";
     }
     setBusy(true);
@@ -692,6 +756,53 @@ function UserDialog({
                   );
                 })}
             </div>
+          </fieldset>
+        )}
+
+        {!user && !limited && (
+          <fieldset className="grid gap-3 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+            <legend className="px-1 text-xs font-semibold text-muted">
+              Home location (optional)
+            </legend>
+            <label className="block text-xs font-semibold text-muted">
+              Location
+              <select
+                value={home}
+                onChange={(e) => setHome(e.target.value)}
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy"
+              >
+                <option value="">Not set</option>
+                {places
+                  .filter((p) => p.is_active)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="block text-xs font-semibold text-muted">
+              Department
+              <select
+                key={home}
+                name="department_id"
+                disabled={!home}
+                className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy disabled:bg-slate-50"
+              >
+                <option value="">No department</option>
+                {departments
+                  .filter((d) => d.branch_id === home && d.is_active)
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <p className="text-xs text-slate-400 sm:col-span-2">
+              Where they normally work. Change it later with Transfer, which
+              keeps a history.
+            </p>
           </fieldset>
         )}
 

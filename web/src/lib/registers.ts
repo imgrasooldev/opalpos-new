@@ -13,6 +13,8 @@ export type Register = {
   name: string;
   branch_id: string;
   branch_name: string;
+  department_id: string | null;
+  department_name: string | null;
   is_active: boolean;
   paired: boolean;
   device_name: string | null;

@@ -25,6 +25,7 @@ class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     )
     branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(60))
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"))
     # One-time code typed on a device to make it this register (sha256; expires).
     pair_code_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     pair_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -88,6 +89,8 @@ class TimeEntry(IdMixin, TimestampMixin, AdminTempMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
     register_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("registers.id", ondelete="SET NULL"))
+    # The department they worked in on this shift (kept as it was, even after a transfer).
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"))
     # = user_id while clocked in, NULL after: one open shift per person.
     open_user_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
     clock_in: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

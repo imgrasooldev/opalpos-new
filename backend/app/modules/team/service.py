@@ -23,9 +23,12 @@ from app.core.errors import AppError
 from app.core.security import hash_password
 from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.billing.service import check_limit
+from app.modules.business.models import Branch
 from app.modules.notifications.models import Notification
 from app.modules.registers.models import UserBranch
 from app.modules.registers.service import branch_ids_for, set_user_branches
+from app.modules.staff.models import Department, StaffMove
+from app.modules.staff.service import department_staff_of
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 from app.modules.team.permissions import ALL_PERMISSIONS, permissions_of
@@ -187,20 +190,38 @@ async def list_users(session: AsyncSession, actor: User) -> list[UserRow]:
     }
     admins = await _admins_of(session, [u.id for u in users])
     places = await branch_ids_for(session, [u.id for u in users])
+    departments = await _department_names(session, actor.business_id)
     return [
-        _row(u, roles.get(u.role_id) if u.role_id else None, admins.get(u.id, []), places.get(u.id, []))
+        _row(
+            u,
+            roles.get(u.role_id) if u.role_id else None,
+            admins.get(u.id, []),
+            places.get(u.id, []),
+            departments,
+        )
         for u in users
     ]
+
+
+async def _department_names(session: AsyncSession, business_id: uuid.UUID) -> dict[uuid.UUID, str]:
+    rows = await session.execute(
+        select(Department.id, Department.name).where(Department.business_id == business_id)
+    )
+    return {i: n for i, n in rows.all()}
 
 
 async def _one_row(session: AsyncSession, user: User, role: BusinessRole | None) -> UserRow:
     admins = (await _admins_of(session, [user.id])).get(user.id, [])
     places = (await branch_ids_for(session, [user.id])).get(user.id, [])
-    return _row(user, role, admins, places)
+    return _row(user, role, admins, places, await _department_names(session, user.business_id))
 
 
 def _row(
-    user: User, role: BusinessRole | None, admins: list[PersonRef], branch_ids: list[uuid.UUID]
+    user: User,
+    role: BusinessRole | None,
+    admins: list[PersonRef],
+    branch_ids: list[uuid.UUID],
+    departments: dict[uuid.UUID, str],
 ) -> UserRow:
     owner = user.role == Role.Owner
     return UserRow(
@@ -217,6 +238,9 @@ def _row(
         commission_percent=user.commission_percent,
         admins=admins,
         branch_ids=[] if owner else sorted(branch_ids, key=str),
+        home_branch_id=user.home_branch_id,
+        department_id=user.department_id,
+        department_name=departments.get(user.department_id) if user.department_id else None,
         is_active=user.is_active,
         last_login_at=user.last_login_at,
     )
@@ -332,8 +356,41 @@ async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserR
         await _set_pin(session, user, data.pin)
     await _set_admins(session, actor, user, data.admin_ids)
     await set_user_branches(session, actor.business_id, user, data.branch_ids)
+    if data.home_branch_id:
+        await _place(session, actor, user, data)
     await session.commit()
     return await _one_row(session, user, role)
+
+
+async def _place(session: AsyncSession, actor: User, user: User, data: UserIn) -> None:
+    """A new person's home location and department, recorded as the first line of their history."""
+    from app.modules.staff.service import today_for
+
+    assert data.home_branch_id is not None
+    if data.branch_ids and data.home_branch_id not in data.branch_ids:
+        raise AppError(422, "bad_home", "Their home location must be one of the locations they work at.")
+    branch = await session.get(Branch, data.home_branch_id)
+    if branch is None or branch.business_id != actor.business_id:
+        raise AppError(422, "bad_branch", "Pick one of your locations.")
+    if data.department_id:
+        department = await session.get(Department, data.department_id)
+        if department is None or department.branch_id != branch.id or not department.is_active:
+            raise AppError(422, "bad_department", "Pick an open department of their home location.")
+    user.home_branch_id = branch.id
+    user.department_id = data.department_id
+    session.add(
+        StaffMove(
+            business_id=actor.business_id,
+            user_id=user.id,
+            to_branch_id=branch.id,
+            to_department_id=data.department_id,
+            effective_on=await today_for(session, actor.business_id),
+            status="done",
+            reason="Joined the team",
+            by_id=actor.id,
+            applied_at=datetime.now(UTC),
+        )
+    )
 
 
 async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, data: UserUpdate) -> UserRow:
@@ -418,6 +475,9 @@ async def delete_user(session: AsyncSession, actor: User, user_id: uuid.UUID) ->
         delete(RefreshToken).where(or_(RefreshToken.user_id == user.id, RefreshToken.via_user_id == user.id))
     )
     await session.execute(delete(UserBranch).where(UserBranch.user_id == user.id))
+    await session.execute(delete(StaffMove).where(StaffMove.user_id == user.id))
+    await session.execute(update(StaffMove).where(StaffMove.by_id == user.id).values(by_id=None))
+    await session.execute(update(Department).where(Department.manager_id == user.id).values(manager_id=None))
     await session.execute(delete(Notification).where(Notification.user_id == user.id))
     await session.execute(update(Ticket).where(Ticket.created_by_id == user.id).values(created_by_id=None))
     await session.execute(update(TicketMessage).where(TicketMessage.user_id == user.id).values(user_id=None))
@@ -462,6 +522,8 @@ async def pin_target(
             select(UserAdmin.user_id).where(UserAdmin.user_id == person.id, UserAdmin.admin_id == admin.id)
         )
         is not None
+        # A department's manager can let that department's staff switch in on their device.
+        or await department_staff_of(session, admin.id, person)
     )
     if person is None or not allowed:
         raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this device.")

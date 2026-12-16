@@ -26,11 +26,14 @@ from app.modules.privacy.models import DataRequest
 from app.modules.referrals.models import Referral, ReferralCode
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
 from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranch
+from app.modules.staff.models import Department, StaffMove
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
 
 __all__ = [
     "DataRequest",
+    "Department",
+    "StaffMove",
     "ChangelogEntry",
     "ChangelogSeen",
     "NpsResponse",

@@ -70,6 +70,16 @@ function navFor(me: Me | null): NavSection[] {
       icon: "key" as const,
       href: "/users/roles",
     },
+    can(me, "users.view") && {
+      label: "Departments",
+      icon: "layers" as const,
+      href: "/users/departments",
+    },
+    can(me, "users.view") && {
+      label: "Transfers",
+      icon: "history" as const,
+      href: "/users/transfers",
+    },
   ].filter((item) => item !== false);
   const store: NavItem[] = [];
   if (can(me, "products.view")) {

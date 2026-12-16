@@ -47,6 +47,9 @@ class User(IdMixin, TimestampMixin, Base):
         ForeignKey("business_roles.id", ondelete="SET NULL"), index=True
     )
     commission_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    # Where they normally work (their home location and department); changed by a transfer.
+    home_branch_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("branches.id", ondelete="SET NULL"))
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("departments.id", ondelete="SET NULL"))
     # Wrong PINs typed on devices this user opened; too many locks the PIN pad for a while.
     pin_failures: Mapped[int] = mapped_column(default=0, server_default="0")
     pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -179,6 +179,20 @@ async def _register_rows(session: AsyncSession, registers: list[Register]) -> li
     }
     moves = await _moves(session, [d.id for d in drawers.values()])
     names = await _names(session, {d.opened_by_id for d in drawers.values()})
+    from app.modules.staff.models import Department
+
+    dept_ids = {r.department_id for r in registers if r.department_id}
+    departments = (
+        dict(
+            (
+                await session.execute(
+                    select(Department.id, Department.name).where(Department.id.in_(dept_ids))
+                )
+            ).all()
+        )
+        if dept_ids
+        else {}
+    )
     rows = []
     for r in registers:
         drawer = drawers.get(r.id)
@@ -198,6 +212,8 @@ async def _register_rows(session: AsyncSession, registers: list[Register]) -> li
                 name=r.name,
                 branch_id=r.branch_id,
                 branch_name=branches.get(r.branch_id, ""),
+                department_id=r.department_id,
+                department_name=departments.get(r.department_id) if r.department_id else None,
                 is_active=r.is_active,
                 paired=r.device_token_hash is not None,
                 device_name=r.device_name,
@@ -241,7 +257,13 @@ async def create_register(session: AsyncSession, actor: User, data: RegisterIn) 
     )
     if (count or 0) >= MAX_REGISTERS:
         raise AppError(422, "too_many", f"A business can have up to {MAX_REGISTERS} registers.")
-    register = Register(business_id=actor.business_id, branch_id=branch.id, name=name)
+    if data.department_id:
+        from app.modules.staff.service import check_register_department
+
+        await check_register_department(session, actor.business_id, branch.id, data.department_id)
+    register = Register(
+        business_id=actor.business_id, branch_id=branch.id, name=name, department_id=data.department_id
+    )
     session.add(register)
     code = _new_code(register)
     await session.commit()
@@ -270,6 +292,15 @@ async def update_register(
         if not branch.is_active:
             raise AppError(422, "bad_branch", "This location is closed.")
         register.branch_id = branch.id
+        register.department_id = None  # departments belong to one location
+    if "department_id" in data.model_fields_set:
+        if data.department_id:
+            from app.modules.staff.service import check_register_department
+
+            await check_register_department(
+                session, actor.business_id, register.branch_id, data.department_id
+            )
+        register.department_id = data.department_id
     if data.is_active is not None and data.is_active != register.is_active:
         if not data.is_active:
             if open_drawer:
@@ -479,6 +510,9 @@ async def clock(session: AsyncSession, user: User, token: str | None, action: st
                 user_id=user.id,
                 branch_id=register.branch_id,
                 register_id=register.id,
+                # The register's department, else theirs if it is at this location.
+                department_id=register.department_id
+                or await _home_department_at(session, user, register.branch_id),
                 open_user_id=user.id,
                 clock_in=now,
             )
@@ -489,6 +523,12 @@ async def clock(session: AsyncSession, user: User, token: str | None, action: st
         await session.rollback()
         raise AppError(409, "clocked_in", "You're already clocked in.") from exc
     return ClockResult(clock=await _clock_state(session, user), ended_elsewhere=ended_elsewhere)
+
+
+async def _home_department_at(session: AsyncSession, user: User, branch_id: uuid.UUID) -> uuid.UUID | None:
+    if user.department_id is None or user.home_branch_id != branch_id:
+        return None
+    return user.department_id
 
 
 # ---------- reports (back office) ----------

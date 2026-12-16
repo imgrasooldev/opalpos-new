@@ -94,3 +94,9 @@ def check_alerts() -> str:
 def privacy_tasks() -> str:
     """Delete survey answers and privacy requests past their keep time; remind about requests due soon."""
     return asyncio.run(jobs.run_recorded("privacy_tasks", jobs.privacy_tasks))
+
+
+@celery_app.task
+def staff_transfers() -> str:
+    """Make scheduled staff transfers whose date has come."""
+    return asyncio.run(jobs.run_recorded("staff_transfers", jobs.staff_transfers))

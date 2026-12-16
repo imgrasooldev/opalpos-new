@@ -12,11 +12,14 @@ CashMoved = Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=2)]
 class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     branch_id: uuid.UUID
+    department_id: uuid.UUID | None = None
 
 
 class RegisterUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     branch_id: uuid.UUID | None = None
+    # A department of the register's location, or null for none.
+    department_id: uuid.UUID | None = None
     is_active: bool | None = None
 
 
@@ -33,6 +36,8 @@ class RegisterOut(BaseModel):
     name: str
     branch_id: uuid.UUID
     branch_name: str
+    department_id: uuid.UUID | None = None
+    department_name: str | None = None
     is_active: bool
     paired: bool
     device_name: str | None

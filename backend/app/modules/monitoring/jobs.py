@@ -23,6 +23,7 @@ JOBS: dict[str, tuple[str, int]] = {
     "check_backups": ("Check server backups and the off-site copy", 21600),
     "check_alerts": ("Check the platform and send alerts", 300),
     "privacy_tasks": ("Privacy: old survey answers and requests, due-date reminders", 86400),
+    "staff_transfers": ("Make staff transfers whose date has come", 3600),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -154,3 +155,9 @@ async def privacy_tasks(session: AsyncSession) -> str:
     from app.modules.privacy.service import daily
 
     return await daily(session)
+
+
+async def staff_transfers(session: AsyncSession) -> str:
+    from app.modules.staff.service import apply_due
+
+    return await apply_due(session)
