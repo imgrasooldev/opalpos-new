@@ -109,7 +109,9 @@ async def forgot_password(
         email, code = found
         settings = get_settings()
         link = f"{settings.app_url}/admin/reset-password?{urlencode({'email': email, 'code': code})}"
-        subject, body = shop_emails.reset_code(code, link, settings.password_reset_minutes, admin=True)
+        subject, body = await shop_emails.reset_code(
+            session, code, link, settings.password_reset_minutes, admin=True
+        )
         background.add_task(send_email, email, subject, body)
     return MessageOut(message="If this is an admin email, we sent a code to it.")
 
@@ -160,7 +162,7 @@ async def _signed_in_event(
         )
     )
     if had_logins is not None and await logins.is_new_device(session, event):
-        subject, body = security.new_device_email(admin, event)
+        subject, body = await security.new_device_email(session, admin, event)
         background.add_task(send_email, admin.email, subject, body)
 
 

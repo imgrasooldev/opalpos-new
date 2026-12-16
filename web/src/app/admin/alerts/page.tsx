@@ -25,6 +25,7 @@ type Settings = {
   email_to: string[];
   errors_per_15m: number;
   email_failures_per_30m: number;
+  sms_to: string[];
 };
 type AlertsPage = {
   open: AlertRow[];
@@ -225,6 +226,7 @@ function AlertSettingsCard({
   const [failures, setFailures] = useState(
     String(data.settings.email_failures_per_30m),
   );
+  const [phones, setPhones] = useState((data.settings.sms_to ?? []).join("\n"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -238,6 +240,10 @@ function AlertSettingsCard({
         .filter(Boolean),
       errors_per_15m: Number(errors),
       email_failures_per_30m: Number(failures),
+      sms_to: phones
+        .split(/[\n,]/)
+        .map((p) => p.trim())
+        .filter(Boolean),
     });
     setBusy(false);
     if (error) {
@@ -282,6 +288,17 @@ function AlertSettingsCard({
               value={emails}
               onChange={(event) => setEmails(event.target.value)}
               placeholder="oncall@yourcompany.com"
+              className={input}
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            SMS for critical alerts (site, server, worker or email down), one
+            number per line. Needs Twilio set up (Emails → SMS).
+            <textarea
+              rows={2}
+              value={phones}
+              onChange={(event) => setPhones(event.target.value)}
+              placeholder="(202) 555-0101"
               className={input}
             />
           </label>

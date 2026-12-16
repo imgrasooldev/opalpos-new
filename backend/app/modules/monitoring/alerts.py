@@ -20,10 +20,11 @@ import urllib.request
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import sms
 from app.core.config import get_settings
 from app.core.mailer import send_email
 from app.modules.admin.models import AdminRole, PlatformAdmin
@@ -73,6 +74,19 @@ class AlertSettings(BaseModel):
     email_to: list[EmailStr] = Field(default_factory=list, max_length=20)
     errors_per_15m: int = Field(default=10, ge=1, le=1000)
     email_failures_per_30m: int = Field(default=3, ge=1, le=100)
+    # Phones that get an SMS for critical alerts (app, API, worker or email down) and when they end.
+    sms_to: list[str] = Field(default_factory=list, max_length=10)
+
+    @field_validator("sms_to")
+    @classmethod
+    def phones(cls, values: list[str]) -> list[str]:
+        out = []
+        for value in values:
+            number = sms.normalize(value)
+            if number is None:
+                raise ValueError(f"{value} is not a phone number (US 10 digits, or +country code).")
+            out.append(number)
+        return out
 
 
 async def get_alert_settings(session: AsyncSession) -> AlertSettings:
@@ -93,12 +107,13 @@ async def save_alert_settings(
         row.value = value
         row.updated_by = admin.name
     who = ", ".join(data.email_to) if data.email_to else "all super admins"
+    texts = f"; SMS to {', '.join(data.sms_to)}" if data.sms_to else ""
     audit(
         session,
         admin,
         "changed_alerts",
         f"Email to {who}; {data.errors_per_15m} errors / 15 min; "
-        f"{data.email_failures_per_30m} failed emails / 30 min",
+        f"{data.email_failures_per_30m} failed emails / 30 min{texts}",
     )
     await session.commit()
     return data
@@ -411,6 +426,21 @@ async def _tell(
         )
         for address in to:
             await send_email(address, f"[OpalPOS resolved] {alert.title}", body)
+    # SMS: critical only, short.
+    for alert in opened:
+        if alert.level == "critical":
+            for phone in settings.sms_to:
+                await sms.send_sms(
+                    phone, f"OpalPOS ALERT: {alert.title}. Since {_when(alert.opened_at)}. {url}"
+                )
+    for alert in resolved:
+        if alert.level == "critical":
+            for phone in settings.sms_to:
+                await sms.send_sms(
+                    phone,
+                    f"OpalPOS resolved: {alert.title} "
+                    f"(lasted {_duration(alert.opened_at, alert.resolved_at or now())}).",
+                )
 
 
 async def send_test(session: AsyncSession, admin: PlatformAdmin) -> list[str]:
@@ -436,6 +466,8 @@ async def send_test(session: AsyncSession, admin: PlatformAdmin) -> list[str]:
             "Real alerts look like this: what's wrong, since when, and a link to Admin -> Alerts.\n\n"
             "OpalPOS monitoring",
         )
+    for phone in (await get_alert_settings(session)).sms_to:
+        await sms.send_sms(phone, f"OpalPOS test alert from {admin.name}. Critical alerts come here by SMS.")
     return to
 
 

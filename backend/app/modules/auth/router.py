@@ -76,7 +76,7 @@ async def forgot_password(
         email, code = found
         settings = get_settings()
         link = f"{settings.app_url}/reset-password?{urlencode({'login': data.login.strip(), 'code': code})}"
-        subject, body = shop_emails.reset_code(code, link, settings.password_reset_minutes)
+        subject, body = await shop_emails.reset_code(session, code, link, settings.password_reset_minutes)
         background.add_task(send_email, email, subject, body)
     return MessageOut(message="If this account has an email, we sent a code to it.")
 

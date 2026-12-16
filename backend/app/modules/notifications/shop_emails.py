@@ -6,10 +6,13 @@ Passwords are never sent: a new owner gets their username and either chose the p
 themselves or gets a one-time link to set it.
 """
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import get_settings
 from app.modules.auth.models import User
 from app.modules.business.models import Business
 from app.modules.business.stores import store_url
+from app.modules.notifications.templates import render
 
 SIGN_OFF = "Thanks,\nThe OpalPOS team"
 HELP = "Questions? Open Help & support inside OpalPOS and our team will get back to you."
@@ -50,102 +53,58 @@ def _login_help(business: Business) -> str:
     )
 
 
-def welcome(owner: User, business: Business) -> tuple[str, str]:
+async def welcome(session: AsyncSession, owner: User, business: Business) -> tuple[str, str]:
     """After a sign-up, or a shop a SaaS admin added with a first password."""
-    body = [
-        f"Hi {owner.name},",
-        "",
-        f'Thanks for choosing OpalPOS. Your shop "{business.name}" is set up and ready to use.',
-        "",
-        f"  {_login_url(business)}",
-        "",
-        *_account(owner, business),
-        "",
-        *NEXT_STEPS,
-        "",
-        _login_help(business),
-        "",
-        HELP,
-        "",
-        SIGN_OFF,
-    ]
-    return f"Welcome to OpalPOS, {business.name} is ready", "\n".join(body)
+    return await render(
+        session,
+        "welcome",
+        {
+            "owner_name": owner.name,
+            "shop_name": business.name,
+            "login_url": _login_url(business),
+            "account_details": "\n".join(_account(owner, business)),
+            "next_steps": "\n".join(NEXT_STEPS),
+            "login_help": _login_help(business),
+        },
+    )
 
 
-def invite(owner: User, business: Business, token: str) -> tuple[str, str]:
+async def invite(session: AsyncSession, owner: User, business: Business, token: str) -> tuple[str, str]:
     """A shop a SaaS admin added without a password: the owner sets it with a one-time link."""
     settings = get_settings()
-    body = [
-        f"Hi {owner.name},",
-        "",
-        f'The OpalPOS team has set up your shop "{business.name}". '
-        "To get started, choose a password for your account.",
-        "",
-        f"  {settings.app_url}/set-password?token={token}",
-        "",
-        f"For your security this link works once and expires in {settings.invite_days} days. "
-        'If it has expired, use "Forgot password?" on the log-in page.',
-        "",
-        *_account(owner, business),
-        "",
-        *NEXT_STEPS,
-        "",
-        HELP,
-        "",
-        SIGN_OFF,
-    ]
-    return f"Set up your OpalPOS account for {business.name}", "\n".join(body)
+    return await render(
+        session,
+        "invite",
+        {
+            "owner_name": owner.name,
+            "shop_name": business.name,
+            "set_password_url": f"{settings.app_url}/set-password?token={token}",
+            "link_days": settings.invite_days,
+            "account_details": "\n".join(_account(owner, business)),
+            "next_steps": "\n".join(NEXT_STEPS),
+        },
+    )
 
 
-def paused(business: Business) -> tuple[str, str]:
-    body = [
-        "Hello,",
-        "",
-        f'Your OpalPOS shop "{business.name}" has been paused. While it is paused, nobody can log in '
-        "or make sales.",
-        "",
-        "Your data is safe and nothing has been deleted. Everything will be just as you left it "
-        "when the shop is turned back on.",
-        "",
-        "If you weren't expecting this, please contact OpalPOS support and we'll help sort it out.",
-        "",
-        SIGN_OFF,
-    ]
-    return f"Your OpalPOS shop {business.name} is paused", "\n".join(body)
+async def paused(session: AsyncSession, business: Business) -> tuple[str, str]:
+    return await render(session, "paused", {"shop_name": business.name})
 
 
-def resumed(business: Business) -> tuple[str, str]:
-    body = [
-        "Hello,",
-        "",
-        f'Good news: your OpalPOS shop "{business.name}" is active again. '
-        "You and your staff can log in and make sales as usual.",
-        "",
-        f"  {_login_url(business)}",
-        "",
-        HELP,
-        "",
-        SIGN_OFF,
-    ]
-    return f"Your OpalPOS shop {business.name} is active again", "\n".join(body)
+async def resumed(session: AsyncSession, business: Business) -> tuple[str, str]:
+    return await render(session, "resumed", {"shop_name": business.name, "login_url": _login_url(business)})
 
 
-def reset_code(code: str, link: str, minutes: int, admin: bool = False) -> tuple[str, str]:
+async def reset_code(
+    session: AsyncSession, code: str, link: str, minutes: int, admin: bool = False
+) -> tuple[str, str]:
     """Forgot password: the 6-digit code, and a button that opens the reset page with it filled in."""
-    product = "OpalPOS Admin" if admin else "OpalPOS"
-    body = [
-        "Hello,",
-        "",
-        f"We received a request to reset your {product} password. Use the code below, "
-        "or press the button to reset it now.",
-        "",
-        f"  {link}",
-        "",
-        f"The code expires in {minutes} minutes and can be used once.",
-        "",
-        "Didn't ask for this? You can safely ignore this email; your password won't change."
-        + (" If it keeps happening, tell the other admins." if admin else ""),
-        "",
-        SIGN_OFF,
-    ]
-    return f"Your {product} code: {code}", "\n".join(body)
+    return await render(
+        session,
+        "reset_code",
+        {
+            "product": "OpalPOS Admin" if admin else "OpalPOS",
+            "code": code,
+            "reset_url": link,
+            "minutes": minutes,
+        },
+    )

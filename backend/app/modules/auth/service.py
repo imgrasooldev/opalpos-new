@@ -114,7 +114,7 @@ async def register(
         outbox=outbox,
     )
     if user.email and outbox is not None:
-        outbox.emails.append((user.email, *shop_emails.welcome(user, business)))
+        outbox.emails.append((user.email, *await shop_emails.welcome(session, user, business)))
     tokens = await _issue_tokens(session, user, data.device_name)
     await session.commit()
     return tokens

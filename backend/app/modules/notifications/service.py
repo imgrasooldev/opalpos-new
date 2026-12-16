@@ -28,9 +28,11 @@ def _page(link: str | None) -> str:
     return get_settings().app_url + (link if link and link.startswith("/") else "/dashboard")
 
 
-def _email_body(text: str, link: str | None) -> str:
-    """A notification as an email: greeting, the message, a button to the page, sign-off."""
-    return f"Hello,\n\n{text}\n\n  {_page(link)}\n\nThanks,\nThe OpalPOS team"
+async def _email(session: AsyncSession, title: str, text: str, link: str | None) -> tuple[str, str]:
+    """A notification as an email (the "notification" template): the message and a button to the page."""
+    from app.modules.notifications.templates import render
+
+    return await render(session, "notification", {"title": title, "message": text, "link": _page(link)})
 
 
 @dataclass
@@ -79,7 +81,7 @@ async def notify_users(
         )
         count += 1
         if email and user.email and outbox is not None:
-            outbox.emails.append((user.email, title, _email_body(body or title, link)))
+            outbox.emails.append((user.email, *await _email(session, title, body or title, link)))
     return count
 
 
@@ -122,7 +124,9 @@ async def notify_admins(
         )
         count += 1
         if email and outbox is not None:
-            outbox.emails.append((admin.email, title, _email_body(body or title, link or "/admin")))
+            outbox.emails.append(
+                (admin.email, *await _email(session, title, body or title, link or "/admin"))
+            )
     return count
 
 

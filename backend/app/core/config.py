@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_from: str = "OpalPOS <no-reply@opalpos.local>"
+
+    # SMS (Twilio) for alerts. Empty: SMS is only logged. The from number, or a Messaging Service
+    # SID (MG...), must be one the Twilio account owns.
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    sms_from: str = ""
     smtp_starttls: bool = True
     password_reset_minutes: int = 15
 

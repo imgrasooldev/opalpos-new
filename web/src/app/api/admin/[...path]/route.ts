@@ -13,6 +13,9 @@ const ALLOWED = [
   /^shop-health$/,
   /^emails$/,
   /^emails\/test$/,
+  /^emails\/templates$/,
+  /^emails\/templates\/[a-z_]{2,40}(\/preview|\/test)?$/,
+  /^emails\/sms(\/test)?$/,
   /^businesses$/,
   new RegExp(`^businesses/${ID}$`),
   new RegExp(

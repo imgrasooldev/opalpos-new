@@ -252,20 +252,17 @@ async def admin_logins(session: AsyncSession, admin_id: uuid.UUID | None, limit:
     ]
 
 
-def new_device_email(admin: PlatformAdmin, event: LoginEvent) -> tuple[str, str]:
-    when = f"{_utc(event.created_at):%B %d, %Y at %H:%M} UTC"
-    settings = get_settings()
-    subject = "New sign-in to OpalPOS Admin"
-    body = (
-        f"Hi {admin.name},\n\n"
-        "Your OpalPOS Admin account was just used to sign in from a new device.\n\n"
-        "Sign-in details:\n"
-        f"- Device: {event.device}\n"
-        f"- Address: {event.ip}\n"
-        f"- When: {when}\n\n"
-        "If this was you, there's nothing to do.\n\n"
-        "If it wasn't you, change your password now and sign out every other browser from My account:\n\n"
-        f"  {settings.app_url}/admin/account\n\n"
-        "Thanks,\nThe OpalPOS team"
+async def new_device_email(session: AsyncSession, admin: PlatformAdmin, event: LoginEvent) -> tuple[str, str]:
+    from app.modules.notifications.templates import render
+
+    return await render(
+        session,
+        "new_device",
+        {
+            "admin_name": admin.name,
+            "device": event.device,
+            "ip": event.ip,
+            "when": f"{_utc(event.created_at):%B %d, %Y at %H:%M} UTC",
+            "account_url": f"{get_settings().app_url}/admin/account",
+        },
     )
-    return subject, body

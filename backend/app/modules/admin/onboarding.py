@@ -25,7 +25,8 @@ from app.modules.catalog.models import Product
 from app.modules.customers.models import Customer
 from app.modules.inventory.models import StockMovement
 from app.modules.notifications.service import owners_of
-from app.modules.notifications.shop_emails import HELP, SIGN_OFF, _login_url
+from app.modules.notifications.shop_emails import _login_url
+from app.modules.notifications.templates import render
 from app.modules.registers.models import DrawerSession, Register
 from app.modules.shop_settings.models import TaxRate
 
@@ -219,28 +220,22 @@ async def _last_nudges(session: AsyncSession, ids: Sequence[uuid.UUID]) -> dict[
     return {row[0]: v for row in rows.all() if row[0] and (v := _utc(row[1]))}
 
 
-def reminder_email(owner: User, business: Business, shop: ShopOnboarding) -> tuple[str, str]:
+async def reminder_email(
+    session: AsyncSession, owner: User, business: Business, shop: ShopOnboarding
+) -> tuple[str, str]:
     base = _login_url(business).removesuffix("/login")
     left = [step for step in shop.steps if not step.done]
     links = {key: path for key, _, path in STEPS}
-    lines = [
-        f"Hi {owner.name},",
-        "",
-        f'You\'re {shop.percent}% of the way to having "{business.name}" ready to sell on OpalPOS.',
-        f"{len(left)} step{'s' if len(left) != 1 else ''} left:",
-        "",
-        *[f"  - {step.label}: {base}{links[step.key]}" for step in left],
-        "",
-        "Each one takes a few minutes. Need a hand? We can help you set up, import your products "
-        "from a spreadsheet, or walk your team through the register.",
-        "",
-        HELP,
-        "",
-        SIGN_OFF,
-    ]
-    return (
-        f"{len(left)} step{'s' if len(left) != 1 else ''} left to finish setting up {business.name}",
-        "\n".join(lines),
+    return await render(
+        session,
+        "setup_reminder",
+        {
+            "owner_name": owner.name,
+            "shop_name": business.name,
+            "percent": shop.percent,
+            "steps_left_count": f"{len(left)} step{'s' if len(left) != 1 else ''}",
+            "steps_left": "\n".join(f"  - {step.label}: {base}{links[step.key]}" for step in left),
+        },
     )
 
 
@@ -259,7 +254,7 @@ async def send_reminder(
     owners = [o for o in await owners_of(session, business_id) if o.email]
     if not owners:
         raise AppError(422, "no_email", "The owner has no email address.")
-    mails = [(o.email or "", *reminder_email(o, business, shop)) for o in owners]
+    mails = [(o.email or "", *await reminder_email(session, o, business, shop)) for o in owners]
     audit(
         session,
         admin,

@@ -230,10 +230,10 @@ async def create_business(
     _log(session, admin, business, "created_business", None if data.password else "invite emailed")
     if owner.email and outbox is not None:
         if data.password:
-            outbox.emails.append((owner.email, *shop_emails.welcome(owner, business)))
+            outbox.emails.append((owner.email, *await shop_emails.welcome(session, owner, business)))
         else:
             token = await create_invite(session, owner)
-            outbox.emails.append((owner.email, *shop_emails.invite(owner, business, token)))
+            outbox.emails.append((owner.email, *await shop_emails.invite(session, owner, business, token)))
     await session.commit()
     return (await rows(session, [business]))[0]
 
@@ -263,7 +263,9 @@ async def update_business(
     if "is_active" in changes and changes["is_active"] != business.is_active:
         _log(session, admin, business, "activated" if changes["is_active"] else "suspended")
         if outbox is not None:
-            subject, body = (shop_emails.resumed if changes["is_active"] else shop_emails.paused)(business)
+            subject, body = await (shop_emails.resumed if changes["is_active"] else shop_emails.paused)(
+                session, business
+            )
             for owner in await owners_of(session, business.id):
                 if owner.email:
                     outbox.emails.append((owner.email, subject, body))
