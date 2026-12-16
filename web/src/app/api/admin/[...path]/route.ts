@@ -43,6 +43,8 @@ const ALLOWED = [
   new RegExp(`^feature-flags/${ID}$`),
   /^audit-log$/,
   /^backups\/all$/,
+  /^onboarding$/,
+  new RegExp(`^businesses/${ID}/onboarding(/remind)?$`),
   /^auth\/(sessions|logins)$/,
   new RegExp(`^auth/sessions/${ID}$`),
   /^auth\/sessions\/sign-out-others$/,

@@ -215,6 +215,7 @@ const ACTION_LABELS: Record<string, string> = {
   exported_data: "Downloaded the shop's data",
   downloaded_backup: "Downloaded a backup",
   ended_session: "Signed out a browser",
+  sent_setup_reminder: "Sent a setup reminder",
   changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",
@@ -287,6 +288,7 @@ function navFor(admin: Admin | null): NavSection[] {
         { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },
         { label: "Shop health", icon: "pulse", href: "/admin/shop-health" },
+        { label: "Onboarding", icon: "sparkles", href: "/admin/onboarding" },
         ...(canBill(admin)
           ? [
               {
@@ -324,6 +326,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/admin/audit-log": "audit log history activity who changed actions",
   "/admin/emails": "email log sent mail smtp test email",
   "/admin/backups": "backup download export all shops data zip restore",
+  "/admin/onboarding":
+    "onboarding setup progress checklist funnel stuck new shops activation remind",
   "/admin/security":
     "security sessions signed in browsers devices ip address allowlist office logins history",
   "/admin/settings":

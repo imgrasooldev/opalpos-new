@@ -14,7 +14,7 @@ from app.core.mailer import send_email
 from app.core.periods import FromParam, ToParam
 from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.core.throttle import client_ip
-from app.modules.admin import account, backup, health, search, security, service, team, trends
+from app.modules.admin import account, backup, health, onboarding, search, security, service, team, trends
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.models import PlatformAdmin
@@ -217,6 +217,37 @@ async def set_allowed_ips(
 ) -> security.AllowedIps:
     """Empty list: any address. Otherwise the admin panel works only from these addresses or ranges."""
     return await security.set_allowed(session, admin, request, data)
+
+
+@router.get("/onboarding", response_model=onboarding.OnboardingPage)
+async def onboarding_list(
+    _: CurrentAdmin,
+    session: SessionDep,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=1000)] = 20,
+    show: onboarding.Filter = "all",
+    q: Annotated[str, Query(max_length=100)] = "",
+) -> onboarding.OnboardingPage:
+    """How far each shop got with setting up, the funnel, and shops stuck after 3 days."""
+    return await onboarding.onboarding_page(session, page=page, page_size=page_size, show=show, q=q)
+
+
+@router.get("/businesses/{business_id}/onboarding", response_model=onboarding.ShopOnboarding)
+async def business_onboarding(
+    business_id: uuid.UUID, _: CurrentAdmin, session: SessionDep
+) -> onboarding.ShopOnboarding:
+    return await onboarding.shop_onboarding(session, business_id)
+
+
+@router.post("/businesses/{business_id}/onboarding/remind", response_model=onboarding.ShopOnboarding)
+async def business_onboarding_remind(
+    business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep, background: BackgroundTasks
+) -> onboarding.ShopOnboarding:
+    """Email the owner the steps left (at most once a day)."""
+    mails, shop = await onboarding.send_reminder(session, admin, business_id)
+    for to, subject, body in mails:
+        background.add_task(send_email, to, subject, body)
+    return shop.model_copy(update={"last_nudged_at": datetime.now(UTC)})
 
 
 @router.get("/search", response_model=search.SearchOut)

@@ -42,6 +42,7 @@ import {
 } from "../../admin-kit";
 import { ShopSavingsCard } from "../../billing/extras";
 import { ShopLoginHistory } from "../../login-history";
+import { ShopSetupProgress } from "../../onboarding-kit";
 
 const TIMEZONES = [
   ["America/New_York", "Eastern"],
@@ -297,6 +298,11 @@ function BusinessDetailView() {
               business={business}
               canEdit={canBill(admin)}
               onSaved={reload}
+            />
+            <ShopSetupProgress
+              businessId={business.id}
+              getJson={getJson}
+              canRemind={canManage}
             />
             {canBill(admin) && (
               <Card
