@@ -22,7 +22,11 @@ def upgrade() -> None:
         "admin_sessions",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column(
-            "admin_id", sa.Uuid(), sa.ForeignKey("platform_admins.id", ondelete="CASCADE"), nullable=False, index=True
+            "admin_id",
+            sa.Uuid(),
+            sa.ForeignKey("platform_admins.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
         ),
         sa.Column("ip", sa.String(64), nullable=False),
         sa.Column("device", sa.String(80), nullable=False),

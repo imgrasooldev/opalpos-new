@@ -44,7 +44,11 @@ def upgrade() -> None:
         "shop_discounts",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column(
-            "business_id", sa.Uuid(), sa.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True
+            "business_id",
+            sa.Uuid(),
+            sa.ForeignKey("businesses.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
         ),
         sa.Column("coupon_id", sa.Uuid(), sa.ForeignKey("coupons.id", ondelete="SET NULL")),
         sa.Column("code", sa.String(30), nullable=False),
@@ -59,7 +63,11 @@ def upgrade() -> None:
         "credit_entries",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column(
-            "business_id", sa.Uuid(), sa.ForeignKey("businesses.id", ondelete="CASCADE"), nullable=False, index=True
+            "business_id",
+            sa.Uuid(),
+            sa.ForeignKey("businesses.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
         ),
         sa.Column("amount_cents", sa.Integer(), nullable=False),
         sa.Column("reason", sa.String(200), nullable=False),
@@ -71,7 +79,11 @@ def upgrade() -> None:
         "refunds",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column(
-            "payment_id", sa.Uuid(), sa.ForeignKey("payments.id", ondelete="CASCADE"), nullable=False, index=True
+            "payment_id",
+            sa.Uuid(),
+            sa.ForeignKey("payments.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
         ),
         sa.Column("business_id", sa.Uuid(), sa.ForeignKey("businesses.id", ondelete="SET NULL"), index=True),
         sa.Column("business_name", sa.String(150), nullable=False),
