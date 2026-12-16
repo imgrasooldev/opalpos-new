@@ -14,7 +14,19 @@ from app.core.mailer import send_email
 from app.core.periods import FromParam, ToParam
 from app.core.sorting import ListPage, PageParam, PageSizeParam, SearchParam, SortParam
 from app.core.throttle import client_ip
-from app.modules.admin import account, backup, health, onboarding, search, security, service, team, trends
+from app.modules.admin import (
+    account,
+    backup,
+    health,
+    onboarding,
+    restore,
+    search,
+    security,
+    server_backups,
+    service,
+    team,
+    trends,
+)
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.admin.models import PlatformAdmin
@@ -485,6 +497,39 @@ async def business_logins(
 ) -> logins.LoginPage:
     """Every try to log in to this shop (password and PIN), newest first. Kept 180 days."""
     return await logins.shop_logins(session, business_id, page=page, page_size=page_size, result=result)
+
+
+@router.get("/backups/server", response_model=server_backups.ServerBackups)
+async def server_backup_status(_: SuperAdmin) -> server_backups.ServerBackups:
+    """The nightly server backups: the last one, the files kept, and the off-site copy."""
+    return server_backups.read_status()
+
+
+async def _backup_body(request: Request) -> bytes:
+    size = int(request.headers.get("content-length") or 0)
+    if size > restore.MAX_BYTES:
+        raise AppError(413, "too_big", "The file is over 200 MB.")
+    data = await request.body()
+    if not data:
+        raise AppError(422, "no_file", "Choose a backup ZIP file.")
+    return data
+
+
+@router.post("/backups/restore/check", response_model=restore.RestoreCheck)
+async def restore_check(_: SuperAdmin, session: SessionDep, request: Request) -> restore.RestoreCheck:
+    """Body: a one-shop backup ZIP. Says what is in it and whether it can be restored. Changes nothing."""
+    return await restore.check(session, await _backup_body(request))
+
+
+@router.post("/backups/restore", response_model=restore.RestoreResult)
+async def restore_shop(
+    admin: SuperAdmin,
+    session: SessionDep,
+    request: Request,
+    confirm: Annotated[str, Query(max_length=60)] = "",
+) -> restore.RestoreResult:
+    """Body: a one-shop backup ZIP; confirm = the shop's web address. Brings back a deleted shop."""
+    return await restore.restore(session, admin, await _backup_body(request), confirm)
 
 
 @router.get("/backups/all")

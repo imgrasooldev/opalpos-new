@@ -216,6 +216,7 @@ const ACTION_LABELS: Record<string, string> = {
   downloaded_backup: "Downloaded a backup",
   ended_session: "Signed out a browser",
   sent_setup_reminder: "Sent a setup reminder",
+  restored_shop: "Restored a shop from a backup",
   changed_allowed_ips: "Changed allowed addresses",
   created_coupon: "Made a coupon",
   updated_coupon: "Changed a coupon",

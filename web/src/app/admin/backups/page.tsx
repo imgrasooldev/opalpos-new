@@ -7,6 +7,7 @@ import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 
 import { AdminShell, downloadAdmin, timeAgo, useAdmin } from "../admin-kit";
+import { RestoreCard, ServerBackupsCard } from "../backup-kit";
 import { ShopPicker, type ShopRef } from "../shop-picker";
 
 type Entry = {
@@ -73,7 +74,7 @@ export default function BackupsPage() {
       onLogout={logout}
       active="/admin/backups"
       title="Backups"
-      subtitle="Download a copy of every shop, or of one shop."
+      subtitle="Download a copy of every shop or one shop, restore a deleted shop, and check the nightly server backup."
       breadcrumb={["Admin", "System", "Backups"]}
     >
       {admin && !allowed ? (
@@ -146,6 +147,8 @@ export default function BackupsPage() {
               </div>
             </Card>
 
+            <RestoreCard />
+
             <Card flush>
               <div className="border-b border-slate-100 px-6 py-4">
                 <h2 className="text-base font-bold text-navy">
@@ -215,16 +218,7 @@ export default function BackupsPage() {
                 README. Every download is in the audit log.
               </p>
             </Card>
-            <Card>
-              <h2 className="text-base font-bold text-navy">
-                Automatic server backup
-              </h2>
-              <p className="mt-2 text-sm text-muted">
-                The whole database is also backed up on the server every night
-                at 3:30 AM UTC and kept for 14 days. That copy is used to
-                restore the server.
-              </p>
-            </Card>
+            <ServerBackupsCard getJson={getJson} />
           </div>
         </div>
       )}

@@ -17,6 +17,8 @@ x-backend: &backend
   env_file: .env
   environment:
     FORWARDED_ALLOW_IPS: "*"
+  volumes:
+    - ./backups:/backups:ro  # nightly backups, for Admin -> Backups (status only)
   restart: unless-stopped
   depends_on:
     db:

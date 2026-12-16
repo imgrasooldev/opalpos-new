@@ -23,8 +23,19 @@ mv "$file.tmp" "$file"
 
 find backups -name 'opalpos-*.sql.gz' -mtime +"${BACKUP_KEEP_DAYS:-14}" -delete
 
+# Off-site copy. A failed copy is written to status.json (Admin -> Backups warns) but the local
+# backup is still kept, so the script does not stop here.
+offsite=off
+target=""
 if command -v rclone >/dev/null && rclone listremotes | grep -q '^backup:$'; then
-  rclone copy "$file" "backup:${BACKUP_BUCKET:-opalpos-backups}/"
+  target="backup:${BACKUP_BUCKET:-opalpos-backups}"
+  if rclone copy "$file" "$target/"; then offsite=ok; else offsite=failed; fi
 fi
 
-echo "$(date -u +%FT%TZ) backup ok $file $(du -h "$file" | cut -f1)"
+# What Admin -> Backups shows (the API reads this folder, read-only).
+printf '{"made_at":"%s","file":"%s","bytes":%s,"offsite":"%s","offsite_target":"%s","offsite_at":"%s"}\n' \
+  "$(date -u +%FT%TZ)" "$(basename "$file")" "$(stat -c %s "$file")" "$offsite" "$target" "$(date -u +%FT%TZ)" \
+  >backups/status.json.tmp
+mv backups/status.json.tmp backups/status.json
+
+echo "$(date -u +%FT%TZ) backup ok $file $(du -h "$file" | cut -f1) offsite=$offsite"

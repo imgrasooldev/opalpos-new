@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     impersonation_minutes: int = 30
     admin_temp_data_hours: int = 2
 
+    # The nightly server backups (infra/backup.sh), mounted read-only, for Admin → Backups.
+    backup_dir: str = "/backups"
+    backup_keep_days: int = 14
+
     # Email (password reset codes). Empty smtp_host: emails are only logged (local / test).
     smtp_host: str = ""
     smtp_port: int = 587

@@ -76,3 +76,9 @@ def delete_closed_shops() -> str:
 def delete_old_logins() -> str:
     """Login history is kept 180 days."""
     return asyncio.run(jobs.run_recorded("delete_old_logins", jobs.delete_old_logins))
+
+
+@celery_app.task
+def check_backups() -> str:
+    """Server backups late or not copied off the server: tell super admins."""
+    return asyncio.run(jobs.run_recorded("check_backups", jobs.check_backups))
