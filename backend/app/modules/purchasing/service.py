@@ -1,0 +1,465 @@
+"""Suppliers and purchase orders.
+
+draft -> ordered -> partial -> received. Receiving adds the stock at the delivery location (reason
+"purchase") and, by default, moves each item's cost to the weighted average of what was on hand and
+what arrived. A partly received order can be closed when the rest won't come.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.modules.auth.models import User
+from app.modules.business.models import Branch
+from app.modules.catalog.models import Product, Variant
+from app.modules.inventory import items as docs
+from app.modules.inventory.models import StockLevel
+from app.modules.inventory.service import change_stock
+from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
+from app.modules.purchasing.schemas import (
+    OrderEdit,
+    OrderIn,
+    OrderLineIn,
+    OrderLineOut,
+    OrderOut,
+    OrderPage,
+    OrderReceive,
+    Suggestion,
+    SupplierEdit,
+    SupplierIn,
+    SupplierOut,
+)
+
+ZERO = Decimal(0)
+CENT = Decimal("0.01")
+OPEN = ("ordered", "partial")
+
+
+def label(number: int) -> str:
+    return f"PO-{number}"
+
+
+# ---------- suppliers ----------
+
+
+async def _supplier(session: AsyncSession, user: User, supplier_id: uuid.UUID) -> Supplier:
+    supplier = await session.get(Supplier, supplier_id)
+    if supplier is None or supplier.business_id != user.business_id:
+        raise AppError(404, "not_found", "Supplier not found.")
+    return supplier
+
+
+async def _supplier_out(session: AsyncSession, supplier: Supplier) -> SupplierOut:
+    open_orders = await session.scalar(
+        select(func.count()).where(PurchaseOrder.supplier_id == supplier.id, PurchaseOrder.status.in_(OPEN))
+    )
+    return SupplierOut(
+        id=supplier.id,
+        name=supplier.name,
+        contact_name=supplier.contact_name,
+        phone=supplier.phone,
+        email=supplier.email,
+        address=supplier.address,
+        account_number=supplier.account_number,
+        notes=supplier.notes,
+        is_active=supplier.is_active,
+        open_orders=open_orders or 0,
+    )
+
+
+async def _name_taken(session: AsyncSession, user: User, name: str, but: uuid.UUID | None = None) -> None:
+    query = select(Supplier.id).where(
+        Supplier.business_id == user.business_id, func.lower(Supplier.name) == name.lower()
+    )
+    if but:
+        query = query.where(Supplier.id != but)
+    if await session.scalar(query):
+        raise AppError(409, "name_taken", "There's already a supplier with this name.")
+
+
+async def suppliers(session: AsyncSession, user: User, *, include_inactive: bool) -> list[SupplierOut]:
+    query = select(Supplier).where(Supplier.business_id == user.business_id)
+    if not include_inactive:
+        query = query.where(Supplier.is_active)
+    rows = await session.scalars(query.order_by(func.lower(Supplier.name)))
+    return [await _supplier_out(session, s) for s in rows]
+
+
+async def add_supplier(session: AsyncSession, user: User, data: SupplierIn) -> SupplierOut:
+    await _name_taken(session, user, data.name)
+    supplier = Supplier(business_id=user.business_id, **data.model_dump())
+    session.add(supplier)
+    await session.commit()
+    return await _supplier_out(session, supplier)
+
+
+async def edit_supplier(
+    session: AsyncSession, user: User, supplier_id: uuid.UUID, data: SupplierEdit
+) -> SupplierOut:
+    supplier = await _supplier(session, user, supplier_id)
+    changes = data.model_dump(exclude_unset=True)
+    if changes.get("name") is None:
+        changes.pop("name", None)
+    else:
+        await _name_taken(session, user, changes["name"], supplier.id)
+    if changes.get("is_active") is None:
+        changes.pop("is_active", None)
+    for key, value in changes.items():
+        setattr(supplier, key, value)
+    await session.commit()
+    return await _supplier_out(session, supplier)
+
+
+# ---------- purchase orders ----------
+
+
+async def _order(session: AsyncSession, user: User, order_id: uuid.UUID) -> PurchaseOrder:
+    order = await session.get(PurchaseOrder, order_id)
+    if order is None or order.business_id != user.business_id:
+        raise AppError(404, "not_found", "Purchase order not found.")
+    return order
+
+
+async def _lines(session: AsyncSession, order_id: uuid.UUID) -> list[PurchaseOrderLine]:
+    return list(
+        await session.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.order_id == order_id))
+    )
+
+
+async def _set_lines(
+    session: AsyncSession, user: User, order: PurchaseOrder, lines: list[OrderLineIn]
+) -> None:
+    await docs.stock_items(session, user.business_id, [(line.variant_id, line.quantity) for line in lines])
+    for old in await _lines(session, order.id):
+        await session.delete(old)
+    await session.flush()
+    for line in lines:
+        session.add(
+            PurchaseOrderLine(
+                order_id=order.id,
+                variant_id=line.variant_id,
+                quantity=docs.q3(line.quantity),
+                unit_cost=docs.q2(line.unit_cost),
+            )
+        )
+
+
+async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_lines: bool) -> OrderOut:
+    supplier = await session.get(Supplier, order.supplier_id)
+    branch = await session.get(Branch, order.branch_id)
+    who = await docs.names(session, {order.created_by})
+    lines = await _lines(session, order.id)
+    subtotal = sum((line.quantity * line.unit_cost for line in lines), ZERO).quantize(CENT, ROUND_HALF_UP)
+    out_lines: list[OrderLineOut] = []
+    if with_lines:
+        ids = {line.variant_id for line in lines}
+        found = await docs.items(session, user.business_id, ids)
+        stock = await docs.on_hand(session, order.branch_id, ids)
+        for line in lines:
+            item = found.get(line.variant_id)
+            if item is None:
+                continue
+            out_lines.append(
+                OrderLineOut(
+                    **item.line(),
+                    quantity=line.quantity,
+                    unit_cost=line.unit_cost,
+                    received_quantity=line.received_quantity or ZERO,
+                    line_total=(line.quantity * line.unit_cost).quantize(CENT, ROUND_HALF_UP),
+                    on_hand=stock.get(line.variant_id, ZERO),
+                )
+            )
+        out_lines.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))
+    return OrderOut(
+        id=order.id,
+        number=label(order.number),
+        status=order.status,
+        supplier_id=order.supplier_id,
+        supplier_name=supplier.name if supplier else "",
+        branch_id=order.branch_id,
+        branch_name=branch.name if branch else "",
+        expected_on=order.expected_on,
+        reference=order.reference,
+        note=order.note,
+        shipping=order.shipping,
+        subtotal=subtotal,
+        total=subtotal + (order.shipping or ZERO),
+        units=sum((line.quantity for line in lines), ZERO),
+        received_units=sum((line.received_quantity or ZERO for line in lines), ZERO),
+        created_at=order.created_at,
+        created_by=who.get(order.created_by) if order.created_by else None,
+        ordered_at=order.ordered_at,
+        received_at=order.received_at,
+        lines=out_lines,
+    )
+
+
+async def create_order(session: AsyncSession, user: User, data: OrderIn) -> OrderOut:
+    supplier = await _supplier(session, user, data.supplier_id)
+    if not supplier.is_active:
+        raise AppError(409, "supplier_inactive", f"{supplier.name} is turned off.")
+    branch = await docs.branch_of(session, user, data.branch_id)
+    await docs.must_work_at(session, user, branch)
+    order = PurchaseOrder(
+        business_id=user.business_id,
+        number=await docs.next_number(session, PurchaseOrder, user.business_id),
+        supplier_id=supplier.id,
+        branch_id=branch.id,
+        expected_on=data.expected_on,
+        reference=data.reference,
+        note=data.note,
+        shipping=docs.q2(data.shipping),
+        created_by=user.id,
+    )
+    session.add(order)
+    await session.flush()
+    await _set_lines(session, user, order, data.lines)
+    await session.commit()
+    return await _out(session, user, order, with_lines=True)
+
+
+async def edit_order(session: AsyncSession, user: User, order_id: uuid.UUID, data: OrderEdit) -> OrderOut:
+    order = await _order(session, user, order_id)
+    if order.status in ("received", "closed", "cancelled"):
+        raise AppError(409, "order_closed", "This order is finished.")
+    fields = data.model_fields_set
+    draft_only = {"supplier_id", "branch_id", "lines"} & {f for f in fields if getattr(data, f) is not None}
+    if draft_only and order.status != "draft":
+        raise AppError(409, "not_draft", "Items, supplier and location can change only while it's a draft.")
+    if data.supplier_id:
+        supplier = await _supplier(session, user, data.supplier_id)
+        order.supplier_id = supplier.id
+    if data.branch_id:
+        branch = await docs.branch_of(session, user, data.branch_id)
+        await docs.must_work_at(session, user, branch)
+        order.branch_id = branch.id
+    for key in ("expected_on", "reference", "note"):
+        if key in fields:
+            setattr(order, key, getattr(data, key))
+    if data.shipping is not None:
+        order.shipping = docs.q2(data.shipping)
+    if data.lines is not None:
+        await _set_lines(session, user, order, data.lines)
+    await session.commit()
+    return await _out(session, user, order, with_lines=True)
+
+
+async def mark_ordered(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
+    order = await _order(session, user, order_id)
+    if order.status != "draft":
+        raise AppError(409, "not_draft", "This order was already placed.")
+    if not await _lines(session, order.id):
+        raise AppError(422, "no_items", "Add at least one item.")
+    order.status = "ordered"
+    order.ordered_at = datetime.now(UTC)
+    await session.commit()
+    return await _out(session, user, order, with_lines=True)
+
+
+async def _total_on_hand(session: AsyncSession, variant_id: uuid.UUID) -> Decimal:
+    total = await session.scalar(
+        select(func.coalesce(func.sum(StockLevel.quantity), 0)).where(
+            StockLevel.variant_id == variant_id, StockLevel.quantity > 0
+        )
+    )
+    return Decimal(total or 0)
+
+
+async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: OrderReceive) -> OrderOut:
+    order = await _order(session, user, order_id)
+    if order.status not in ("draft", "ordered", "partial"):
+        raise AppError(409, "order_closed", "This order is finished.")
+    branch = await docs.branch_of(session, user, order.branch_id)
+    await docs.must_work_at(session, user, branch)
+    lines = {line.variant_id: line for line in await _lines(session, order.id)}
+    if not lines:
+        raise AppError(422, "no_items", "Add at least one item.")
+    now: dict[uuid.UUID, tuple[Decimal, Decimal | None]]
+    if data.lines is None:
+        now = {
+            v: (max(line.quantity - (line.received_quantity or ZERO), ZERO), None)
+            for v, line in lines.items()
+        }
+    else:
+        if len({line.variant_id for line in data.lines}) != len(data.lines):
+            raise AppError(422, "duplicate_item", "An item is listed twice.")
+        if not {line.variant_id for line in data.lines} <= set(lines):
+            raise AppError(422, "not_on_order", "An item isn't on this order.")
+        now = {line.variant_id: (line.received, line.unit_cost) for line in data.lines}
+    if not any(quantity > 0 for quantity, _ in now.values()):
+        raise AppError(422, "nothing_received", "Enter how many arrived.")
+    found = await docs.items(session, user.business_id, set(now))
+    for variant_id, (quantity, _) in now.items():
+        item = found.get(variant_id)
+        if item and not item.decimals and quantity != quantity.to_integral_value():
+            raise AppError(422, "whole_numbers", f"{item.product_name} is counted in whole numbers.")
+    note = label(order.number)
+    for variant_id, (quantity, cost) in now.items():
+        if quantity <= 0:
+            continue
+        line = lines[variant_id]
+        if cost is not None:
+            line.unit_cost = docs.q2(cost)
+        if data.update_cost:
+            variant = await session.get(Variant, variant_id)
+            if variant is not None:
+                before = await _total_on_hand(session, variant_id)
+                if variant.cost is None or before <= 0:
+                    variant.cost = line.unit_cost
+                else:
+                    average = (before * variant.cost + quantity * line.unit_cost) / (before + quantity)
+                    variant.cost = average.quantize(CENT, ROUND_HALF_UP)
+        await change_stock(
+            session,
+            business_id=user.business_id,
+            variant_id=variant_id,
+            branch_id=branch.id,
+            reason="purchase",
+            change=quantity,
+            note=note,
+            user_id=user.id,
+        )
+        line.received_quantity = docs.q3((line.received_quantity or ZERO) + quantity)
+    if order.ordered_at is None:
+        order.ordered_at = datetime.now(UTC)
+    done = all((line.received_quantity or ZERO) >= line.quantity for line in lines.values())
+    order.status = "received" if done else "partial"
+    if done:
+        order.received_at = datetime.now(UTC)
+    await session.commit()
+    return await _out(session, user, order, with_lines=True)
+
+
+async def close(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
+    """The rest of a partly received order won't come."""
+    order = await _order(session, user, order_id)
+    if order.status != "partial":
+        raise AppError(409, "not_partial", "Only a partly received order can be closed.")
+    order.status = "closed"
+    order.received_at = datetime.now(UTC)
+    await session.commit()
+    return await _out(session, user, order, with_lines=True)
+
+
+async def cancel(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
+    order = await _order(session, user, order_id)
+    if order.status not in ("draft", "ordered"):
+        raise AppError(409, "cant_cancel", "Stock was already received on this order. Close it instead.")
+    order.status = "cancelled"
+    await session.commit()
+    return await _out(session, user, order, with_lines=True)
+
+
+async def get_order(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
+    return await _out(session, user, await _order(session, user, order_id), with_lines=True)
+
+
+async def orders(
+    session: AsyncSession,
+    user: User,
+    *,
+    supplier_id: uuid.UUID | None,
+    branch_id: uuid.UUID | None,
+    status: str | None,
+    page: int,
+    page_size: int,
+) -> OrderPage:
+    query = select(PurchaseOrder).where(PurchaseOrder.business_id == user.business_id)
+    if supplier_id:
+        query = query.where(PurchaseOrder.supplier_id == supplier_id)
+    if branch_id:
+        query = query.where(PurchaseOrder.branch_id == branch_id)
+    if status == "open":
+        query = query.where(PurchaseOrder.status.in_(("draft", *OPEN)))
+    elif status:
+        query = query.where(PurchaseOrder.status == status)
+    total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = await session.scalars(
+        query.order_by(PurchaseOrder.number.desc()).offset((page - 1) * page_size).limit(page_size)
+    )
+    return OrderPage(
+        items=[await _out(session, user, o, with_lines=False) for o in rows],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+async def suggest(session: AsyncSession, user: User, branch_id: uuid.UUID) -> list[Suggestion]:
+    """Items at or below their reorder point here, with how many to order (up to the restock level)."""
+    branch = await docs.branch_of(session, user, branch_id)
+    level = select(StockLevel).where(StockLevel.branch_id == branch.id).subquery()
+    rows = (
+        await session.execute(
+            select(
+                Variant.id,
+                func.coalesce(level.c.quantity, 0),
+                func.coalesce(level.c.reorder_point, Variant.reorder_point),
+                level.c.restock_to,
+                Variant.cost,
+            )
+            .join(Product, Product.id == Variant.product_id)
+            .outerjoin(level, level.c.variant_id == Variant.id)
+            .where(
+                Variant.business_id == user.business_id,
+                Variant.is_active,
+                Product.is_active,
+                Product.track_stock,
+                func.coalesce(level.c.reorder_point, Variant.reorder_point).is_not(None),
+                func.coalesce(level.c.quantity, 0)
+                <= func.coalesce(level.c.reorder_point, Variant.reorder_point),
+            )
+            .limit(1000)
+        )
+    ).all()
+    ids = {row[0] for row in rows}
+    on_order: dict[uuid.UUID, Decimal] = {}
+    if ids:
+        for variant_id, waiting in await session.execute(
+            select(
+                PurchaseOrderLine.variant_id,
+                func.sum(PurchaseOrderLine.quantity - PurchaseOrderLine.received_quantity),
+            )
+            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
+            .where(
+                and_(
+                    PurchaseOrder.branch_id == branch.id,
+                    PurchaseOrder.status.in_(("draft", *OPEN)),
+                    PurchaseOrderLine.variant_id.in_(ids),
+                )
+            )
+            .group_by(PurchaseOrderLine.variant_id)
+        ):
+            on_order[variant_id] = max(Decimal(waiting or 0), ZERO)
+    found = await docs.items(session, user.business_id, ids)
+    out: list[Suggestion] = []
+    for variant_id, quantity, point, restock, cost in rows:
+        item = found.get(variant_id)
+        if item is None:
+            continue
+        have = Decimal(quantity or 0)
+        point = Decimal(point)
+        target = Decimal(restock) if restock is not None else max(point * 2, Decimal(1))
+        waiting = on_order.get(variant_id, ZERO)
+        need = target - have - waiting
+        if not item.decimals:
+            need = need.to_integral_value(rounding=ROUND_CEILING)
+        if need <= 0:
+            continue
+        out.append(
+            Suggestion(
+                **item.line(),
+                on_hand=have,
+                reorder_point=point,
+                restock_to=restock,
+                suggested=docs.q3(need),
+                unit_cost=cost,
+                on_order=waiting,
+            )
+        )
+    out.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))
+    return out

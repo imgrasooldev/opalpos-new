@@ -5,14 +5,27 @@ from fastapi import APIRouter, Query
 
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
-from app.modules.inventory import service
+from app.modules.inventory import counts, service, transfers
 from app.modules.inventory.schemas import (
     AdjustIn,
     AdjustResult,
+    CountFinish,
+    CountIn,
+    CountOut,
+    CountPage,
+    CountSave,
+    CountStatus,
     HistoryPage,
     HistoryReason,
+    ReorderIn,
     StockPage,
     StockSummary,
+    TransferEdit,
+    TransferIn,
+    TransferOut,
+    TransferPage,
+    TransferReceive,
+    TransferStatus,
 )
 from app.modules.team.permissions import allowed, can
 
@@ -62,6 +75,12 @@ async def adjust(data: AdjustIn, user: AdjustStock, session: SessionDep) -> Adju
     return await service.adjust(session, user, data)
 
 
+@router.put("/reorder", response_model=AdjustResult)
+async def reorder(data: ReorderIn, user: AdjustStock, session: SessionDep) -> AdjustResult:
+    """A location's own reorder point, order-up-to level and shelf spot per item."""
+    return await service.set_reorder(session, user, data)
+
+
 @router.get("/history", response_model=HistoryPage)
 async def history(
     user: ViewStock,
@@ -81,3 +100,111 @@ async def history(
         page=page,
         page_size=page_size,
     )
+
+
+# ---------- transfers between locations ----------
+
+
+@router.get("/transfers", response_model=TransferPage)
+async def transfer_list(
+    user: ViewStock,
+    session: SessionDep,
+    branch_id: uuid.UUID | None = None,
+    status: TransferStatus | None = None,
+    page: Page = 1,
+    page_size: PageSize = 50,
+) -> TransferPage:
+    return await transfers.listing(
+        session, user, branch_id=branch_id, status=status, page=page, page_size=page_size
+    )
+
+
+@router.post("/transfers", response_model=TransferOut, status_code=201)
+async def transfer_create(data: TransferIn, user: AdjustStock, session: SessionDep) -> TransferOut:
+    """A draft (or, with send, sent at once). Needs inventory.edit and access to one of the two locations."""
+    return await transfers.create(session, user, data)
+
+
+@router.get("/transfers/{transfer_id}", response_model=TransferOut)
+async def transfer_get(transfer_id: uuid.UUID, user: ViewStock, session: SessionDep) -> TransferOut:
+    return await transfers.get(session, user, transfer_id)
+
+
+@router.patch("/transfers/{transfer_id}", response_model=TransferOut)
+async def transfer_edit(
+    transfer_id: uuid.UUID, data: TransferEdit, user: AdjustStock, session: SessionDep
+) -> TransferOut:
+    return await transfers.edit(session, user, transfer_id, data)
+
+
+@router.post("/transfers/{transfer_id}/send", response_model=TransferOut)
+async def transfer_send(transfer_id: uuid.UUID, user: AdjustStock, session: SessionDep) -> TransferOut:
+    """Stock leaves the sending location now. Needs access to the sending location."""
+    return await transfers.send(session, user, transfer_id)
+
+
+@router.post("/transfers/{transfer_id}/receive", response_model=TransferOut)
+async def transfer_receive(
+    transfer_id: uuid.UUID, data: TransferReceive, user: AdjustStock, session: SessionDep
+) -> TransferOut:
+    """Add what arrived (everything sent, or the counts given). Needs access to the receiving location."""
+    return await transfers.receive(session, user, transfer_id, data)
+
+
+@router.post("/transfers/{transfer_id}/cancel", response_model=TransferOut)
+async def transfer_cancel(transfer_id: uuid.UUID, user: AdjustStock, session: SessionDep) -> TransferOut:
+    """A draft, or one on its way (its stock goes back to the sender)."""
+    return await transfers.cancel(session, user, transfer_id)
+
+
+# ---------- stock counts ----------
+
+
+@router.get("/counts", response_model=CountPage)
+async def count_list(
+    user: ViewStock,
+    session: SessionDep,
+    branch_id: uuid.UUID | None = None,
+    status: CountStatus | None = None,
+    page: Page = 1,
+    page_size: PageSize = 50,
+) -> CountPage:
+    show_cost = await can(session, user, "products.edit")
+    return await counts.listing(
+        session, user, branch_id=branch_id, status=status, show_cost=show_cost, page=page, page_size=page_size
+    )
+
+
+@router.post("/counts", response_model=CountOut, status_code=201)
+async def count_create(data: CountIn, user: AdjustStock, session: SessionDep) -> CountOut:
+    show_cost = await can(session, user, "products.edit")
+    return await counts.create(session, user, data, show_cost=show_cost)
+
+
+@router.get("/counts/{count_id}", response_model=CountOut)
+async def count_get(count_id: uuid.UUID, user: ViewStock, session: SessionDep) -> CountOut:
+    show_cost = await can(session, user, "products.edit")
+    return await counts.get(session, user, count_id, show_cost=show_cost)
+
+
+@router.put("/counts/{count_id}/lines", response_model=CountOut)
+async def count_save(
+    count_id: uuid.UUID, data: CountSave, user: AdjustStock, session: SessionDep
+) -> CountOut:
+    show_cost = await can(session, user, "products.edit")
+    return await counts.save(session, user, count_id, data, show_cost=show_cost)
+
+
+@router.post("/counts/{count_id}/finish", response_model=CountOut)
+async def count_finish(
+    count_id: uuid.UUID, data: CountFinish, user: AdjustStock, session: SessionDep
+) -> CountOut:
+    """Apply the counts: each counted item is set to its count."""
+    show_cost = await can(session, user, "products.edit")
+    return await counts.finish(session, user, count_id, data, show_cost=show_cost)
+
+
+@router.post("/counts/{count_id}/cancel", response_model=CountOut)
+async def count_cancel(count_id: uuid.UUID, user: AdjustStock, session: SessionDep) -> CountOut:
+    show_cost = await can(session, user, "products.edit")
+    return await counts.cancel(session, user, count_id, show_cost=show_cost)

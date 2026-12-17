@@ -119,6 +119,16 @@ async def test_open_as_owner(client: AsyncClient) -> None:
     activity = (await client.get(f"{API}/{business_id}/activity", headers=headers)).json()
     assert activity[0]["action"] == "opened_as_owner"
 
+    # "Show more": one at a time, each page older than the last one shown.
+    first = (await client.get(f"{API}/{business_id}/activity?limit=1", headers=headers)).json()
+    assert [a["id"] for a in first] == [activity[0]["id"]]
+    rest = (
+        await client.get(
+            f"{API}/{business_id}/activity", params={"before": first[0]["created_at"]}, headers=headers
+        )
+    ).json()
+    assert [a["id"] for a in rest] == [a["id"] for a in activity[1:]]
+
 
 async def test_normal_login_has_no_admin_view(client: AsyncClient) -> None:
     tokens = await register(client)

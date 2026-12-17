@@ -14,7 +14,11 @@ from app.modules.team.models import BusinessRole
 # New modules (sales, products, ...) add their rows here.
 MODULES: dict[str, tuple[str, list[str]]] = {
     "products": ("Items (products, categories, brands, price lists)", ["view", "add", "edit", "delete"]),
-    "inventory": ("Inventory (view stock; edit = adjust stock)", ["view", "edit"]),
+    "inventory": (
+        "Inventory (view stock; edit = adjust, transfer between locations, stock counts)",
+        ["view", "edit"],
+    ),
+    "purchases": ("Suppliers & purchase orders (edit = order and receive stock)", ["view", "edit"]),
     "customers": ("Customers (edit also exports the list)", ["view", "add", "edit", "delete"]),
     "registers": (
         "Registers & cash drawers (view = drawer history; edit = add and pair registers)",
@@ -45,6 +49,8 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
             "products.edit",
             "inventory.view",
             "inventory.edit",
+            "purchases.view",
+            "purchases.edit",
             "customers.view",
             "customers.add",
             "customers.edit",

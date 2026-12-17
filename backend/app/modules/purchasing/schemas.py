@@ -1,0 +1,143 @@
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
+
+from app.core.phones import Phone
+from app.modules.inventory.schemas import ItemLine
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Qty = Annotated[Decimal, Field(gt=0, le=10_000_000, max_digits=12, decimal_places=3)]
+Money = Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=2)]
+OrderStatus = Literal["draft", "ordered", "partial", "received", "closed", "cancelled"]
+
+
+def _blank_to_none(value: object) -> object:
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+class SupplierIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
+    contact_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    phone: Phone = None
+    email: EmailStr | None = None
+    address: Text | None = None
+    account_number: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+
+    _email = field_validator("email", mode="before")(_blank_to_none)
+
+
+class SupplierEdit(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)] | None = None
+    contact_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    phone: Phone = None
+    email: EmailStr | None = None
+    address: Text | None = None
+    account_number: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    notes: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    is_active: bool | None = None
+
+    _email = field_validator("email", mode="before")(_blank_to_none)
+
+
+class SupplierOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    contact_name: str | None
+    phone: str | None
+    email: str | None
+    address: str | None
+    account_number: str | None
+    notes: str | None
+    is_active: bool
+    open_orders: int
+
+
+class OrderLineIn(BaseModel):
+    variant_id: uuid.UUID
+    quantity: Qty
+    unit_cost: Money
+
+
+class OrderIn(BaseModel):
+    supplier_id: uuid.UUID
+    branch_id: uuid.UUID  # deliver to
+    expected_on: date | None = None
+    reference: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    note: Text | None = None
+    shipping: Money = Decimal(0)
+    lines: list[OrderLineIn] = Field(min_length=1, max_length=500)
+
+
+class OrderEdit(BaseModel):
+    supplier_id: uuid.UUID | None = None
+    branch_id: uuid.UUID | None = None
+    expected_on: date | None = None
+    reference: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    note: Text | None = None
+    shipping: Money | None = None
+    # Lines can change only while it's a draft.
+    lines: list[OrderLineIn] | None = Field(default=None, min_length=1, max_length=500)
+
+
+class ReceiveLine(BaseModel):
+    variant_id: uuid.UUID
+    received: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
+    unit_cost: Money | None = None  # the invoice price, if it differs from the order
+
+
+class OrderReceive(BaseModel):
+    # Leave out to receive everything still to come.
+    lines: list[ReceiveLine] | None = Field(default=None, max_length=500)
+    # Update each item's cost to the average of the stock on hand and this delivery.
+    update_cost: bool = True
+
+
+class OrderLineOut(ItemLine):
+    quantity: Decimal
+    unit_cost: Decimal
+    received_quantity: Decimal
+    line_total: Decimal
+    on_hand: Decimal  # at the delivery location now
+
+
+class OrderOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    status: OrderStatus
+    supplier_id: uuid.UUID
+    supplier_name: str
+    branch_id: uuid.UUID
+    branch_name: str
+    expected_on: date | None
+    reference: str | None
+    note: str | None
+    shipping: Decimal
+    subtotal: Decimal
+    total: Decimal
+    units: Decimal
+    received_units: Decimal
+    created_at: datetime
+    created_by: str | None
+    ordered_at: datetime | None
+    received_at: datetime | None
+    lines: list[OrderLineOut] = []
+
+
+class OrderPage(BaseModel):
+    items: list[OrderOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class Suggestion(ItemLine):
+    on_hand: Decimal
+    reorder_point: Decimal
+    restock_to: Decimal | None
+    suggested: Decimal
+    unit_cost: Decimal | None
+    on_order: Decimal  # already on open purchase orders for this location

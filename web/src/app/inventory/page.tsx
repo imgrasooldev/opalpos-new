@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { AdjustStockDialog, type AdjustLine } from "@/components/adjust-stock";
 import { Card } from "@/components/app-shell";
@@ -9,7 +10,8 @@ import { count } from "@/components/catalog-list";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
-import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { TextInput } from "@/components/form-bits";
+import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
 import {
   itemName,
   money,
@@ -40,6 +42,7 @@ export default function StockPage() {
   const [page, setPage] = useState<Page<StockRow> | null>(null);
   const [summary, setSummary] = useState<StockSummary | null>(null);
   const [adjusting, setAdjusting] = useState<AdjustLine[] | null>(null);
+  const [levels, setLevels] = useState<StockRow | null>(null);
   const canView = can(me, "inventory.view");
   const canAdjust = can(me, "inventory.edit");
 
@@ -51,7 +54,10 @@ export default function StockPage() {
         ? request<Category[]>("GET", "categories")
         : Promise.resolve({ data: [] }),
     ]).then(([l, c]) => {
-      setLocations((l.data ?? []).filter((x) => x.is_active));
+      const open = (l.data ?? []).filter((x) => x.is_active);
+      setLocations(open);
+      // One store: its own levels (reorder point, shelf) apply, so show it as picked.
+      if (open.length === 1) setBranch(open[0].id);
       setCategories((c.data as Category[]) ?? []);
     });
   }, [me, canView, request]);
@@ -275,6 +281,7 @@ export default function StockPage() {
                       {perLocation ? "Total" : "On hand"}
                     </th>
                     <th className="px-4 py-3 text-right">Low at</th>
+                    {branch && <th className="px-4 py-3">Shelf</th>}
                     {showCost && <th className="px-4 py-3 text-right">Cost</th>}
                     {showCost && (
                       <th className="px-4 py-3 text-right">Value</th>
@@ -355,7 +362,17 @@ export default function StockPage() {
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-muted">
                           {qty(row.reorder_point)}
+                          {row.restock_to && (
+                            <p className="text-xs">
+                              up to {qty(row.restock_to)}
+                            </p>
+                          )}
                         </td>
+                        {branch && (
+                          <td className="whitespace-nowrap px-4 py-3 text-muted">
+                            {row.bin_location ?? "—"}
+                          </td>
+                        )}
                         {showCost && (
                           <td className="px-4 py-3 text-right tabular-nums">
                             {money(row.cost)}
@@ -374,6 +391,15 @@ export default function StockPage() {
                             >
                               History
                             </Link>
+                            {canAdjust && branch && (
+                              <button
+                                onClick={() => setLevels(row)}
+                                aria-label={`Levels for ${itemName(row.product_name, row.variant_name)}`}
+                                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                              >
+                                Levels
+                              </button>
+                            )}
                             {canAdjust && (
                               <button
                                 onClick={() => setAdjusting([lineFor(row)])}
@@ -434,7 +460,152 @@ export default function StockPage() {
           }}
         />
       )}
+      {levels && (
+        <LevelsDialog
+          shop={shop}
+          row={levels}
+          branchName={locations.find((l) => l.id === branch)?.name ?? ""}
+          branchId={branch}
+          onClose={() => setLevels(null)}
+          onDone={async () => {
+            setLevels(null);
+            feedback.toast("Levels saved");
+            await load();
+          }}
+        />
+      )}
     </ShopShell>
+  );
+}
+
+/** One location's own reorder point, order-up-to level and shelf spot for an item. */
+function LevelsDialog({
+  shop,
+  row,
+  branchId,
+  branchName,
+  onClose,
+  onDone,
+}: {
+  shop: Shop;
+  row: StockRow;
+  branchId: string;
+  branchName: string;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [point, setPoint] = useState(
+    row.location_reorder_point
+      ? String(Number(row.location_reorder_point))
+      : "",
+  );
+  const [upTo, setUpTo] = useState(
+    row.restock_to ? String(Number(row.restock_to)) : "",
+  );
+  const [spot, setSpot] = useState(row.bin_location ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const { error: problem } = await shop.request("PUT", "inventory/reorder", {
+      branch_id: branchId,
+      lines: [
+        {
+          variant_id: row.variant_id,
+          reorder_point: point.trim() || null,
+          restock_to: upTo.trim() || null,
+          bin_location: spot.trim() || null,
+        },
+      ],
+    });
+    setBusy(false);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    await onDone();
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+        className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+      >
+        <div>
+          <h2 className="text-lg font-bold text-navy">
+            {itemName(row.product_name, row.variant_name)}
+          </h2>
+          <p className="text-sm text-muted">Levels at {branchName}</p>
+        </div>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextInput
+            label="Low stock alert at"
+            type="number"
+            min="0"
+            value={point}
+            onChange={(e) => setPoint(e.target.value)}
+            placeholder={
+              row.location_reorder_point === null && row.reorder_point
+                ? `Item: ${qty(row.reorder_point)}`
+                : "None"
+            }
+            hint="Empty = the item's own alert."
+          />
+          <TextInput
+            label="Order up to"
+            type="number"
+            min="0"
+            value={upTo}
+            onChange={(e) => setUpTo(e.target.value)}
+            placeholder="e.g. 24"
+            hint="Purchase orders suggest enough to reach this."
+          />
+        </div>
+        <TextInput
+          label="Shelf / bin"
+          value={spot}
+          maxLength={60}
+          onChange={(e) => setSpot(e.target.value)}
+          placeholder="e.g. Rack 2 / Row 1 / Pos 3"
+        />
+        <div className="flex justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="h-10 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 

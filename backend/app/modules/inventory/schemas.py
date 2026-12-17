@@ -7,7 +7,20 @@ from pydantic import BaseModel, Field, StringConstraints
 
 Reason = Literal["received", "returned", "recount", "damaged", "theft", "lost"]
 # Also in the history: set when an item was added or imported.
-HistoryReason = Literal["received", "returned", "recount", "damaged", "theft", "lost", "initial", "import"]
+HistoryReason = Literal[
+    "received",
+    "returned",
+    "recount",
+    "damaged",
+    "theft",
+    "lost",
+    "initial",
+    "import",
+    "transfer_out",
+    "transfer_in",
+    "count",
+    "purchase",
+]
 
 
 class AdjustLine(BaseModel):
@@ -38,6 +51,10 @@ class StockRow(BaseModel):
     unit: str | None
     on_hand: Decimal
     reorder_point: Decimal | None
+    # This location's own levels (only when one location is picked).
+    restock_to: Decimal | None = None
+    location_reorder_point: Decimal | None = None
+    bin_location: str | None = None
     low: bool
     price: Decimal
     cost: Decimal | None
@@ -79,6 +96,167 @@ class HistoryRow(BaseModel):
 
 class HistoryPage(BaseModel):
     items: list[HistoryRow]
+    total: int
+    page: int
+    page_size: int
+
+
+Qty = Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)]
+
+
+# ---------- per-location reorder points ----------
+
+
+class ReorderLine(BaseModel):
+    variant_id: uuid.UUID
+    # Empty = use the item's own reorder point.
+    reorder_point: Qty | None = None
+    restock_to: Qty | None = None
+    bin_location: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+
+
+class ReorderIn(BaseModel):
+    branch_id: uuid.UUID
+    lines: list[ReorderLine] = Field(min_length=1, max_length=500)
+
+
+# ---------- transfers ----------
+
+TransferStatus = Literal["draft", "in_transit", "received", "cancelled"]
+
+
+class TransferLineIn(BaseModel):
+    variant_id: uuid.UUID
+    quantity: Qty
+
+
+class TransferIn(BaseModel):
+    from_branch_id: uuid.UUID
+    to_branch_id: uuid.UUID
+    note: Note | None = None
+    lines: list[TransferLineIn] = Field(min_length=1, max_length=500)
+    send: bool = False  # create and send in one go
+
+
+class TransferEdit(BaseModel):
+    note: Note | None = None
+    lines: list[TransferLineIn] | None = Field(default=None, min_length=1, max_length=500)
+
+
+class ReceiveLine(BaseModel):
+    variant_id: uuid.UUID
+    received: Qty
+
+
+class TransferReceive(BaseModel):
+    # Leave out to receive everything that was sent.
+    lines: list[ReceiveLine] | None = Field(default=None, max_length=500)
+    note: Note | None = None
+
+
+class ItemLine(BaseModel):
+    variant_id: uuid.UUID
+    product_name: str
+    variant_name: str
+    sku: str | None
+    barcode: str | None
+    unit: str | None
+
+
+class TransferLineOut(ItemLine):
+    quantity: Decimal
+    received_quantity: Decimal | None
+    # Stock at the sending location now (to check before sending).
+    from_on_hand: Decimal
+
+
+class TransferOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    status: TransferStatus
+    from_branch_id: uuid.UUID
+    from_name: str
+    to_branch_id: uuid.UUID
+    to_name: str
+    note: str | None
+    units: Decimal
+    received_units: Decimal | None
+    created_at: datetime
+    created_by: str | None
+    sent_at: datetime | None
+    sent_by: str | None
+    received_at: datetime | None
+    received_by: str | None
+    lines: list[TransferLineOut] = []
+
+
+class TransferPage(BaseModel):
+    items: list[TransferOut]
+    total: int
+    page: int
+    page_size: int
+
+
+# ---------- stock counts ----------
+
+CountStatus = Literal["open", "done", "cancelled"]
+
+
+class CountIn(BaseModel):
+    branch_id: uuid.UUID
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)] | None = None
+    note: Note | None = None
+    # Which items to count: a category, or every tracked item ("full count").
+    category_id: uuid.UUID | None = None
+    # Or pick items yourself (scan as you go); empty with no category = start empty and scan.
+    variant_ids: list[uuid.UUID] | None = Field(default=None, max_length=5000)
+    full: bool = False
+
+
+class CountLineIn(BaseModel):
+    variant_id: uuid.UUID
+    counted: Qty | None  # None = not counted yet
+
+
+class CountSave(BaseModel):
+    lines: list[CountLineIn] = Field(min_length=1, max_length=5000)
+
+
+class CountFinish(BaseModel):
+    # Items on the count nobody counted: leave as they are, or set to zero (not found on the shelf).
+    zero_uncounted: bool = False
+
+
+class CountLineOut(ItemLine):
+    counted: Decimal | None
+    on_hand: Decimal  # the system figure now (or, once done, what it was when applied)
+    difference: Decimal | None
+    cost: Decimal | None  # only for people who see costs
+
+
+class CountOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    name: str
+    status: CountStatus
+    branch_id: uuid.UUID
+    branch_name: str
+    note: str | None
+    items: int
+    counted_items: int
+    created_at: datetime
+    created_by: str | None
+    finished_at: datetime | None
+    finished_by: str | None
+    # Sum of differences: units, and at cost (None when costs are hidden).
+    units_difference: Decimal | None
+    value_difference: Decimal | None
+    lines: list[CountLineOut] = []
+
+
+class CountPage(BaseModel):
+    items: list[CountOut]
     total: int
     page: int
     page_size: int

@@ -507,14 +507,15 @@ async def delete_due_shops(session: AsyncSession) -> int:
 
 
 async def business_activity(
-    session: AsyncSession, business_id: uuid.UUID, limit: int = 30
+    session: AsyncSession, business_id: uuid.UUID, limit: int = 30, before: datetime | None = None
 ) -> list[ActionOut]:
+    """Newest first; pass the last one's time as `before` for the next page ("Show more")."""
     await _get_business(session, business_id)
+    query = select(AdminAction).where(AdminAction.business_id == business_id)
+    if before is not None:
+        query = query.where(AdminAction.created_at < before)
     actions = await session.scalars(
-        select(AdminAction)
-        .where(AdminAction.business_id == business_id)
-        .order_by(AdminAction.created_at.desc())
-        .limit(limit)
+        query.order_by(AdminAction.created_at.desc(), AdminAction.id.desc()).limit(limit)
     )
     return [ActionOut.model_validate(a) for a in actions]
 

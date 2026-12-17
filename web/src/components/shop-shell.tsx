@@ -73,6 +73,10 @@ const PAGE_WORDS: Record<string, string> = {
   "/dashboard": "home overview sales today stats",
   "/items": "products catalog inventory sku barcode stock",
   "/customers": "clients buyers loyalty",
+  "/inventory/transfers": "move stock store branch location send receive",
+  "/inventory/counts": "cycle count stocktake inventory count audit",
+  "/purchases": "po purchase order reorder buy restock vendor",
+  "/purchases/suppliers": "vendors distributors wholesaler",
   "/users": "staff team employees cashiers managers pin",
   "/users/roles": "permissions access",
   "/users/departments": "department counter",
@@ -235,7 +239,19 @@ function navFor(me: Me | null): NavSection[] {
       icon: "layers",
       children: [
         { label: "Stock", icon: "layers", href: "/inventory" },
+        { label: "Transfers", icon: "store", href: "/inventory/transfers" },
+        { label: "Stock counts", icon: "check", href: "/inventory/counts" },
         { label: "Stock history", icon: "history", href: "/inventory/history" },
+      ],
+    });
+  }
+  if (can(me, "purchases.view")) {
+    store.push({
+      label: "Purchasing",
+      icon: "cart",
+      children: [
+        { label: "Purchase orders", icon: "receipt", href: "/purchases" },
+        { label: "Suppliers", icon: "users", href: "/purchases/suppliers" },
       ],
     });
   }

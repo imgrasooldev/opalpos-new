@@ -634,8 +634,15 @@ async def delete_test_data(business_id: uuid.UUID, admin: SupportAdmin, session:
 
 
 @router.get("/businesses/{business_id}/activity", response_model=list[ActionOut])
-async def business_activity(business_id: uuid.UUID, _: CurrentAdmin, session: SessionDep) -> list[ActionOut]:
-    return await service.business_activity(session, business_id)
+async def business_activity(
+    business_id: uuid.UUID,
+    _: CurrentAdmin,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    before: datetime | None = None,
+) -> list[ActionOut]:
+    """Newest first, `limit` at a time; `before` = the created_at of the last one shown."""
+    return await service.business_activity(session, business_id, limit=limit, before=before)
 
 
 @router.get("/plans", response_model=list[AdminPlanOut])

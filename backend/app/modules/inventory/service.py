@@ -20,6 +20,7 @@ from app.modules.inventory.schemas import (
     AdjustResult,
     HistoryPage,
     HistoryRow,
+    ReorderIn,
     StockPage,
     StockRow,
     StockSummary,
@@ -143,6 +144,23 @@ def _quantity_column(branch_id: uuid.UUID | None):  # type: ignore[no-untyped-de
     )
 
 
+def _level_column(branch_id: uuid.UUID, column):  # type: ignore[no-untyped-def]
+    """Sub-query: one of this location's own stock-level columns for the variant."""
+    return (
+        select(column)
+        .where(StockLevel.variant_id == Variant.id, StockLevel.branch_id == branch_id)
+        .correlate(Variant)
+        .scalar_subquery()
+    )
+
+
+def _reorder_column(branch_id: uuid.UUID | None):  # type: ignore[no-untyped-def]
+    """The reorder point that applies: the location's own, else the item's."""
+    if branch_id is None:
+        return Variant.reorder_point
+    return func.coalesce(_level_column(branch_id, StockLevel.reorder_point), Variant.reorder_point)
+
+
 StockFilter = Literal["all", "low", "out", "in"]
 
 
@@ -170,7 +188,7 @@ async def stock(
             Variant.barcode.label("barcode"),
             Variant.price.label("price"),
             Variant.cost.label("cost"),
-            Variant.reorder_point.label("reorder_point"),
+            _reorder_column(branch_id).label("reorder_point"),
             Variant.sort_order.label("sort_order"),
             Product.name.label("product_name"),
             Category.name.label("category"),
@@ -222,14 +240,22 @@ async def stock(
     )
     ids = [row["id"] for row in rows]
     by_location: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    own: dict[uuid.UUID, tuple[Decimal | None, Decimal | None, str | None]] = {}
     if ids:
         levels = await session.execute(
-            select(StockLevel.variant_id, StockLevel.branch_id, StockLevel.quantity).where(
-                StockLevel.variant_id.in_(ids)
-            )
+            select(
+                StockLevel.variant_id,
+                StockLevel.branch_id,
+                StockLevel.quantity,
+                StockLevel.reorder_point,
+                StockLevel.restock_to,
+                StockLevel.bin_location,
+            ).where(StockLevel.variant_id.in_(ids))
         )
-        for variant_id, branch, quantity in levels:
+        for variant_id, branch, quantity, point, restock, spot in levels:
             by_location.setdefault(variant_id, {})[branch] = quantity
+            if branch == branch_id:
+                own[variant_id] = (point, restock, spot)
     items = []
     for row in rows:
         on_hand = Decimal(row["qty"] or 0)
@@ -246,6 +272,9 @@ async def stock(
                 unit=row["unit"],
                 on_hand=on_hand,
                 reorder_point=row["reorder_point"],
+                location_reorder_point=own.get(row["id"], (None, None, None))[0],
+                restock_to=own.get(row["id"], (None, None, None))[1],
+                bin_location=own.get(row["id"], (None, None, None))[2],
                 low=row["reorder_point"] is not None and on_hand <= row["reorder_point"],
                 price=row["price"],
                 cost=cost,
@@ -263,7 +292,7 @@ async def summary(
         await _branch(session, user, branch_id)
     qty = _quantity_column(branch_id).label("qty")
     inner = (
-        select(Variant.price, Variant.cost, Variant.reorder_point, qty)
+        select(Variant.price, Variant.cost, _reorder_column(branch_id).label("reorder_point"), qty)
         .join(Product, Product.id == Variant.product_id)
         .where(
             Variant.business_id == user.business_id, Variant.is_active, Product.is_active, Product.track_stock
@@ -358,3 +387,39 @@ async def history(
         page=page,
         page_size=page_size,
     )
+
+
+async def set_reorder(session: AsyncSession, user: User, data: ReorderIn) -> AdjustResult:
+    """This location's own reorder point, order-up-to level and shelf spot (empty = the item's reorder point)."""
+    branch = await _branch(session, user, data.branch_id)
+    ids = {line.variant_id for line in data.lines}
+    if len(ids) != len(data.lines):
+        raise AppError(422, "duplicate_item", "An item is listed twice.")
+    found = set(
+        await session.scalars(
+            select(Variant.id).where(Variant.business_id == user.business_id, Variant.id.in_(ids))
+        )
+    )
+    if found != ids:
+        raise AppError(404, "not_found", "Item not found.")
+    for line in data.lines:
+        if (
+            line.reorder_point is not None
+            and line.restock_to is not None
+            and line.restock_to < line.reorder_point
+        ):
+            raise AppError(422, "restock_below_reorder", "Order up to must be at least the reorder point.")
+        level = await session.get(StockLevel, (line.variant_id, branch.id))
+        if level is None:
+            level = StockLevel(
+                variant_id=line.variant_id,
+                branch_id=branch.id,
+                business_id=user.business_id,
+                quantity=Decimal(0),
+            )
+            session.add(level)
+        level.reorder_point = line.reorder_point
+        level.restock_to = line.restock_to
+        level.bin_location = line.bin_location or None
+    await session.commit()
+    return AdjustResult(changed=len(data.lines))

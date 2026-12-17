@@ -79,7 +79,9 @@ function BusinessDetailView() {
   const reload = useCallback(async () => {
     const [detail, actions, test] = await Promise.all([
       getJson<BusinessDetail>(`businesses/${id}`),
-      getJson<AdminAction[]>(`businesses/${id}/activity`),
+      getJson<AdminAction[]>(
+        `businesses/${id}/activity?limit=${ACTIVITY_PAGE}`,
+      ),
       getJson<TestData>(`businesses/${id}/test-data`),
     ]);
     setBusiness(detail);
@@ -93,7 +95,9 @@ function BusinessDetailView() {
     let active = true;
     Promise.all([
       getJson<BusinessDetail>(`businesses/${id}`),
-      getJson<AdminAction[]>(`businesses/${id}/activity`),
+      getJson<AdminAction[]>(
+        `businesses/${id}/activity?limit=${ACTIVITY_PAGE}`,
+      ),
       getJson<TestData>(`businesses/${id}/test-data`),
     ]).then(([detail, actions, test]) => {
       if (active) {
@@ -312,7 +316,11 @@ function BusinessDetailView() {
                 <ShopSavingsCard businessId={business.id} getJson={getJson} />
               </Card>
             )}
-            <ActivityCard activity={activity} />
+            <ActivityCard
+              activity={activity}
+              businessId={id}
+              getJson={getJson}
+            />
             {canManage && (
               <Card
                 title="Danger zone"
@@ -990,34 +998,97 @@ function UsersCard({ business }: { business: BusinessDetail }) {
   );
 }
 
-function ActivityCard({ activity }: { activity: AdminAction[] | null }) {
+const ACTIVITY_PAGE = 10;
+
+/** Newest first, 10 at a time: more load when you scroll to the bottom or press Show more. */
+function ActivityCard({
+  activity,
+  businessId,
+  getJson,
+}: {
+  activity: AdminAction[] | null;
+  businessId: string;
+  getJson: <T>(path: string) => Promise<T | null>;
+}) {
+  const [older, setOlder] = useState<AdminAction[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const [base, setBase] = useState(activity);
+  // A fresh first page (after a change on this page) starts the list again.
+  if (base !== activity) {
+    setBase(activity);
+    setOlder([]);
+    setDone(false);
+  }
+  const items = [...(activity ?? []), ...older];
+  const more = !done && activity !== null && activity.length >= ACTIVITY_PAGE;
+
+  async function loadMore() {
+    if (loading || !more || items.length === 0) return;
+    setLoading(true);
+    const last = items[items.length - 1];
+    const next = await getJson<AdminAction[]>(
+      `businesses/${businessId}/activity?limit=${ACTIVITY_PAGE}&before=${encodeURIComponent(last.created_at)}`,
+    );
+    setLoading(false);
+    const fresh = (next ?? []).filter((a) => !items.some((b) => b.id === a.id));
+    setOlder((current) => [...current, ...fresh]);
+    if (!next || next.length < ACTIVITY_PAGE) setDone(true);
+  }
+
   return (
     <Card title="Admin activity" subtitle="What our team did here">
       {activity === null ? (
         <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
-      ) : activity.length === 0 ? (
+      ) : items.length === 0 ? (
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
-        <ol className="space-y-4">
-          {activity.map((item) => (
-            <li key={item.id} className="flex gap-3">
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent/10 text-accent">
-                <Icon name="history" className="h-3.5 w-3.5" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-navy">
-                  {actionLabel(item.action)}
-                </p>
-                <p className="text-xs text-muted">
-                  {item.admin_name} · {timeAgo(item.created_at)}
-                </p>
-                {item.detail && (
-                  <p className="mt-0.5 text-xs text-slate-400">{item.detail}</p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
+        <div
+          className="-mr-2 max-h-[560px] overflow-y-auto pr-2"
+          onScroll={(event) => {
+            const box = event.currentTarget;
+            if (box.scrollHeight - box.scrollTop - box.clientHeight < 80)
+              loadMore();
+          }}
+        >
+          <ol className="space-y-4">
+            {items.map((item) => (
+              <li key={item.id} className="flex gap-3">
+                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent/10 text-accent">
+                  <Icon name="history" className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-navy">
+                    {actionLabel(item.action)}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {item.admin_name} · {timeAgo(item.created_at)}
+                  </p>
+                  {item.detail && (
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {item.detail}
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {more && (
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loading}
+              className="mt-4 h-9 w-full rounded-xl text-sm font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {loading ? "Loading…" : "Show more"}
+            </button>
+          )}
+          {!more && items.length > ACTIVITY_PAGE && (
+            <p className="mt-4 text-center text-xs text-muted">
+              That&apos;s everything.
+            </p>
+          )}
+        </div>
       )}
     </Card>
   );

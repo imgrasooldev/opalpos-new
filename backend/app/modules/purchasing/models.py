@@ -1,0 +1,61 @@
+"""Suppliers and purchase orders: order stock from a supplier and receive it into a location."""
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
+
+
+class Supplier(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    __tablename__ = "suppliers"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(150))
+    contact_name: Mapped[str | None] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(30))
+    email: Mapped[str | None] = mapped_column(String(254))
+    address: Mapped[str | None] = mapped_column(String(500))
+    account_number: Mapped[str | None] = mapped_column(String(60))  # the shop's account with the supplier
+    notes: Mapped[str | None] = mapped_column(String(1000))
+    is_active: Mapped[bool] = mapped_column(default=True)
+
+
+class PurchaseOrder(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """draft -> ordered -> partial (some received) -> received; or cancelled; or closed (rest won't come)."""
+
+    __tablename__ = "purchase_orders"
+    __table_args__ = (UniqueConstraint("business_id", "number"),)
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    number: Mapped[int] = mapped_column(Integer)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("suppliers.id", ondelete="CASCADE"), index=True)
+    branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(10), default="draft")
+    expected_on: Mapped[date | None] = mapped_column(Date)
+    reference: Mapped[str | None] = mapped_column(String(60))  # supplier's invoice / order number
+    note: Mapped[str | None] = mapped_column(String(500))
+    shipping: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal(0))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    ordered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PurchaseOrderLine(IdMixin, AdminTempMixin, Base):
+    __tablename__ = "purchase_order_lines"
+    __table_args__ = (UniqueConstraint("order_id", "variant_id"),)
+
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"), index=True
+    )
+    variant_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("product_variants.id", ondelete="CASCADE"))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    received_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=Decimal(0))

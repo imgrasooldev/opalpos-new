@@ -125,6 +125,10 @@ export type StockRow = {
   unit: string | null;
   on_hand: string;
   reorder_point: string | null;
+  /** This location's own levels (only when one location is picked). */
+  location_reorder_point?: string | null;
+  restock_to?: string | null;
+  bin_location?: string | null;
   low: boolean;
   price: string;
   cost: string | null;
@@ -150,6 +154,10 @@ export const REASONS: Record<string, string> = {
   lost: "Lost",
   initial: "Starting stock",
   import: "Import",
+  transfer_out: "Transfer out",
+  transfer_in: "Transfer in",
+  count: "Stock count",
+  purchase: "Purchase order",
 };
 
 const DOLLARS = new Intl.NumberFormat("en-US", {
