@@ -30,6 +30,7 @@ import {
   type Tax,
   type Unit,
 } from "@/lib/catalog";
+import type { Supplier } from "@/lib/stock-docs";
 
 type DraftVariant = {
   key: string;
@@ -41,6 +42,7 @@ type DraftVariant = {
   cost: string;
   volume_ml: string;
   reorder_point: string;
+  supplier_code: string;
   is_active: boolean;
   /** Starting stock for a new variant, at the chosen location. */
   start: string;
@@ -55,6 +57,7 @@ type Draft = {
   category_id: string;
   brand_id: string;
   unit_id: string;
+  supplier_id: string;
   image: string | null;
   thumbnail: string | null;
   options: { name: string; values: string[] }[];
@@ -82,6 +85,7 @@ function blankVariant(values: string[] = []): DraftVariant {
     cost: "",
     volume_ml: "",
     reorder_point: "",
+    supplier_code: "",
     is_active: true,
     start: "",
     stock: {},
@@ -96,6 +100,7 @@ function emptyDraft(): Draft {
     category_id: "",
     brand_id: "",
     unit_id: "",
+    supplier_id: "",
     image: null,
     thumbnail: null,
     options: [],
@@ -120,6 +125,7 @@ function fromProduct(p: Product): Draft {
     category_id: p.category_id ?? "",
     brand_id: p.brand_id ?? "",
     unit_id: p.unit_id ?? "",
+    supplier_id: p.supplier_id ?? "",
     image: p.image,
     thumbnail: p.thumbnail,
     options: p.option_names.map((name, i) => ({
@@ -143,6 +149,7 @@ function fromProduct(p: Product): Draft {
       cost: v.cost === null ? "" : num(v.cost),
       volume_ml: v.volume_ml === null ? "" : num(v.volume_ml),
       reorder_point: v.reorder_point === null ? "" : num(v.reorder_point),
+      supplier_code: v.supplier_code ?? "",
       is_active: v.is_active,
       start: "",
       stock: v.stock,
@@ -225,6 +232,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
     priceLists: PriceList[];
     taxes: Tax[];
     locations: Location[];
+    suppliers: Supplier[] | null; // null = can't see suppliers
   } | null>(null);
   const [startAt, setStartAt] = useState("");
   const canEdit = can(me, productId ? "products.edit" : "products.add");
@@ -242,10 +250,13 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       request<PriceList[]>("GET", "price-lists"),
       request<Tax[]>("GET", "taxes"),
       request<Location[]>("GET", "branches"),
+      can(me, "purchases.view")
+        ? request<Supplier[]>("GET", "suppliers")
+        : Promise.resolve(null),
       productId
         ? request<Product>("GET", `products/${productId}`)
         : Promise.resolve(null),
-    ]).then(([c, b, u, o, pl, t, l, p]) => {
+    ]).then(([c, b, u, o, pl, t, l, sup, p]) => {
       if (!live) return;
       const locations = (l.data ?? []).filter((x) => x.is_active);
       setLists({
@@ -256,6 +267,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         priceLists: pl.data ?? [],
         taxes: t.data ?? [],
         locations,
+        suppliers: sup ? (sup.data ?? []) : null,
       });
       setStartAt(locations[0]?.id ?? "");
       if (p) {
@@ -352,6 +364,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
             : draft.tax_ids,
       all_locations: draft.all_locations,
       branch_ids: draft.all_locations ? [] : draft.branch_ids,
+      ...(lists?.suppliers ? { supplier_id: draft.supplier_id || null } : {}),
       is_active: draft.is_active,
       variants: draft.variants.map((v) => ({
         id: v.id,
@@ -362,6 +375,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         cost: opt(v.cost),
         volume_ml: opt(v.volume_ml),
         reorder_point: opt(v.reorder_point),
+        ...(lists?.suppliers ? { supplier_code: opt(v.supplier_code) } : {}),
         is_active: v.is_active,
         stock:
           !v.id && opt(v.start) && startAt ? { [startAt]: v.start.trim() } : {},
@@ -516,6 +530,37 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         ),
                       ]}
                     />
+                    {lists.suppliers && (
+                      <SelectInput
+                        label="Supplier"
+                        value={draft.supplier_id}
+                        onChange={(e) => patch({ supplier_id: e.target.value })}
+                        options={[
+                          ["", "None"],
+                          ...lists.suppliers
+                            .filter(
+                              (x) => x.is_active || x.id === draft.supplier_id,
+                            )
+                            .map((x) => [x.id, x.name] as [string, string]),
+                        ]}
+                        hint="Reorders go on this supplier's purchase order"
+                      />
+                    )}
+                    {lists.suppliers &&
+                      draft.supplier_id &&
+                      draft.variants.length === 1 && (
+                        <TextInput
+                          label="Supplier code"
+                          value={draft.variants[0].supplier_code}
+                          maxLength={60}
+                          onChange={(e) =>
+                            patchVariant(draft.variants[0].key, {
+                              supplier_code: e.target.value,
+                            })
+                          }
+                          placeholder="Their item number"
+                        />
+                      )}
                     <SelectInput
                       label="Sold by"
                       value={
@@ -1114,6 +1159,9 @@ function VariantTable({
             <th className="w-28 px-2 py-2.5">Price {fill("price")}</th>
             <th className="w-28 px-2 py-2.5">Cost {fill("cost")}</th>
             <th className="w-32 px-2 py-2.5">SKU</th>
+            {draft.supplier_id && (
+              <th className="w-32 px-2 py-2.5">Supplier code</th>
+            )}
             <th className="w-44 px-2 py-2.5">Barcode</th>
             <th className="w-24 px-2 py-2.5">Low at {fill("reorder_point")}</th>
             <th className="w-20 px-2 py-2.5">ml {fill("volume_ml")}</th>
@@ -1153,6 +1201,19 @@ function VariantTable({
                   className={CELL}
                 />
               </td>
+              {draft.supplier_id && (
+                <td className="px-2 py-2">
+                  <input
+                    aria-label="Supplier code"
+                    value={v.supplier_code}
+                    maxLength={60}
+                    onChange={(e) =>
+                      onChange(v.key, { supplier_code: e.target.value })
+                    }
+                    className={CELL}
+                  />
+                </td>
+              )}
               <td className="px-2 py-2">
                 <div className="flex gap-1">
                   <input

@@ -34,11 +34,14 @@ type Line = {
   variant_id: string;
   name: string;
   sku: string | null;
+  code: string | null; // the supplier's code
   on_hand: number;
   quantity: string;
   unit_cost: string;
   received: number;
   now: string; // receiving now
+  expires: string; // expiry date of what arrives now (optional)
+  lot: string;
 };
 
 const DAY = new Intl.DateTimeFormat("en-US", {
@@ -53,11 +56,14 @@ function linesOf(o: PurchaseOrder): Line[] {
       variant_id: l.variant_id,
       name: itemName(l.product_name, l.variant_name),
       sku: l.sku,
+      code: l.supplier_code,
       on_hand: Number(l.on_hand),
       quantity: String(Number(l.quantity)),
       unit_cost: Number(l.unit_cost).toFixed(2),
       received: Number(l.received_quantity),
       now: String(left),
+      expires: "",
+      lot: "",
     };
   });
 }
@@ -198,7 +204,7 @@ function PurchaseOrderView() {
     setError(null);
     const { data, error: problem } = await request<Suggestion[]>(
       "GET",
-      `purchase-orders/suggest?branch_id=${branch}`,
+      `purchase-orders/suggest?${new URLSearchParams({ branch_id: branch, ...(supplier ? { supplier_id: supplier } : {}) })}`,
     );
     if (problem) {
       setError(problem);
@@ -217,11 +223,14 @@ function PurchaseOrderView() {
         variant_id: s.variant_id,
         name: itemName(s.product_name, s.variant_name),
         sku: s.sku,
+        code: s.supplier_code,
         on_hand: Number(s.on_hand),
         quantity: String(Number(s.suggested)),
         unit_cost: s.unit_cost ? Number(s.unit_cost).toFixed(2) : "",
         received: 0,
         now: "0",
+        expires: "",
+        lot: "",
       })),
     ]);
     feedback.toast(
@@ -253,6 +262,9 @@ function PurchaseOrderView() {
             variant_id: l.variant_id,
             received: l.now.trim(),
             unit_cost: l.unit_cost.trim() || null,
+            ...(l.expires
+              ? { expires_on: l.expires, lot_code: l.lot.trim() || null }
+              : {}),
           })),
         }),
       "Stock received",
@@ -429,11 +441,14 @@ function PurchaseOrderView() {
                                 hit.variant_name,
                               ),
                               sku: hit.sku,
+                              code: null,
                               on_hand: Number(hit.stock ?? 0),
                               quantity: "1",
                               unit_cost: "",
                               received: 0,
                               now: "0",
+                              expires: "",
+                              lot: "",
                             },
                           ],
                     )
@@ -455,6 +470,9 @@ function PurchaseOrderView() {
                     )}
                     {receiving && (
                       <th className={`${TH} w-28 text-right`}>Receive now</th>
+                    )}
+                    {receiving && (
+                      <th className={`${TH} w-40`}>Expires (optional)</th>
                     )}
                     {editing && <th className="w-12" />}
                   </tr>
@@ -486,8 +504,15 @@ function PurchaseOrderView() {
                       <tr key={l.variant_id}>
                         <td className="px-6 py-2.5">
                           <p className="font-semibold text-navy">{l.name}</p>
-                          {l.sku && (
-                            <p className="text-xs text-muted">SKU {l.sku}</p>
+                          {(l.sku || l.code) && (
+                            <p className="text-xs text-muted">
+                              {[
+                                l.sku && `SKU ${l.sku}`,
+                                l.code && `Supplier code ${l.code}`,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums text-muted">
@@ -553,6 +578,33 @@ function PurchaseOrderView() {
                               }
                               className={CELL_INPUT}
                             />
+                          </td>
+                        )}
+                        {receiving && (
+                          <td className="px-4 py-2.5">
+                            <input
+                              aria-label={`Expiry date of ${l.name}`}
+                              type="date"
+                              value={l.expires}
+                              onChange={(e) =>
+                                setLine(l.variant_id, {
+                                  expires: e.target.value,
+                                })
+                              }
+                              className="h-9 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
+                            />
+                            {l.expires && (
+                              <input
+                                aria-label={`Batch number of ${l.name}`}
+                                placeholder="Batch / lot (optional)"
+                                maxLength={60}
+                                value={l.lot}
+                                onChange={(e) =>
+                                  setLine(l.variant_id, { lot: e.target.value })
+                                }
+                                className="mt-1 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
+                              />
+                            )}
                           </td>
                         )}
                         {editing && (

@@ -87,6 +87,9 @@ class ReceiveLine(BaseModel):
     variant_id: uuid.UUID
     received: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
     unit_cost: Money | None = None  # the invoice price, if it differs from the order
+    # The batch's expiry date (and code), for items that expire.
+    expires_on: date | None = None
+    lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
 
 
 class OrderReceive(BaseModel):
@@ -102,6 +105,7 @@ class OrderLineOut(ItemLine):
     received_quantity: Decimal
     line_total: Decimal
     on_hand: Decimal  # at the delivery location now
+    supplier_code: str | None = None
 
 
 class OrderOut(BaseModel):
@@ -140,4 +144,17 @@ class Suggestion(ItemLine):
     restock_to: Decimal | None
     suggested: Decimal
     unit_cost: Decimal | None
-    on_order: Decimal  # already on open purchase orders for this location
+    on_order: Decimal  # already on open purchase orders or transfers in transit to this location
+    supplier_id: uuid.UUID | None = None
+    supplier_code: str | None = None
+
+
+class ReorderRequest(BaseModel):
+    branch_id: uuid.UUID
+    # Only these suppliers; empty = every supplier with low items.
+    supplier_ids: list[uuid.UUID] | None = Field(default=None, max_length=200)
+
+
+class ReorderResult(BaseModel):
+    orders: list[OrderOut]
+    without_supplier: int  # low items with no supplier set (left out)

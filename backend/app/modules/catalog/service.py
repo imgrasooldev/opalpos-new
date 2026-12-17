@@ -364,6 +364,12 @@ async def _check_refs(
         await _get(session, user, Brand, data.brand_id)
     if data.unit_id:
         await _get(session, user, Unit, data.unit_id)
+    if data.supplier_id:
+        from app.modules.purchasing.models import Supplier
+
+        supplier = await session.get(Supplier, data.supplier_id)
+        if supplier is None or supplier.business_id != user.business_id:
+            raise AppError(422, "bad_supplier", "Pick one of your suppliers.")
     bid = user.business_id
 
     async def owned(model: Any, ids: set[uuid.UUID], label: str) -> None:
@@ -427,6 +433,8 @@ def _apply(product: Product, data: ProductIn) -> None:
     product.track_stock = data.track_stock
     product.tax_ids = None if data.tax_ids is None else [str(t) for t in data.tax_ids]
     product.all_locations = data.all_locations
+    if "supplier_id" in data.model_fields_set:
+        product.supplier_id = data.supplier_id
     product.is_active = data.is_active
 
 
@@ -453,6 +461,8 @@ async def _save_children(session: AsyncSession, user: User, product: Product, da
         row.price, row.cost = item.price, item.cost
         row.volume_ml, row.reorder_point = item.volume_ml, item.reorder_point
         row.is_active, row.sort_order = item.is_active, position
+        if "supplier_code" in item.model_fields_set:
+            row.supplier_code = item.supplier_code or None
         await session.flush()
         await session.execute(delete(PriceListPrice).where(PriceListPrice.variant_id == row.id))
         session.add_all(
@@ -520,6 +530,7 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
         tax_ids=None if product.tax_ids is None else [uuid.UUID(t) for t in product.tax_ids],
         all_locations=product.all_locations,
         branch_ids=[] if product.all_locations else sorted(branch_ids, key=str),
+        supplier_id=product.supplier_id,
         is_active=product.is_active,
         variants=[
             VariantOut(
@@ -532,6 +543,7 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
                 cost=v.cost if show_cost else None,
                 volume_ml=v.volume_ml,
                 reorder_point=v.reorder_point,
+                supplier_code=v.supplier_code,
                 is_active=v.is_active,
                 stock=stock.get(v.id, {}),
                 prices=prices.get(v.id, {}),

@@ -103,6 +103,7 @@ export type PurchaseOrder = {
     received_quantity: string;
     line_total: string;
     on_hand: string;
+    supplier_code: string | null;
   })[];
 };
 
@@ -113,6 +114,13 @@ export type Suggestion = ItemLine & {
   suggested: string;
   unit_cost: string | null;
   on_order: string;
+  supplier_id: string | null;
+  supplier_code: string | null;
+};
+
+export type ReorderResult = {
+  orders: PurchaseOrder[];
+  without_supplier: number;
 };
 
 type Tone = "slate" | "amber" | "blue" | "green" | "rose";
@@ -154,4 +162,56 @@ export const WHEN = new Intl.DateTimeFormat("en-US", {
 
 export function when(value: string | null): string {
   return value ? WHEN.format(new Date(value)) : "—";
+}
+
+export type ExpiryRow = {
+  id: string;
+  variant_id: string;
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  branch_id: string;
+  branch_name: string;
+  lot_code: string | null;
+  expires_on: string;
+  days_left: number;
+  quantity: string;
+  value: string | null;
+};
+
+export type ExpiryPage = {
+  items: ExpiryRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  expired: number;
+  expiring_soon: number;
+  warn_days: number;
+  today: string;
+};
+
+export type AlertSettings = {
+  expiry_warn_days: number;
+  stock_alert_email: boolean;
+};
+
+export type StockAlerts = {
+  out_of_stock: number;
+  low_stock: number;
+  expiring_soon: number;
+  expired: number;
+  warn_days: number;
+};
+
+/** A date-only value ("2027-03-01") as MM/DD/YYYY, without time-zone shifts. */
+export function day(value: string | null): string {
+  if (!value) return "—";
+  const [y, m, d] = value.split("-");
+  return `${m}/${d}/${y}`;
+}
+
+export function daysLeft(days: number): string {
+  if (days < 0) return `Expired ${-days} day${days === -1 ? "" : "s"} ago`;
+  if (days === 0) return "Expires today";
+  return `In ${days} day${days === 1 ? "" : "s"}`;
 }

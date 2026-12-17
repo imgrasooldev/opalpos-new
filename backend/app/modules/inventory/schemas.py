@@ -1,11 +1,11 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-Reason = Literal["received", "returned", "recount", "damaged", "theft", "lost"]
+Reason = Literal["received", "returned", "recount", "damaged", "theft", "lost", "expired"]
 # Also in the history: set when an item was added or imported.
 HistoryReason = Literal[
     "received",
@@ -14,6 +14,7 @@ HistoryReason = Literal[
     "damaged",
     "theft",
     "lost",
+    "expired",
     "initial",
     "import",
     "transfer_out",
@@ -27,6 +28,9 @@ class AdjustLine(BaseModel):
     variant_id: uuid.UUID
     # Received / returned: how many came in. Damaged / theft / lost: how many went. Recount: the new count.
     quantity: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
+    # Received only: the batch's expiry date (and code), so it shows on the Expiry page.
+    expires_on: date | None = None
+    lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
 
 
 class AdjustIn(BaseModel):
@@ -55,6 +59,8 @@ class StockRow(BaseModel):
     restock_to: Decimal | None = None
     location_reorder_point: Decimal | None = None
     bin_location: str | None = None
+    # On its way: open purchase orders and transfers in transit (to this location, or to any).
+    incoming: Decimal = Decimal(0)
     low: bool
     price: Decimal
     cost: Decimal | None
@@ -260,3 +266,58 @@ class CountPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+# ---------- expiry and alerts ----------
+
+ExpiryStatus = Literal["soon", "expired", "all"]
+
+
+class ExpiryRow(BaseModel):
+    id: uuid.UUID
+    variant_id: uuid.UUID
+    product_name: str
+    variant_name: str
+    sku: str | None
+    branch_id: uuid.UUID
+    branch_name: str
+    lot_code: str | None
+    expires_on: date
+    days_left: int  # below 0 = already expired
+    quantity: Decimal
+    value: Decimal | None  # at cost; None for people who can't see costs
+
+
+class ExpiryPage(BaseModel):
+    items: list[ExpiryRow]
+    total: int
+    page: int
+    page_size: int
+    expired: int
+    expiring_soon: int
+    warn_days: int
+    today: date
+
+
+class LotEdit(BaseModel):
+    expires_on: date
+    lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+
+
+class WriteOff(BaseModel):
+    note: Note | None = None
+
+
+class AlertSettings(BaseModel):
+    expiry_warn_days: int = Field(default=30, ge=1, le=365)
+    stock_alert_email: bool = True
+
+
+class StockAlerts(BaseModel):
+    """For the dashboard: what needs attention at your locations."""
+
+    out_of_stock: int
+    low_stock: int
+    expiring_soon: int
+    expired: int
+    warn_days: int

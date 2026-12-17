@@ -48,6 +48,7 @@ export type Variant = {
   cost: string | null;
   volume_ml: string | null;
   reorder_point: string | null;
+  supplier_code?: string | null;
   is_active: boolean;
   stock: Record<string, string>;
   prices: Record<string, string>;
@@ -68,6 +69,7 @@ export type Product = {
   tax_ids: string[] | null;
   all_locations: boolean;
   branch_ids: string[];
+  supplier_id?: string | null;
   is_active: boolean;
   variants: Variant[];
 };
@@ -128,6 +130,7 @@ export type StockRow = {
   /** This location's own levels (only when one location is picked). */
   location_reorder_point?: string | null;
   restock_to?: string | null;
+  incoming?: string;
   bin_location?: string | null;
   low: boolean;
   price: string;
@@ -152,6 +155,7 @@ export const REASONS: Record<string, string> = {
   damaged: "Damaged",
   theft: "Theft",
   lost: "Lost",
+  expired: "Expired",
   initial: "Starting stock",
   import: "Import",
   transfer_out: "Transfer out",

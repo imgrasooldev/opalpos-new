@@ -46,6 +46,17 @@ export default function StockPage() {
   const canView = can(me, "inventory.view");
   const canAdjust = can(me, "inventory.edit");
 
+  // Links from alerts: /inventory?branch=<id>&status=low|out (read once on load).
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search);
+    const wanted = p.get("status");
+    if (wanted && ["low", "out", "in"].includes(wanted)) {
+      setStatus(wanted); // eslint-disable-line react-hooks/set-state-in-effect
+    }
+    const where = p.get("branch");
+    if (where) setBranch(where);
+  }, []);
+
   useEffect(() => {
     if (!me || !canView) return;
     Promise.all([
@@ -280,6 +291,12 @@ export default function StockPage() {
                     <th className="px-4 py-3 text-right">
                       {perLocation ? "Total" : "On hand"}
                     </th>
+                    <th
+                      className="px-4 py-3 text-right"
+                      title="On open purchase orders or transfers on the way"
+                    >
+                      Incoming
+                    </th>
                     <th className="px-4 py-3 text-right">Low at</th>
                     {branch && <th className="px-4 py-3">Shelf</th>}
                     {showCost && <th className="px-4 py-3 text-right">Cost</th>}
@@ -292,14 +309,14 @@ export default function StockPage() {
                 <tbody className="divide-y divide-slate-100">
                   {!page && (
                     <tr>
-                      <td colSpan={9} className="px-6 py-3">
+                      <td colSpan={10} className="px-6 py-3">
                         <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
                       </td>
                     </tr>
                   )}
                   {page && rows.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="px-6 py-14 text-center">
+                      <td colSpan={10} className="px-6 py-14 text-center">
                         <p className="font-semibold text-navy">No items here</p>
                         <p className="mt-1 text-sm text-muted">
                           Items that track stock show up here.{" "}
@@ -358,6 +375,15 @@ export default function StockPage() {
                             <span className="ml-1 text-xs font-normal text-muted">
                               {row.unit}
                             </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right tabular-nums">
+                          {Number(row.incoming ?? 0) > 0 ? (
+                            <span className="font-semibold text-accent">
+                              +{qty(row.incoming)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-muted">

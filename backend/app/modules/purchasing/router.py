@@ -13,6 +13,8 @@ from app.modules.purchasing.schemas import (
     OrderPage,
     OrderReceive,
     OrderStatus,
+    ReorderRequest,
+    ReorderResult,
     Suggestion,
     SupplierEdit,
     SupplierIn,
@@ -67,9 +69,17 @@ async def orders(
 
 
 @router.get("/purchase-orders/suggest", response_model=list[Suggestion])
-async def suggest(branch_id: uuid.UUID, user: View, session: SessionDep) -> list[Suggestion]:
+async def suggest(
+    branch_id: uuid.UUID, user: View, session: SessionDep, supplier_id: uuid.UUID | None = None
+) -> list[Suggestion]:
     """Low-stock items at a location and how many to order."""
-    return await service.suggest(session, user, branch_id)
+    return await service.suggest(session, user, branch_id, supplier_id)
+
+
+@router.post("/purchase-orders/reorder", response_model=ReorderResult, status_code=201)
+async def reorder(data: ReorderRequest, user: Edit, session: SessionDep) -> ReorderResult:
+    """Draft purchase orders, one per supplier, for everything low at a location."""
+    return await service.reorder(session, user, data)
 
 
 @router.post("/purchase-orders", response_model=OrderOut, status_code=201)

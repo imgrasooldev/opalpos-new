@@ -21,6 +21,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { Change, PeriodBars, type Unit } from "@/components/trend-bits";
 import { money, qty, type StockRow, type StockSummary } from "@/lib/catalog";
+import type { StockAlerts } from "@/lib/stock-docs";
 
 type Point = {
   start: string;
@@ -60,6 +61,7 @@ const ORDER = [
   "stock-moves",
   "staff-hours",
   "drawer-over-short",
+  "stock-alerts",
   "low-stock",
   "quick-actions",
   "getting-started",
@@ -79,6 +81,7 @@ export default function DashboardPage() {
   const [failed, setFailed] = useState<string | null>(null);
   const [stock, setStock] = useState<StockSummary | null>(null);
   const [low, setLow] = useState<StockRow[] | null>(null);
+  const [alerts, setAlerts] = useState<StockAlerts | null>(null);
   const [products, setProducts] = useState<number | null>(null);
   const [customers, setCustomers] = useState<number | null>(null);
   const [people, setPeople] = useState<number | null>(null);
@@ -120,6 +123,9 @@ export default function DashboardPage() {
         "GET",
         "inventory?status=low&page=1&page_size=6",
       ).then(({ data }) => setLow(data?.items ?? []));
+      request<StockAlerts>("GET", "inventory/alerts").then(({ data }) =>
+        setAlerts(data),
+      );
     }
     if (see.products) {
       request<Total>("GET", "products?page=1&page_size=1").then(({ data }) =>
@@ -320,6 +326,78 @@ export default function DashboardPage() {
           />
         </Card>
       ),
+    });
+    widgets.push({
+      id: "stock-alerts",
+      title: "Stock alerts",
+      size: "third",
+      render: () => {
+        const items: [string, number | undefined, string, string, IconName][] =
+          [
+            [
+              "Out of stock",
+              alerts?.out_of_stock,
+              "/inventory?status=out",
+              "bg-rose-50 text-rose-600",
+              "layers",
+            ],
+            [
+              "Running low",
+              alerts?.low_stock,
+              "/inventory?status=low",
+              "bg-amber-50 text-amber-700",
+              "layers",
+            ],
+            [
+              `Expiring in ${alerts?.warn_days ?? 30} days`,
+              alerts?.expiring_soon,
+              "/inventory/expiry",
+              "bg-amber-50 text-amber-700",
+              "calendar",
+            ],
+            [
+              "Expired",
+              alerts?.expired,
+              "/inventory/expiry?status=expired",
+              "bg-rose-50 text-rose-600",
+              "calendar",
+            ],
+          ];
+        return (
+          <Card
+            title="Stock alerts"
+            subtitle="At your locations, right now"
+            flush
+          >
+            <ul className="divide-y divide-slate-100">
+              {items.map(([label, count, href, tone, icon]) => (
+                <li key={label}>
+                  <Link
+                    href={href}
+                    className="flex items-center gap-3 px-6 py-3 hover:bg-slate-50/60"
+                  >
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-muted">
+                      <Icon name={icon} className="h-4 w-4" />
+                    </span>
+                    <span className="flex-1 text-sm font-semibold text-navy">
+                      {label}
+                    </span>
+                    {count === undefined ? (
+                      <span className="h-6 w-10 animate-pulse rounded-full bg-slate-100" />
+                    ) : (
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${count > 0 ? tone : "bg-teal/10 text-teal"}`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        );
+      },
     });
     widgets.push({
       id: "low-stock",

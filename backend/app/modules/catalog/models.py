@@ -93,6 +93,10 @@ class Product(IdMixin, TimestampMixin, AdminTempMixin, Base):
     tax_ids: Mapped[list[str] | None] = mapped_column(JSON)
     # On = sold at every location, also ones added later. Off = only the locations in product_branches.
     all_locations: Mapped[bool] = mapped_column(default=True)
+    # Who it is usually bought from: reorders are grouped into one purchase order per supplier.
+    supplier_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("suppliers.id", ondelete="SET NULL"), index=True
+    )
     is_active: Mapped[bool] = mapped_column(default=True)
 
 
@@ -129,6 +133,8 @@ class Variant(IdMixin, TimestampMixin, AdminTempMixin, Base):
     volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     # Low stock alert at or below this many (per location).
     reorder_point: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    # The supplier's own code for it (shown on purchase orders).
+    supplier_code: Mapped[str | None] = mapped_column(String(60))
     sort_order: Mapped[int] = mapped_column(default=0)
     is_active: Mapped[bool] = mapped_column(default=True)
 

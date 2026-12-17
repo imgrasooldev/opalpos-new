@@ -14,6 +14,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.catalog.models import Category, Product, Unit, Variant
+from app.modules.inventory.lots import LotPart, add_lot, take_lots, trim_to
 from app.modules.inventory.models import StockLevel, StockMovement
 from app.modules.inventory.schemas import (
     AdjustIn,
@@ -27,7 +28,7 @@ from app.modules.inventory.schemas import (
 )
 
 ADDS = {"received", "returned"}
-REMOVES = {"damaged", "theft", "lost"}
+REMOVES = {"damaged", "theft", "lost", "expired"}
 
 
 def variant_name(option_values: list[str]) -> str:
@@ -45,8 +46,15 @@ async def change_stock(
     change: Decimal | None = None,
     set_to: Decimal | None = None,
     note: str | None = None,
+    lots_in: list[LotPart] | None = None,
+    taken: list[LotPart] | None = None,
+    use_lots: bool = True,
 ) -> StockMovement:
-    """Add `change` (may be negative) or set the count to `set_to`. Stock may go below zero (sold before received)."""
+    """Add `change` (may be negative) or set the count to `set_to`. Stock may go below zero (sold before received).
+
+    Expiry batches follow along: stock that leaves comes off the batch that expires first (what was taken
+    is added to `taken`); stock that comes in with `lots_in` starts or tops up those batches.
+    """
     level = await session.get(StockLevel, (variant_id, branch_id))
     if level is None:
         level = StockLevel(
@@ -56,6 +64,27 @@ async def change_stock(
     before = Decimal(level.quantity or 0)
     after = set_to if set_to is not None else before + (change or Decimal(0))
     level.quantity = after
+    delta = after - before
+    if use_lots and delta < 0:
+        parts = await take_lots(session, branch_id=branch_id, variant_id=variant_id, quantity=-delta)
+        if taken is not None:
+            taken.extend(parts)
+    elif use_lots and delta > 0 and lots_in:
+        left = delta
+        for part in lots_in:
+            amount = min(part.quantity, left)
+            if amount <= 0:
+                break
+            await add_lot(
+                session,
+                business_id=business_id,
+                branch_id=branch_id,
+                variant_id=variant_id,
+                part=LotPart(part.expires_on, part.lot_code, amount),
+            )
+            left -= amount
+        if before < 0:
+            await trim_to(session, branch_id=branch_id, variant_id=variant_id, on_hand=after)
     movement = StockMovement(
         business_id=business_id,
         variant_id=variant_id,
@@ -117,6 +146,11 @@ async def adjust(session: AsyncSession, user: User, data: AdjustIn) -> AdjustRes
             )
         else:
             sign = Decimal(1) if data.reason in ADDS else Decimal(-1)
+            lots_in = (
+                [LotPart(line.expires_on, line.lot_code, line.quantity)]
+                if line.expires_on and data.reason == "received"
+                else None
+            )
             await change_stock(
                 session,
                 business_id=user.business_id,
@@ -126,6 +160,7 @@ async def adjust(session: AsyncSession, user: User, data: AdjustIn) -> AdjustRes
                 change=sign * line.quantity,
                 note=data.note,
                 user_id=user.id,
+                lots_in=lots_in,
             )
     await session.commit()
     return AdjustResult(changed=len(data.lines))
@@ -161,6 +196,25 @@ def _reorder_column(branch_id: uuid.UUID | None):  # type: ignore[no-untyped-def
     return func.coalesce(_level_column(branch_id, StockLevel.reorder_point), Variant.reorder_point)
 
 
+def _low_column(branch_id: uuid.UUID | None, qty, point):  # type: ignore[no-untyped-def]
+    """Low here: at or below the reorder point. For all locations: low in total, or low at any one location
+    (each location with its own reorder point, else the item's)."""
+    total_low = and_(point.is_not(None), qty <= point)
+    if branch_id is not None:
+        return total_low
+    somewhere = (
+        select(StockLevel.variant_id)
+        .where(
+            StockLevel.variant_id == Variant.id,
+            func.coalesce(StockLevel.reorder_point, Variant.reorder_point).is_not(None),
+            StockLevel.quantity <= func.coalesce(StockLevel.reorder_point, Variant.reorder_point),
+        )
+        .correlate(Variant)
+        .exists()
+    )
+    return or_(total_low, somewhere)
+
+
 StockFilter = Literal["all", "low", "out", "in"]
 
 
@@ -178,7 +232,9 @@ async def stock(
 ) -> StockPage:
     if branch_id:
         await _branch(session, user, branch_id)
-    qty = _quantity_column(branch_id).label("qty")
+    qty_col = _quantity_column(branch_id)
+    qty = qty_col.label("qty")
+    point = _reorder_column(branch_id)
     base = (
         select(
             Variant.id.label("id"),
@@ -188,7 +244,8 @@ async def stock(
             Variant.barcode.label("barcode"),
             Variant.price.label("price"),
             Variant.cost.label("cost"),
-            _reorder_column(branch_id).label("reorder_point"),
+            point.label("reorder_point"),
+            case((_low_column(branch_id, qty_col, point), True), else_=False).label("low"),
             Variant.sort_order.label("sort_order"),
             Product.name.label("product_name"),
             Category.name.label("category"),
@@ -221,7 +278,7 @@ async def stock(
     sub = base.subquery()
     filtered = select(sub)
     if status == "low":
-        filtered = filtered.where(sub.c.reorder_point.is_not(None), sub.c.qty <= sub.c.reorder_point)
+        filtered = filtered.where(sub.c.low.is_(True))
     elif status == "out":
         filtered = filtered.where(sub.c.qty <= 0)
     elif status == "in":
@@ -256,6 +313,9 @@ async def stock(
             by_location.setdefault(variant_id, {})[branch] = quantity
             if branch == branch_id:
                 own[variant_id] = (point, restock, spot)
+    from app.modules.purchasing.service import incoming
+
+    coming = await incoming(session, user.business_id, branch_id, set(ids)) if ids else {}
     items = []
     for row in rows:
         on_hand = Decimal(row["qty"] or 0)
@@ -275,7 +335,8 @@ async def stock(
                 location_reorder_point=own.get(row["id"], (None, None, None))[0],
                 restock_to=own.get(row["id"], (None, None, None))[1],
                 bin_location=own.get(row["id"], (None, None, None))[2],
-                low=row["reorder_point"] is not None and on_hand <= row["reorder_point"],
+                incoming=coming.get(row["id"], Decimal(0)),
+                low=bool(row["low"]),
                 price=row["price"],
                 cost=cost,
                 value=(cost * on_hand) if cost is not None and on_hand > 0 else None,
@@ -290,9 +351,15 @@ async def summary(
 ) -> StockSummary:
     if branch_id:
         await _branch(session, user, branch_id)
-    qty = _quantity_column(branch_id).label("qty")
+    qty_col = _quantity_column(branch_id)
+    point = _reorder_column(branch_id)
     inner = (
-        select(Variant.price, Variant.cost, _reorder_column(branch_id).label("reorder_point"), qty)
+        select(
+            Variant.price,
+            Variant.cost,
+            case((_low_column(branch_id, qty_col, point), 1), else_=0).label("low"),
+            qty_col.label("qty"),
+        )
         .join(Product, Product.id == Variant.product_id)
         .where(
             Variant.business_id == user.business_id, Variant.is_active, Product.is_active, Product.track_stock
@@ -305,20 +372,7 @@ async def summary(
             select(
                 func.count(),
                 func.coalesce(func.sum(case((inner.c.qty <= 0, 1), else_=0)), 0),
-                func.coalesce(
-                    func.sum(
-                        case(
-                            (
-                                and_(
-                                    inner.c.reorder_point.is_not(None), inner.c.qty <= inner.c.reorder_point
-                                ),
-                                1,
-                            ),
-                            else_=0,
-                        )
-                    ),
-                    0,
-                ),
+                func.coalesce(func.sum(inner.c.low), 0),
                 func.coalesce(func.sum(positive), 0),
                 func.coalesce(func.sum(positive * func.coalesce(inner.c.cost, 0)), 0),
                 func.coalesce(func.sum(positive * inner.c.price), 0),

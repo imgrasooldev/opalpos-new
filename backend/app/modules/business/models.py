@@ -40,6 +40,9 @@ class Business(IdMixin, TimestampMixin, Base):
     week_start: Mapped[str] = mapped_column(String(6), default="sunday", server_default="sunday")
     # Customers can join the shop's customer list from a QR code at the counter (/join/<slug>).
     customer_signup: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Stock alerts: batches expiring within this many days are flagged; a morning summary by email too.
+    expiry_warn_days: Mapped[int] = mapped_column(SmallInteger, default=30, server_default="30")
+    stock_alert_email: Mapped[bool] = mapped_column(default=True, server_default=true())
 
     # Subscription. New sign-ups start "trialing" (see app.modules.billing.service.start_trial).
     # Businesses from before plans existed are "active" with no plan, which means no limits.

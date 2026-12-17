@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { useFeedback } from "@/components/feedback";
+import { SelectInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
-import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
 import {
   Badge,
   FILTER,
@@ -20,6 +23,7 @@ import {
   ORDER_STATUS,
   when,
   type PurchaseOrder,
+  type ReorderResult,
   type Supplier,
 } from "@/lib/stock-docs";
 
@@ -39,6 +43,8 @@ export default function PurchaseOrdersPage() {
   const [status, setStatus] = useState("open");
   const [pageNo, setPageNo] = useState(1);
   const [page, setPage] = useState<Page<PurchaseOrder> | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const [reload, setReload] = useState(0);
   const canView = can(me, "purchases.view");
   const canEdit = can(me, "purchases.edit");
 
@@ -74,7 +80,7 @@ export default function PurchaseOrdersPage() {
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, supplier, status, pageNo]);
+  }, [me, canView, request, branch, supplier, status, pageNo, reload]);
 
   const rows = page?.items ?? [];
 
@@ -91,6 +97,10 @@ export default function PurchaseOrdersPage() {
             <Link href="/purchases/suppliers" className={SECONDARY}>
               Suppliers
             </Link>
+            <button onClick={() => setReordering(true)} className={SECONDARY}>
+              <Icon name="cart" className="h-4 w-4" />
+              Reorder low stock
+            </button>
             <Link href="/purchases/new" className={PRIMARY}>
               <Icon name="plus" className="h-4 w-4" />
               New order
@@ -236,6 +246,142 @@ export default function PurchaseOrdersPage() {
           )}
         </Card>
       )}
+      {reordering && (
+        <ReorderDialog
+          shop={shop}
+          locations={locations.filter((l) => l.is_active)}
+          startBranch={branch}
+          onClose={(made) => {
+            setReordering(false);
+            if (made) {
+              setStatus("draft");
+              setPageNo(1);
+              setReload((n) => n + 1);
+            }
+          }}
+        />
+      )}
     </ShopShell>
+  );
+}
+
+/** One draft purchase order per supplier for everything low at a location (Lightspeed / Square style). */
+function ReorderDialog({
+  shop,
+  locations,
+  startBranch,
+  onClose,
+}: {
+  shop: Shop;
+  locations: Location[];
+  startBranch: string;
+  onClose: (made: boolean) => void;
+}) {
+  const feedback = useFeedback();
+  const [branch, setBranch] = useState(startBranch || locations[0]?.id || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ReorderResult | null>(null);
+
+  async function make() {
+    setBusy(true);
+    setError(null);
+    const { data, error: problem } = await shop.request<ReorderResult>(
+      "POST",
+      "purchase-orders/reorder",
+      { branch_id: branch },
+    );
+    setBusy(false);
+    if (problem || !data) {
+      setError(problem ?? "Something went wrong.");
+      return;
+    }
+    if (data.orders.length && !data.without_supplier) {
+      feedback.toast(
+        `${data.orders.length} draft ${data.orders.length === 1 ? "order" : "orders"} made`,
+      );
+      onClose(true);
+      return;
+    }
+    setResult(data);
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Reorder low stock"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={() => onClose(Boolean(result?.orders.length))}
+      />
+      <div className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+        <h2 className="text-lg font-bold text-navy">Reorder low stock</h2>
+        {!result ? (
+          <>
+            <p className="text-sm text-muted">
+              Everything at or below its reorder point goes on a draft purchase
+              order, one per supplier, up to its &ldquo;order up to&rdquo;
+              level. Stock already on order or on its way is taken off. Check
+              the drafts, then mark them as ordered.
+            </p>
+            {error && (
+              <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+                {error}
+              </p>
+            )}
+            {locations.length > 1 && (
+              <SelectInput
+                label="For location"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                options={locations.map((l) => [l.id, l.name])}
+              />
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <button onClick={() => onClose(false)} className={SECONDARY}>
+                Cancel
+              </button>
+              <button
+                onClick={make}
+                disabled={busy || !branch}
+                className={PRIMARY}
+              >
+                {busy ? "Making drafts…" : "Make draft orders"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-navy">
+              {result.orders.length
+                ? `${result.orders.length} draft ${result.orders.length === 1 ? "order" : "orders"} made: ${result.orders.map((o) => `${o.number} (${o.supplier_name})`).join(", ")}.`
+                : "No draft orders were made."}
+            </p>
+            {result.without_supplier > 0 && (
+              <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                {result.without_supplier} low{" "}
+                {result.without_supplier === 1 ? "item has" : "items have"} no
+                supplier. Pick a supplier on the item (or receive it once on a
+                purchase order) so it&apos;s reordered next time, or add{" "}
+                {result.without_supplier === 1 ? "it" : "them"} to an order with
+                &ldquo;Add low stock items&rdquo;.
+              </p>
+            )}
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={() => onClose(result.orders.length > 0)}
+                className={PRIMARY}
+              >
+                Done
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }

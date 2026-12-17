@@ -16,6 +16,9 @@ export type AdjustLine = {
   on_hand: number | null;
   decimals: boolean;
   quantity: string;
+  // Received only: the batch's expiry date (yyyy-mm-dd) and code.
+  expires_on?: string;
+  lot_code?: string;
 };
 
 const REASON_HELP: Record<string, [string, string, number]> = {
@@ -34,7 +37,12 @@ const REASON_HELP: Record<string, [string, string, number]> = {
     "You counted it: the count becomes the new stock.",
     0,
   ],
-  damaged: ["Damaged", "Broken, leaking or expired.", -1],
+  damaged: ["Damaged", "Broken or leaking.", -1],
+  expired: [
+    "Expired",
+    "Past its expiry date (batches: use the Expiry page).",
+    -1,
+  ],
   theft: ["Theft", "Stolen.", -1],
   lost: ["Lost", "Missing for another reason.", -1],
 };
@@ -119,6 +127,9 @@ export function AdjustStockDialog({
       lines: ready.map((l) => ({
         variant_id: l.variant_id,
         quantity: l.quantity.trim(),
+        ...(reason === "received" && l.expires_on
+          ? { expires_on: l.expires_on, lot_code: l.lot_code?.trim() || null }
+          : {}),
       })),
     });
     setBusy(false);
@@ -145,7 +156,7 @@ export function AdjustStockDialog({
           submit();
         }}
         onKeyDown={blockEnterSubmit}
-        className="dialog-in relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl"
+        className="dialog-in relative flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl"
       >
         <div className="space-y-4 overflow-y-auto p-6">
           <h2 className="text-lg font-bold text-navy">Adjust stock</h2>
@@ -204,6 +215,9 @@ export function AdjustStockDialog({
                   <th className="w-32 px-3 py-2.5">
                     {sign > 0 ? "Add" : sign < 0 ? "Remove" : "Counted"}
                   </th>
+                  {reason === "received" && (
+                    <th className="w-40 px-3 py-2.5">Expires (optional)</th>
+                  )}
                   <th className="px-3 py-2.5 text-right">New stock</th>
                   <th className="w-10" />
                 </tr>
@@ -212,7 +226,7 @@ export function AdjustStockDialog({
                 {lines.length === 0 && (
                   <tr>
                     <td
-                      colSpan={5}
+                      colSpan={reason === "received" ? 6 : 5}
                       className="px-4 py-6 text-center text-sm text-muted"
                     >
                       Search or scan items to add them.
@@ -256,6 +270,43 @@ export function AdjustStockDialog({
                           className="h-9 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
                         />
                       </td>
+                      {reason === "received" && (
+                        <td className="px-3 py-2">
+                          <input
+                            aria-label={`Expiry date for ${line.name}`}
+                            type="date"
+                            value={line.expires_on ?? ""}
+                            onChange={(e) =>
+                              setLines((current) =>
+                                current.map((l) =>
+                                  l.variant_id === line.variant_id
+                                    ? { ...l, expires_on: e.target.value }
+                                    : l,
+                                ),
+                              )
+                            }
+                            className="h-9 w-full rounded-lg border border-slate-200 px-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
+                          />
+                          {line.expires_on && (
+                            <input
+                              aria-label={`Batch number for ${line.name}`}
+                              placeholder="Batch / lot (optional)"
+                              maxLength={60}
+                              value={line.lot_code ?? ""}
+                              onChange={(e) =>
+                                setLines((current) =>
+                                  current.map((l) =>
+                                    l.variant_id === line.variant_id
+                                      ? { ...l, lot_code: e.target.value }
+                                      : l,
+                                  ),
+                                )
+                              }
+                              className="mt-1 h-8 w-full rounded-lg border border-slate-200 px-2 text-xs outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
+                            />
+                          )}
+                        </td>
+                      )}
                       <td
                         className={`px-3 py-2 text-right font-semibold tabular-nums ${
                           after !== null && after < 0

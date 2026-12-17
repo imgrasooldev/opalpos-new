@@ -5,19 +5,24 @@ from fastapi import APIRouter, Query
 
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
-from app.modules.inventory import counts, service, transfers
+from app.modules.inventory import alerts, counts, expiry, service, transfers
 from app.modules.inventory.schemas import (
     AdjustIn,
     AdjustResult,
+    AlertSettings,
     CountFinish,
     CountIn,
     CountOut,
     CountPage,
     CountSave,
     CountStatus,
+    ExpiryPage,
+    ExpiryStatus,
     HistoryPage,
     HistoryReason,
+    LotEdit,
     ReorderIn,
+    StockAlerts,
     StockPage,
     StockSummary,
     TransferEdit,
@@ -26,6 +31,7 @@ from app.modules.inventory.schemas import (
     TransferPage,
     TransferReceive,
     TransferStatus,
+    WriteOff,
 )
 from app.modules.team.permissions import allowed, can
 
@@ -208,3 +214,57 @@ async def count_finish(
 async def count_cancel(count_id: uuid.UUID, user: AdjustStock, session: SessionDep) -> CountOut:
     show_cost = await can(session, user, "products.edit")
     return await counts.cancel(session, user, count_id, show_cost=show_cost)
+
+
+# ---------- expiry and alerts ----------
+
+
+@router.get("/alerts", response_model=StockAlerts)
+async def stock_alerts(user: ViewStock, session: SessionDep) -> StockAlerts:
+    """Out of stock, low, expiring soon and expired, at your locations (for the dashboard)."""
+    return await alerts.for_dashboard(session, user)
+
+
+@router.get("/alert-settings", response_model=AlertSettings)
+async def alert_settings(user: ViewStock, session: SessionDep) -> AlertSettings:
+    return await expiry.settings(session, user)
+
+
+@router.put("/alert-settings", response_model=AlertSettings)
+async def save_alert_settings(data: AlertSettings, user: AdjustStock, session: SessionDep) -> AlertSettings:
+    return await expiry.save_settings(session, user, data)
+
+
+@router.get("/expiry", response_model=ExpiryPage)
+async def expiring(
+    user: ViewStock,
+    session: SessionDep,
+    branch_id: uuid.UUID | None = None,
+    status: ExpiryStatus = "soon",
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    page: Page = 1,
+    page_size: PageSize = 50,
+) -> ExpiryPage:
+    """Batches with an expiry date, soonest first. soon = within the shop's warning days."""
+    show_cost = await can(session, user, "products.edit")
+    return await expiry.lots(
+        session,
+        user,
+        branch_id=branch_id,
+        status=status,
+        search=search,
+        show_cost=show_cost,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.patch("/lots/{lot_id}", status_code=204)
+async def edit_lot(lot_id: uuid.UUID, data: LotEdit, user: AdjustStock, session: SessionDep) -> None:
+    await expiry.edit_lot(session, user, lot_id, data)
+
+
+@router.post("/lots/{lot_id}/write-off", status_code=204)
+async def write_off(lot_id: uuid.UUID, data: WriteOff, user: AdjustStock, session: SessionDep) -> None:
+    """Take what is left of the batch off stock (reason: expired)."""
+    await expiry.write_off(session, user, lot_id, data.note)

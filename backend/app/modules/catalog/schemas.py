@@ -127,6 +127,7 @@ class VariantIn(BaseModel):
     cost: Money | None = None
     volume_ml: Annotated[Decimal, Field(gt=0, le=10_000, max_digits=8, decimal_places=2)] | None = None
     reorder_point: Quantity | None = None
+    supplier_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
     is_active: bool = True
     # Only for a new variant: stock on hand to start with, per location id.
     stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict, max_length=200)
@@ -157,6 +158,8 @@ class ProductIn(BaseModel):
     tax_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
     all_locations: bool = True
     branch_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+    # Left out = keep the current supplier.
+    supplier_id: uuid.UUID | None = None
     is_active: bool = True
     variants: list[VariantIn] = Field(min_length=1, max_length=MAX_VARIANTS)
 
@@ -205,6 +208,7 @@ class VariantOut(BaseModel):
     cost: Decimal | None
     volume_ml: Decimal | None
     reorder_point: Decimal | None
+    supplier_code: str | None = None
     is_active: bool
     stock: dict[uuid.UUID, Decimal]
     prices: dict[uuid.UUID, Decimal]
@@ -225,6 +229,7 @@ class ProductOut(BaseModel):
     tax_ids: list[uuid.UUID] | None
     all_locations: bool
     branch_ids: list[uuid.UUID]
+    supplier_id: uuid.UUID | None = None
     is_active: bool
     variants: list[VariantOut]
 

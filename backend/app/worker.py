@@ -100,3 +100,9 @@ def privacy_tasks() -> str:
 def staff_transfers() -> str:
     """Make scheduled staff transfers whose date has come."""
     return asyncio.run(jobs.run_recorded("staff_transfers", jobs.staff_transfers))
+
+
+@celery_app.task
+def stock_alerts() -> str:
+    """Bells for items that ran out; the morning stock summary (low, out, expiring) per location."""
+    return asyncio.run(jobs.run_recorded("stock_alerts", jobs.stock_alerts))

@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -17,7 +17,8 @@ from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.catalog.models import Product, Variant
 from app.modules.inventory import items as docs
-from app.modules.inventory.models import StockLevel
+from app.modules.inventory.lots import LotPart
+from app.modules.inventory.models import StockLevel, StockTransfer, StockTransferLine
 from app.modules.inventory.service import change_stock
 from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.modules.purchasing.schemas import (
@@ -28,6 +29,8 @@ from app.modules.purchasing.schemas import (
     OrderOut,
     OrderPage,
     OrderReceive,
+    ReorderRequest,
+    ReorderResult,
     Suggestion,
     SupplierEdit,
     SupplierIn,
@@ -159,6 +162,10 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
         ids = {line.variant_id for line in lines}
         found = await docs.items(session, user.business_id, ids)
         stock = await docs.on_hand(session, order.branch_id, ids)
+        codes: dict[uuid.UUID, str | None] = {}
+        if ids:
+            rows = await session.execute(select(Variant.id, Variant.supplier_code).where(Variant.id.in_(ids)))
+            codes = {variant_id: code for variant_id, code in rows}
         for line in lines:
             item = found.get(line.variant_id)
             if item is None:
@@ -171,6 +178,7 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
                     received_quantity=line.received_quantity or ZERO,
                     line_total=(line.quantity * line.unit_cost).quantize(CENT, ROUND_HALF_UP),
                     on_hand=stock.get(line.variant_id, ZERO),
+                    supplier_code=codes.get(line.variant_id),
                 )
             )
         out_lines.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))
@@ -269,6 +277,15 @@ async def _total_on_hand(session: AsyncSession, variant_id: uuid.UUID) -> Decima
     return Decimal(total or 0)
 
 
+async def _learn_supplier(session: AsyncSession, variant_id: uuid.UUID, supplier_id: uuid.UUID) -> None:
+    """An item with no supplier yet gets the one it was just bought from."""
+    product = await session.scalar(
+        select(Product).join(Variant, Variant.product_id == Product.id).where(Variant.id == variant_id)
+    )
+    if product is not None and product.supplier_id is None:
+        product.supplier_id = supplier_id
+
+
 async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: OrderReceive) -> OrderOut:
     order = await _order(session, user, order_id)
     if order.status not in ("draft", "ordered", "partial"):
@@ -279,6 +296,7 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
     if not lines:
         raise AppError(422, "no_items", "Add at least one item.")
     now: dict[uuid.UUID, tuple[Decimal, Decimal | None]]
+    expiry: dict[uuid.UUID, LotPart] = {}
     if data.lines is None:
         now = {
             v: (max(line.quantity - (line.received_quantity or ZERO), ZERO), None)
@@ -290,6 +308,11 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
         if not {line.variant_id for line in data.lines} <= set(lines):
             raise AppError(422, "not_on_order", "An item isn't on this order.")
         now = {line.variant_id: (line.received, line.unit_cost) for line in data.lines}
+        expiry = {
+            line.variant_id: LotPart(line.expires_on, line.lot_code, line.received)
+            for line in data.lines
+            if line.expires_on
+        }
     if not any(quantity > 0 for quantity, _ in now.values()):
         raise AppError(422, "nothing_received", "Enter how many arrived.")
     found = await docs.items(session, user.business_id, set(now))
@@ -322,7 +345,9 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
             change=quantity,
             note=note,
             user_id=user.id,
+            lots_in=[expiry[variant_id]] if variant_id in expiry else None,
         )
+        await _learn_supplier(session, variant_id, order.supplier_id)
         line.received_quantity = docs.q3((line.received_quantity or ZERO) + quantity)
     if order.ordered_at is None:
         order.ordered_at = datetime.now(UTC)
@@ -389,10 +414,57 @@ async def orders(
     )
 
 
-async def suggest(session: AsyncSession, user: User, branch_id: uuid.UUID) -> list[Suggestion]:
-    """Items at or below their reorder point here, with how many to order (up to the restock level)."""
+async def incoming(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    branch_id: uuid.UUID | None,
+    ids: set[uuid.UUID] | None = None,
+    *,
+    with_drafts: bool = False,
+) -> dict[uuid.UUID, Decimal]:
+    """Stock on its way to a location (or to any): still to come on placed purchase orders, plus
+    transfers in transit. Drafts don't count here: nothing was ordered yet."""
+    out: dict[uuid.UUID, Decimal] = {}
+    statuses = ("draft", *OPEN) if with_drafts else OPEN
+    orders = (
+        select(
+            PurchaseOrderLine.variant_id,
+            func.sum(PurchaseOrderLine.quantity - PurchaseOrderLine.received_quantity),
+        )
+        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
+        .where(PurchaseOrder.business_id == business_id, PurchaseOrder.status.in_(statuses))
+        .group_by(PurchaseOrderLine.variant_id)
+    )
+    moving = (
+        select(StockTransferLine.variant_id, func.sum(StockTransferLine.quantity))
+        .join(StockTransfer, StockTransfer.id == StockTransferLine.transfer_id)
+        .where(StockTransfer.business_id == business_id, StockTransfer.status == "in_transit")
+        .group_by(StockTransferLine.variant_id)
+    )
+    if branch_id is not None:
+        orders = orders.where(PurchaseOrder.branch_id == branch_id)
+        moving = moving.where(StockTransfer.to_branch_id == branch_id)
+    if ids is not None:
+        orders = orders.where(PurchaseOrderLine.variant_id.in_(ids))
+        moving = moving.where(StockTransferLine.variant_id.in_(ids))
+    for query in (orders, moving):
+        for variant_id, waiting in await session.execute(query):
+            amount = max(Decimal(waiting or 0), ZERO)
+            if amount:
+                out[variant_id] = out.get(variant_id, ZERO) + amount
+    return out
+
+
+async def suggest(
+    session: AsyncSession, user: User, branch_id: uuid.UUID, supplier_id: uuid.UUID | None = None
+) -> list[Suggestion]:
+    """Items at or below their reorder point here, with how many to order (up to the restock level).
+
+    With a supplier: only its items and items with no supplier set.
+    """
     branch = await docs.branch_of(session, user, branch_id)
     level = select(StockLevel).where(StockLevel.branch_id == branch.id).subquery()
+    only = [or_(Product.supplier_id == supplier_id, Product.supplier_id.is_(None))] if supplier_id else []
     rows = (
         await session.execute(
             select(
@@ -401,6 +473,8 @@ async def suggest(session: AsyncSession, user: User, branch_id: uuid.UUID) -> li
                 func.coalesce(level.c.reorder_point, Variant.reorder_point),
                 level.c.restock_to,
                 Variant.cost,
+                Product.supplier_id,
+                Variant.supplier_code,
             )
             .join(Product, Product.id == Variant.product_id)
             .outerjoin(level, level.c.variant_id == Variant.id)
@@ -412,32 +486,17 @@ async def suggest(session: AsyncSession, user: User, branch_id: uuid.UUID) -> li
                 func.coalesce(level.c.reorder_point, Variant.reorder_point).is_not(None),
                 func.coalesce(level.c.quantity, 0)
                 <= func.coalesce(level.c.reorder_point, Variant.reorder_point),
+                *only,
             )
             .limit(1000)
         )
     ).all()
     ids = {row[0] for row in rows}
-    on_order: dict[uuid.UUID, Decimal] = {}
-    if ids:
-        for variant_id, waiting in await session.execute(
-            select(
-                PurchaseOrderLine.variant_id,
-                func.sum(PurchaseOrderLine.quantity - PurchaseOrderLine.received_quantity),
-            )
-            .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderLine.order_id)
-            .where(
-                and_(
-                    PurchaseOrder.branch_id == branch.id,
-                    PurchaseOrder.status.in_(("draft", *OPEN)),
-                    PurchaseOrderLine.variant_id.in_(ids),
-                )
-            )
-            .group_by(PurchaseOrderLine.variant_id)
-        ):
-            on_order[variant_id] = max(Decimal(waiting or 0), ZERO)
+    # Drafts count here too, so the same items aren't suggested twice.
+    on_order = await incoming(session, user.business_id, branch.id, ids, with_drafts=True) if ids else {}
     found = await docs.items(session, user.business_id, ids)
     out: list[Suggestion] = []
-    for variant_id, quantity, point, restock, cost in rows:
+    for variant_id, quantity, point, restock, cost, supplier, code in rows:
         item = found.get(variant_id)
         if item is None:
             continue
@@ -459,7 +518,47 @@ async def suggest(session: AsyncSession, user: User, branch_id: uuid.UUID) -> li
                 suggested=docs.q3(need),
                 unit_cost=cost,
                 on_order=waiting,
+                supplier_id=supplier,
+                supplier_code=code,
             )
         )
     out.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))
     return out
+
+
+async def reorder(session: AsyncSession, user: User, data: ReorderRequest) -> ReorderResult:
+    """One draft purchase order per supplier for everything low at a location."""
+    branch = await docs.branch_of(session, user, data.branch_id)
+    await docs.must_work_at(session, user, branch)
+    picked = set(data.supplier_ids or [])
+    groups: dict[uuid.UUID, list[Suggestion]] = {}
+    without = 0
+    for item in await suggest(session, user, branch.id):
+        if item.supplier_id is None:
+            without += 1
+        elif not picked or item.supplier_id in picked:
+            groups.setdefault(item.supplier_id, []).append(item)
+    made: list[OrderOut] = []
+    for supplier_id, wanted in groups.items():
+        supplier = await session.get(Supplier, supplier_id)
+        if supplier is None or not supplier.is_active:
+            without += len(wanted)
+            continue
+        made.append(
+            await create_order(
+                session,
+                user,
+                OrderIn(
+                    supplier_id=supplier_id,
+                    branch_id=branch.id,
+                    lines=[
+                        OrderLineIn(
+                            variant_id=w.variant_id, quantity=w.suggested, unit_cost=w.unit_cost or ZERO
+                        )
+                        for w in wanted
+                    ],
+                ),
+            )
+        )
+    made.sort(key=lambda o: o.supplier_name.lower())
+    return ReorderResult(orders=made, without_supplier=without)

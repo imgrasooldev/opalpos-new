@@ -16,6 +16,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.inventory import items as docs
+from app.modules.inventory.lots import LotPart, first_part
 from app.modules.inventory.models import StockTransfer, StockTransferLine
 from app.modules.inventory.schemas import (
     TransferEdit,
@@ -33,6 +34,11 @@ ZERO = Decimal(0)
 
 def label(number: int) -> str:
     return f"T-{number}"
+
+
+def _parts(line: StockTransferLine) -> list[LotPart]:
+    """The expiry batches that left the sender with this line."""
+    return [LotPart.from_json(part) for part in line.lots or []]
 
 
 async def _get(session: AsyncSession, user: User, transfer_id: uuid.UUID) -> StockTransfer:
@@ -182,6 +188,7 @@ async def send(session: AsyncSession, user: User, transfer_id: uuid.UUID) -> Tra
         )
     note = f"Transfer {label(transfer.number)} to {receiver.name}"
     for line in lines:
+        taken: list[LotPart] = []
         await change_stock(
             session,
             business_id=user.business_id,
@@ -191,7 +198,9 @@ async def send(session: AsyncSession, user: User, transfer_id: uuid.UUID) -> Tra
             change=-line.quantity,
             note=note,
             user_id=user.id,
+            taken=taken,
         )
+        line.lots = [part.as_json() for part in taken] or None
     transfer.status = "in_transit"
     transfer.sent_by = user.id
     transfer.sent_at = datetime.now(UTC)
@@ -241,6 +250,7 @@ async def receive(
                 change=line.received_quantity,
                 note=note,
                 user_id=user.id,
+                lots_in=first_part(_parts(line), line.received_quantity),
             )
     if data.note:
         transfer.note = f"{transfer.note}\n{data.note}" if transfer.note else data.note
@@ -268,6 +278,7 @@ async def cancel(session: AsyncSession, user: User, transfer_id: uuid.UUID) -> T
                 change=line.quantity,
                 note=f"Transfer {label(transfer.number)} cancelled, stock back",
                 user_id=user.id,
+                lots_in=_parts(line),
             )
     transfer.status = "cancelled"
     transfer.cancelled_at = datetime.now(UTC)
