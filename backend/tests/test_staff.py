@@ -9,7 +9,7 @@ from httpx import AsyncClient
 from app.core.database import SessionLocal
 from app.modules.auth.models import Role
 from app.modules.staff.models import StaffMove
-from app.modules.staff.service import apply_due
+from app.modules.staff.service import apply_due, today_for
 from tests.test_auth import register
 from tests.test_business import add_user, bearer
 from tests.test_registers import _call
@@ -133,7 +133,8 @@ async def test_departments_and_transfers(client: AsyncClient) -> None:
     async with SessionLocal() as session:
         move = await session.get(StaffMove, uuid.UUID(waiting["id"]))
         assert move is not None
-        move.effective_on = date.today() - timedelta(days=1)
+        # The shop's own today (its time zone), not this machine's: due, and the newest of the day.
+        move.effective_on = await today_for(session, move.business_id)
         await session.commit()
     assert "1 transfer(s) made" in await _run_due()
     row = next(u for u in await _call(client, "GET", owner, "team/users") if u["id"] == sara["id"])
