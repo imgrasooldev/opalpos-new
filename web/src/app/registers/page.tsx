@@ -259,7 +259,7 @@ export default function RegisterPage() {
                     </p>
                   </div>
                 </div>
-                {here.jobs.length > 1 &&
+                {(here.jobs ?? []).length > 1 &&
                   !(
                     here.clock.clocked_in &&
                     here.clock.branch_name === device.branch_name
@@ -274,7 +274,7 @@ export default function RegisterPage() {
                         <option value="">
                           Pick the job you&apos;re working
                         </option>
-                        {here.jobs.map((j) => (
+                        {(here.jobs ?? []).map((j) => (
                           <option key={j.id} value={j.id}>
                             {j.name}
                           </option>
@@ -294,7 +294,8 @@ export default function RegisterPage() {
                   <button
                     onClick={() => clock("in")}
                     disabled={
-                      !here.allowed_here || (here.jobs.length > 1 && !jobId)
+                      !here.allowed_here ||
+                      ((here.jobs ?? []).length > 1 && !jobId)
                     }
                     className="h-11 w-full rounded-xl bg-accent text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-40"
                   >

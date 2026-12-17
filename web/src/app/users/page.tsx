@@ -382,7 +382,7 @@ export default function UsersPage() {
                         )}
                       </td>
                       <td className="min-w-32 px-4 py-3 text-xs">
-                        {user.jobs.map((j) => (
+                        {(user.jobs ?? []).map((j) => (
                           <p key={j.job_id} className="text-navy">
                             {j.name}
                             {j.pay_rate && (
@@ -398,10 +398,10 @@ export default function UsersPage() {
                             onClick={() => setJobsFor(user)}
                             className="font-semibold text-accent hover:underline"
                           >
-                            {user.jobs.length ? "Change" : "Set jobs"}
+                            {(user.jobs ?? []).length ? "Change" : "Set jobs"}
                           </button>
                         )}
-                        {!canEdit && user.jobs.length === 0 && (
+                        {!canEdit && (user.jobs ?? []).length === 0 && (
                           <span className="text-slate-300">—</span>
                         )}
                       </td>

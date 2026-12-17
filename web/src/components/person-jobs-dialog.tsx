@@ -23,7 +23,9 @@ export function PersonJobsDialog({
   const { me, request } = useShop();
   const setPay = can(me, "pay.edit");
   const [picked, setPicked] = useState<Record<string, string>>(() =>
-    Object.fromEntries(person.jobs.map((j) => [j.job_id, j.hourly_rate ?? ""])),
+    Object.fromEntries(
+      (person.jobs ?? []).map((j) => [j.job_id, j.hourly_rate ?? ""]),
+    ),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
