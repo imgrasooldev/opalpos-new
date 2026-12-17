@@ -6,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -1000,7 +1001,29 @@ function UsersCard({ business }: { business: BusinessDetail }) {
 
 const ACTIVITY_PAGE = 10;
 
-/** Newest first, 10 at a time: more load when you scroll to the bottom or press Show more. */
+/** Calls onSeen when it scrolls into view (the page's own scroll: no inner scrollbar). */
+function LoadWhenSeen({ onSeen }: { onSeen: () => void }) {
+  const spot = useRef<HTMLDivElement>(null);
+  const latest = useRef(onSeen);
+  useEffect(() => {
+    latest.current = onSeen;
+  });
+  useEffect(() => {
+    const node = spot.current;
+    if (!node) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) latest.current();
+      },
+      { rootMargin: "200px" },
+    );
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+  return <div ref={spot} aria-hidden="true" />;
+}
+
+/** Newest first, 10 at a time: more load as the page scrolls down, or with Show more. */
 function ActivityCard({
   activity,
   businessId,
@@ -1043,14 +1066,7 @@ function ActivityCard({
       ) : items.length === 0 ? (
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
-        <div
-          className="-mr-2 max-h-[560px] overflow-y-auto pr-2"
-          onScroll={(event) => {
-            const box = event.currentTarget;
-            if (box.scrollHeight - box.scrollTop - box.clientHeight < 80)
-              loadMore();
-          }}
-        >
+        <div>
           <ol className="space-y-4">
             {items.map((item) => (
               <li key={item.id} className="flex gap-3">
@@ -1073,6 +1089,7 @@ function ActivityCard({
               </li>
             ))}
           </ol>
+          {more && <LoadWhenSeen onSeen={loadMore} />}
           {more && (
             <button
               type="button"
