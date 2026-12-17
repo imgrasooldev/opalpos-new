@@ -1001,7 +1001,7 @@ function UsersCard({ business }: { business: BusinessDetail }) {
 
 const ACTIVITY_PAGE = 10;
 
-/** Calls onSeen when it scrolls into view (the page's own scroll: no inner scrollbar). */
+/** Calls onSeen when it scrolls into view (also inside a scrolling box). */
 function LoadWhenSeen({ onSeen }: { onSeen: () => void }) {
   const spot = useRef<HTMLDivElement>(null);
   const latest = useRef(onSeen);
@@ -1023,7 +1023,7 @@ function LoadWhenSeen({ onSeen }: { onSeen: () => void }) {
   return <div ref={spot} aria-hidden="true" />;
 }
 
-/** Newest first, 10 at a time: more load as the page scrolls down, or with Show more. */
+/** Newest first, 10 at a time, in a fixed-height box (no scrollbar): more load as it scrolls, or with Show more. */
 function ActivityCard({
   activity,
   businessId,
@@ -1066,7 +1066,14 @@ function ActivityCard({
       ) : items.length === 0 ? (
         <p className="text-sm text-muted">Nothing yet.</p>
       ) : (
-        <div>
+        <div
+          className="no-scrollbar max-h-[560px] overflow-y-auto overscroll-contain"
+          onScroll={(event) => {
+            const box = event.currentTarget;
+            if (box.scrollHeight - box.scrollTop - box.clientHeight < 120)
+              loadMore();
+          }}
+        >
           <ol className="space-y-4">
             {items.map((item) => (
               <li key={item.id} className="flex gap-3">
