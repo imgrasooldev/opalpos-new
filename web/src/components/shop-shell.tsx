@@ -10,6 +10,11 @@ import {
   type NavItem,
   type NavSection,
 } from "@/components/app-shell";
+import {
+  GlobalSearch,
+  type SearchKinds,
+  type SearchPage,
+} from "@/components/global-search";
 import { Icon } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
 import { NpsSurvey } from "@/components/nps-survey";
@@ -62,6 +67,117 @@ const PLAN_PAGE = "/settings/plan";
 export function can(me: Me | null, permission: string): boolean {
   return Boolean(me?.permissions.includes(permission));
 }
+
+/** Extra words people type to find a shop page from the header search. */
+const PAGE_WORDS: Record<string, string> = {
+  "/dashboard": "home overview sales today stats",
+  "/items": "products catalog inventory sku barcode stock",
+  "/customers": "clients buyers loyalty",
+  "/users": "staff team employees cashiers managers pin",
+  "/users/roles": "permissions access",
+  "/users/departments": "department counter",
+  "/users/transfers": "move transfer store branch",
+  "/users/jobs": "wage hourly rate pay",
+  "/registers": "drawer clock in out time clock cash",
+  "/registers/timecards": "hours shifts payroll pay",
+  "/registers/drawers": "cash drawer pay in pay out",
+  "/settings": "settings",
+  "/billing": "plan subscription invoices payment",
+};
+
+/** Settings pages the menu shows as one link. */
+const SETTINGS_PAGES: SearchPage[] = [
+  {
+    label: "Business",
+    href: "/settings/business",
+    words: "name address logo time zone currency",
+    under: "Settings",
+  },
+  {
+    label: "Locations",
+    href: "/settings/branches",
+    words: "branches stores",
+    under: "Settings",
+  },
+  {
+    label: "Registers",
+    href: "/settings/registers",
+    words: "devices pair counter",
+    under: "Settings",
+  },
+  {
+    label: "Taxes",
+    href: "/settings/taxes",
+    words: "sales tax rate",
+    under: "Settings",
+  },
+  {
+    label: "Receipts",
+    href: "/settings/receipts",
+    words: "receipt print footer numbering",
+    under: "Settings",
+  },
+  {
+    label: "Payments",
+    href: "/settings/payments",
+    words: "card cash tender",
+    under: "Settings",
+  },
+  {
+    label: "Age verification",
+    href: "/settings/age-verification",
+    words: "id check 21",
+    under: "Settings",
+  },
+  {
+    label: "Notifications",
+    href: "/settings/notifications",
+    words: "email sms alerts",
+    under: "Settings",
+  },
+  {
+    label: "Approvals",
+    href: "/settings/approvals",
+    words: "manager pin approve pay out",
+    under: "Settings",
+  },
+];
+
+/** Pages this person can open, for the header search. */
+function searchPages(me: Me | null): SearchPage[] {
+  const pages: SearchPage[] = [];
+  const add = (item: NavItem, under?: string) => {
+    if (item.href && !item.soon) {
+      pages.push({
+        label: item.label,
+        href: item.href,
+        words: PAGE_WORDS[item.href] ?? "",
+        under,
+      });
+    }
+    item.children?.forEach((child) => add(child, item.label));
+  };
+  navFor(me).forEach((section) => section.items.forEach((item) => add(item)));
+  if (pages.some((page) => page.href.startsWith("/settings"))) {
+    pages.push(
+      ...SETTINGS_PAGES.filter((p) => !pages.some((q) => q.href === p.href)),
+    );
+  }
+  if (me?.password_login && !me.device_admin && !me.admin_view) {
+    pages.push({
+      label: "Your account",
+      href: "/account",
+      words: "two-step 2fa security authenticator",
+    });
+  }
+  return pages;
+}
+
+const SEARCH_KINDS: SearchKinds = {
+  item: ["Items", "box"],
+  customer: ["Customers", "user"],
+  person: ["Staff", "user"],
+};
 
 function navFor(me: Me | null): NavSection[] {
   const people = [
@@ -318,6 +434,15 @@ export function ShopShell({
       subtitle={subtitle}
       breadcrumb={breadcrumb}
       actions={actions}
+      search={
+        <GlobalSearch
+          pages={searchPages(me)}
+          endpoint="/api/shop/search"
+          kinds={SEARCH_KINDS}
+          placeholder="Search pages, items, customers…"
+          title="A page (timecards, taxes…), or an item name, SKU or barcode, a customer, or staff"
+        />
+      }
       headerTools={
         <>
           <PinSwitch />

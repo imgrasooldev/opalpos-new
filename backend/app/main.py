@@ -27,6 +27,7 @@ from app.modules.platform.router import router as platform_router
 from app.modules.privacy.router import router as privacy_router
 from app.modules.referrals.router import router as referrals_router
 from app.modules.registers.router import router as registers_router
+from app.modules.search.router import router as search_router
 from app.modules.shop_settings.router import router as shop_settings_router
 from app.modules.staff.router import router as staff_router
 from app.modules.support.router import router as support_router
@@ -73,6 +74,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(notifications_router)
     api_v1.include_router(support_router)
     api_v1.include_router(team_router)
+    api_v1.include_router(search_router)
     api_v1.include_router(shop_settings_router)
     api_v1.include_router(catalog_router)
     api_v1.include_router(inventory_router)
