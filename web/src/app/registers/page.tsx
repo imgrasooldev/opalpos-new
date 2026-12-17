@@ -12,11 +12,12 @@ import { money } from "@/lib/catalog";
 import {
   dateTime,
   differenceTone,
+  type CountResult,
   type Drawer,
   type Here,
 } from "@/lib/registers";
 
-type Dialog = "pay_in" | "pay_out" | "start" | "end" | null;
+type Dialog = "pay_in" | "pay_out" | "drop" | "count" | "start" | "end" | null;
 
 async function call<T>(
   method: "GET" | "POST",
@@ -60,6 +61,7 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [ended, setEnded] = useState<Drawer | null>(null);
+  const [counted, setCounted] = useState<CountResult | null>(null);
 
   const load = useCallback(async () => {
     const result = await call<Here>("GET", "/api/shop/register");
@@ -187,24 +189,48 @@ export default function RegisterPage() {
             >
               {drawer ? (
                 <div className="space-y-5">
-                  <dl className="grid gap-4 sm:grid-cols-3">
-                    <Figure
-                      label="Starting cash"
-                      value={money(drawer.opening_cash)}
-                    />
-                    <Figure
-                      label="Paid in / out"
-                      value={money(
-                        Number(drawer.expected_cash) -
-                          Number(drawer.opening_cash),
-                      )}
-                    />
-                    <Figure
-                      label="Expected in drawer"
-                      value={money(drawer.expected_cash)}
-                      strong
-                    />
-                  </dl>
+                  {drawer.drop_due && drawerOk && (
+                    <p className="flex items-start gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+                      <Icon name="lock" className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>
+                        The drawer is holding a lot of cash. Move some to the
+                        safe with a <b>Safe drop</b>.
+                      </span>
+                    </p>
+                  )}
+                  {drawer.blind ? (
+                    <dl className="grid gap-4 sm:grid-cols-2">
+                      <Figure
+                        label="Starting cash"
+                        value={money(drawer.opening_cash)}
+                      />
+                      <Figure label="Expected in drawer" value="Blind count" />
+                    </dl>
+                  ) : (
+                    <dl className="grid gap-4 sm:grid-cols-3">
+                      <Figure
+                        label="Starting cash"
+                        value={money(drawer.opening_cash)}
+                      />
+                      <Figure
+                        label={
+                          Number(drawer.drops) > 0
+                            ? `Paid in / out · safe drops ${money(drawer.drops)}`
+                            : "Paid in / out"
+                        }
+                        value={money(
+                          Number(drawer.expected_cash) -
+                            Number(drawer.opening_cash) +
+                            Number(drawer.drops),
+                        )}
+                      />
+                      <Figure
+                        label="Expected in drawer"
+                        value={money(drawer.expected_cash)}
+                        strong
+                      />
+                    </dl>
+                  )}
                   <p className="text-xs text-muted">
                     Started {dateTime(drawer.opened_at)}
                     {drawer.opened_by && ` by ${drawer.opened_by}`}. Cash sales
@@ -223,6 +249,18 @@ export default function RegisterPage() {
                         className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
                       >
                         Pay out
+                      </button>
+                      <button
+                        onClick={() => setDialog("drop")}
+                        className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                      >
+                        Safe drop
+                      </button>
+                      <button
+                        onClick={() => setDialog("count")}
+                        className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                      >
+                        Count drawer
                       </button>
                     </div>
                   )}
@@ -330,13 +368,17 @@ export default function RegisterPage() {
           onClose={() => setDialog(null)}
           onDone={async (result) => {
             setDialog(null);
-            if (result) setEnded(result);
+            if (result && "id" in result) setEnded(result);
+            else if (result) setCounted(result);
             else feedback.toast("Saved");
             await load();
           }}
         />
       )}
       {ended && <EndedDialog drawer={ended} onClose={() => setEnded(null)} />}
+      {counted && (
+        <CountedDialog result={counted} onClose={() => setCounted(null)} />
+      )}
     </ShopShell>
   );
 }
@@ -429,7 +471,7 @@ function DrawerDialog({
   kind: Exclude<Dialog, null>;
   expected: string | null;
   onClose: () => void;
-  onDone: (ended: Drawer | null) => Promise<void>;
+  onDone: (result: Drawer | CountResult | null) => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -446,6 +488,8 @@ function DrawerDialog({
     start: "Start cash drawer",
     pay_in: "Pay in",
     pay_out: "Pay out",
+    drop: "Safe drop",
+    count: "Count drawer",
     end: "End cash drawer",
   };
 
@@ -468,12 +512,18 @@ function DrawerDialog({
               note: note || null,
               approver_pin: approverPin,
             })
-          : await call("POST", "/api/shop/register/drawer/move", {
-              kind,
-              amount,
-              note,
-              approver_pin: approverPin,
-            });
+          : kind === "count"
+            ? await call<CountResult>(
+                "POST",
+                "/api/shop/register/drawer/count",
+                { counted_cash: amount, note: note || null },
+              )
+            : await call("POST", "/api/shop/register/drawer/move", {
+                kind,
+                amount,
+                note: note || null,
+                approver_pin: approverPin,
+              });
     setBusy(false);
     if (result.code === "approval_needed") {
       setApproval(result.error);
@@ -484,7 +534,13 @@ function DrawerDialog({
       setError(result.error);
       return;
     }
-    await onDone(kind === "end" ? (result.data as Drawer) : null);
+    await onDone(
+      kind === "end"
+        ? (result.data as Drawer)
+        : kind === "count"
+          ? (result.data as CountResult)
+          : null,
+    );
   }
 
   return createPortal(
@@ -511,14 +567,18 @@ function DrawerDialog({
           label={
             kind === "start"
               ? "Starting cash ($)"
-              : kind === "end"
+              : kind === "end" || kind === "count"
                 ? "Cash counted in the drawer ($)"
-                : "Amount ($)"
+                : kind === "drop"
+                  ? "Cash moved to the safe ($)"
+                  : "Amount ($)"
           }
           name="amount"
           max={1000000}
           type="number"
-          min={kind === "pay_in" || kind === "pay_out" ? 0.01 : 0}
+          min={
+            kind === "start" || kind === "end" || kind === "count" ? 0 : 0.01
+          }
           step="0.01"
           required
           autoFocus
@@ -526,14 +586,22 @@ function DrawerDialog({
           hint={
             kind === "end"
               ? "Count everything in the drawer. You see the difference after you end it."
-              : undefined
+              : kind === "count"
+                ? "A check during the day, e.g. when cashiers hand over. No cash moves."
+                : kind === "drop"
+                  ? "Put the cash in the safe; it's taken off what the drawer should hold."
+                  : undefined
           }
         />
         {kind !== "start" && (
           <TextInput
-            label={kind === "end" ? "Note (optional)" : "Reason"}
+            label={
+              kind === "pay_in" || kind === "pay_out"
+                ? "Reason"
+                : "Note (optional)"
+            }
             name="note"
-            required={kind !== "end"}
+            required={kind === "pay_in" || kind === "pay_out"}
             maxLength={kind === "end" ? 500 : 200}
             placeholder={
               kind === "pay_out"
@@ -564,7 +632,7 @@ function DrawerDialog({
             />
           </div>
         )}
-        {kind === "pay_out" && expected && (
+        {(kind === "pay_out" || kind === "drop") && expected && (
           <p className="text-xs text-muted">
             In the drawer now: {money(expected)}
           </p>
@@ -613,25 +681,108 @@ function EndedDialog({
               ["Starting cash", money(drawer.opening_cash)],
               ["Paid in", money(drawer.pay_in)],
               ["Paid out", money(drawer.pay_out)],
-              ["Expected", money(drawer.expected_cash)],
+              ["Safe drops", money(drawer.drops)],
+              [
+                "Expected",
+                drawer.expected_cash === null
+                  ? "—"
+                  : money(drawer.expected_cash),
+              ],
               ["Counted", money(drawer.counted_cash)],
             ] as const
-          ).map(([label, value]) => (
-            <div key={label} className="flex justify-between py-2">
-              <dt className="text-muted">{label}</dt>
-              <dd className="font-semibold tabular-nums text-navy">{value}</dd>
+          )
+            .filter(
+              ([, value]) => drawer.expected_cash !== null || value !== "—",
+            )
+            .map(([label, value]) => (
+              <div key={label} className="flex justify-between py-2">
+                <dt className="text-muted">{label}</dt>
+                <dd className="font-semibold tabular-nums text-navy">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          {drawer.difference === null ? (
+            <p className="py-3 text-sm text-muted">
+              Blind count: your manager sees whether the drawer is over or
+              short.
+            </p>
+          ) : (
+            <div className="flex justify-between py-2">
+              <dt className="font-semibold text-navy">
+                {diff < 0 ? "Short" : diff > 0 ? "Over" : "Difference"}
+              </dt>
+              <dd
+                className={`font-bold tabular-nums ${differenceTone(drawer.difference)}`}
+              >
+                {money(drawer.difference)}
+              </dd>
             </div>
-          ))}
+          )}
+        </dl>
+        <button
+          onClick={onClose}
+          className="h-10 w-full rounded-xl bg-accent text-sm font-semibold text-white hover:bg-accent/90"
+        >
+          Done
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function CountedDialog({
+  result,
+  onClose,
+}: {
+  result: CountResult;
+  onClose: () => void;
+}) {
+  const diff = Number(result.difference ?? 0);
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div className="dialog-in relative w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+        <h2 className="text-lg font-bold text-navy">Drawer counted</h2>
+        <dl className="divide-y divide-slate-100 text-sm">
           <div className="flex justify-between py-2">
-            <dt className="font-semibold text-navy">
-              {diff < 0 ? "Short" : diff > 0 ? "Over" : "Difference"}
-            </dt>
-            <dd
-              className={`font-bold tabular-nums ${differenceTone(drawer.difference)}`}
-            >
-              {money(drawer.difference)}
+            <dt className="text-muted">Counted</dt>
+            <dd className="font-semibold tabular-nums text-navy">
+              {money(result.counted_cash)}
             </dd>
           </div>
+          {result.expected_cash !== null && (
+            <div className="flex justify-between py-2">
+              <dt className="text-muted">Expected</dt>
+              <dd className="font-semibold tabular-nums text-navy">
+                {money(result.expected_cash)}
+              </dd>
+            </div>
+          )}
+          {result.difference !== null ? (
+            <div className="flex justify-between py-2">
+              <dt className="font-semibold text-navy">
+                {diff < 0 ? "Short" : diff > 0 ? "Over" : "Difference"}
+              </dt>
+              <dd
+                className={`font-bold tabular-nums ${differenceTone(result.difference)}`}
+              >
+                {money(result.difference)}
+              </dd>
+            </div>
+          ) : (
+            <p className="py-3 text-sm text-muted">
+              Saved. Your manager sees whether it matches.
+            </p>
+          )}
         </dl>
         <button
           onClick={onClose}

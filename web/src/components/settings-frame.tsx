@@ -115,6 +115,13 @@ export const SECTIONS: {
     keywords: ["age", "id", "21", "verify", "scan", "license", "tobacco"],
   },
   {
+    href: "/settings/cash-drawer",
+    label: "Cash drawer",
+    icon: "card",
+    hint: "Blind count, safe drops",
+    keywords: ["drawer", "cash", "blind", "count", "safe", "drop", "till"],
+  },
+  {
     href: "/settings/approvals",
     label: "Manager approval",
     icon: "key",
@@ -285,6 +292,10 @@ export type ShopSettings = {
     pay_out_over: string;
     cash_difference: boolean;
     cash_difference_over: string;
+  };
+  drawer: {
+    blind_count: boolean;
+    drop_over: string;
   };
   notifications: {
     daily_summary: { enabled: boolean; recipients: string[] };

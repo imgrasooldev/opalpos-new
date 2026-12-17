@@ -21,6 +21,8 @@ from app.modules.registers.models import DrawerEvent, DrawerSession, Register, T
 from app.modules.registers.schemas import (
     ClockResult,
     ClockState,
+    CountResult,
+    DrawerCount,
     DrawerEnd,
     DrawerEventOut,
     DrawerMove,
@@ -39,6 +41,7 @@ from app.modules.registers.schemas import (
     TimeEntryPage,
     TimeEntryUpdate,
 )
+from app.modules.shop_settings.schemas import DrawerSettings
 from app.modules.staff.jobs import choices_for
 from app.modules.team.permissions import can
 
@@ -140,26 +143,49 @@ async def _open_session(session: AsyncSession, register_id: uuid.UUID) -> Drawer
     return found
 
 
+ZERO = (Decimal(0), Decimal(0), Decimal(0))
+
+
 async def _moves(
     session: AsyncSession, session_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, tuple[Decimal, Decimal]]:
-    """Per drawer: (paid in, paid out), both positive."""
+) -> dict[uuid.UUID, tuple[Decimal, Decimal, Decimal]]:
+    """Per drawer: (paid in, paid out, dropped in the safe), all positive. Counts move no cash."""
     if not session_ids:
         return {}
-    found: dict[uuid.UUID, tuple[Decimal, Decimal]] = {}
+    found: dict[uuid.UUID, tuple[Decimal, Decimal, Decimal]] = {}
     for session_id, kind, total in await session.execute(
         select(DrawerEvent.session_id, DrawerEvent.kind, func.sum(DrawerEvent.amount))
-        .where(DrawerEvent.session_id.in_(session_ids))
+        .where(DrawerEvent.session_id.in_(session_ids), DrawerEvent.kind != "count")
         .group_by(DrawerEvent.session_id, DrawerEvent.kind)
     ):
-        pay_in, pay_out = found.get(session_id, (Decimal(0), Decimal(0)))
+        pay_in, pay_out, drops = found.get(session_id, ZERO)
         amount = Decimal(total or 0)
         if kind == "pay_in":
             pay_in += amount
+        elif kind == "drop":
+            drops -= amount
         else:
             pay_out -= amount
-        found[session_id] = (pay_in, pay_out)
+        found[session_id] = (pay_in, pay_out, drops)
     return found
+
+
+def _expected(drawer: DrawerSession, totals: tuple[Decimal, Decimal, Decimal]) -> Decimal:
+    pay_in, pay_out, drops = totals
+    return drawer.opening_cash + pay_in - pay_out - drops
+
+
+async def _blind(session: AsyncSession, user: User) -> bool:
+    """Blind count is on and this person can't see the expected cash (managers can)."""
+    rules = await drawer_rules(session, user.business_id)
+    return rules.blind_count and not await can(session, user, "registers.view")
+
+
+async def drawer_rules(session: AsyncSession, business_id: uuid.UUID) -> DrawerSettings:
+    from app.modules.shop_settings.models import ShopSettings
+
+    row = await session.get(ShopSettings, business_id)
+    return DrawerSettings.model_validate((row.drawer if row else None) or {})
 
 
 async def _names(session: AsyncSession, ids: set[uuid.UUID | None]) -> dict[uuid.UUID, str]:
@@ -169,7 +195,10 @@ async def _names(session: AsyncSession, ids: set[uuid.UUID | None]) -> dict[uuid
     return {i: n for i, n in await session.execute(select(User.id, User.name).where(User.id.in_(wanted)))}
 
 
-async def _register_rows(session: AsyncSession, registers: list[Register]) -> list[RegisterOut]:
+async def _register_rows(
+    session: AsyncSession, registers: list[Register], viewer: User | None = None
+) -> list[RegisterOut]:
+    """viewer: hide the expected cash from them when blind count is on."""
     branches = {
         b.id: b.name
         for b in await session.scalars(select(Branch).where(Branch.id.in_({r.branch_id for r in registers})))
@@ -196,18 +225,24 @@ async def _register_rows(session: AsyncSession, registers: list[Register]) -> li
         if dept_ids
         else {}
     )
+    blind = viewer is not None and await _blind(session, viewer)
+    rules = await drawer_rules(session, registers[0].business_id) if registers else DrawerSettings()
     rows = []
     for r in registers:
         drawer = drawers.get(r.id)
         open_drawer = None
         if drawer is not None:
-            pay_in, pay_out = moves.get(drawer.id, (Decimal(0), Decimal(0)))
+            totals = moves.get(drawer.id, ZERO)
+            expected = _expected(drawer, totals)
             open_drawer = OpenDrawer(
                 id=drawer.id,
                 opened_at=_as_utc(drawer.opened_at),
                 opened_by=names.get(drawer.opened_by_id) if drawer.opened_by_id else None,
                 opening_cash=drawer.opening_cash,
-                expected_cash=drawer.opening_cash + pay_in - pay_out,
+                drops=totals[2],
+                expected_cash=None if blind else expected,
+                blind=blind,
+                drop_due=rules.drop_over > 0 and expected > rules.drop_over,
             )
         rows.append(
             RegisterOut(
@@ -417,7 +452,7 @@ async def here(
         register.browser = device_of(user_agent)[:60]
     await session.commit()
     return Here(
-        device=(await _register_rows(session, [register]))[0],
+        device=(await _register_rows(session, [register], user))[0],
         allowed_here=await works_at(session, user, register.branch_id),
         can_use_drawer=await can(session, user, "drawer.use"),
         clock=await _clock_state(session, user),
@@ -462,12 +497,15 @@ async def move_cash(session: AsyncSession, user: User, token: str | None, data: 
     drawer = await _open_session(session, register.id)
     if drawer is None:
         raise AppError(409, "drawer_closed", "Start the cash drawer first.")
+    note = (data.note or "").strip()
+    if data.kind != "drop" and not note:
+        raise AppError(422, "note_needed", "Add the reason.")
     amount = data.amount if data.kind == "pay_in" else -data.amount
     approver_id = None
-    if data.kind == "pay_out":
-        pay_in, pay_out = (await _moves(session, [drawer.id])).get(drawer.id, (Decimal(0), Decimal(0)))
-        if drawer.opening_cash + pay_in - pay_out < data.amount:
+    if data.kind in ("pay_out", "drop"):
+        if _expected(drawer, (await _moves(session, [drawer.id])).get(drawer.id, ZERO)) < data.amount:
             raise AppError(422, "not_enough_cash", "There isn't that much cash in the drawer.")
+    if data.kind == "pay_out":
         rules = await approval.settings_of(session, user.business_id)
         approver_id = await approval.approve(
             session,
@@ -482,13 +520,42 @@ async def move_cash(session: AsyncSession, user: User, token: str | None, data: 
             session_id=drawer.id,
             kind=data.kind,
             amount=amount,
-            note=data.note.strip(),
+            note=note or ("Safe drop" if data.kind == "drop" else None),
             user_id=user.id,
             approved_by_id=approver_id,
         )
     )
     await session.commit()
     return await here(session, user, token)
+
+
+async def count_drawer(
+    session: AsyncSession, user: User, token: str | None, data: DrawerCount
+) -> CountResult:
+    """A count during the day, e.g. when one cashier hands the drawer to the next. Moves no cash."""
+    register = await _for_drawer(session, user, token)
+    drawer = await _open_session(session, register.id)
+    if drawer is None:
+        raise AppError(409, "drawer_closed", "Start the cash drawer first.")
+    expected = _expected(drawer, (await _moves(session, [drawer.id])).get(drawer.id, ZERO))
+    session.add(
+        DrawerEvent(
+            session_id=drawer.id,
+            kind="count",
+            amount=data.counted_cash,
+            expected=expected,
+            note=(data.note or "").strip() or None,
+            user_id=user.id,
+        )
+    )
+    await session.commit()
+    if await _blind(session, user):
+        return CountResult(counted_cash=data.counted_cash)
+    return CountResult(
+        counted_cash=data.counted_cash,
+        expected_cash=expected,
+        difference=(data.counted_cash - expected).quantize(CENT),
+    )
 
 
 def money_text(value: Decimal) -> str:
@@ -501,16 +568,17 @@ async def end_drawer(session: AsyncSession, user: User, token: str | None, data:
     drawer = await _open_session(session, register.id)
     if drawer is None:
         raise AppError(409, "drawer_closed", "This register's drawer isn't started.")
-    pay_in, pay_out = (await _moves(session, [drawer.id])).get(drawer.id, (Decimal(0), Decimal(0)))
-    expected = drawer.opening_cash + pay_in - pay_out
+    expected = _expected(drawer, (await _moves(session, [drawer.id])).get(drawer.id, ZERO))
     rules = await approval.settings_of(session, user.business_id)
+    blind = await _blind(session, user)
     drawer.close_approved_by_id = await approval.approve(
         session,
         user,
         register,
         needed=rules.cash_difference and abs(data.counted_cash - expected) > rules.cash_difference_over,
         pin=data.approver_pin,
-        what=f"A cash difference of {money_text(data.counted_cash - expected)}",
+        # A blind count doesn't tell the cashier how far off they are.
+        what="This count" if blind else f"A cash difference of {money_text(data.counted_cash - expected)}",
     )
     drawer.expected_cash = expected
     drawer.counted_cash = data.counted_cash
@@ -519,7 +587,13 @@ async def end_drawer(session: AsyncSession, user: User, token: str | None, data:
     drawer.open_register_id = None
     drawer.note = (data.note or "").strip() or None
     await session.commit()
-    return await drawer_detail(session, user, drawer.id)
+    out = await drawer_detail(session, user, drawer.id)
+    if blind:
+        out.expected_cash = None
+        out.difference = None
+        for event in out.events:
+            event.expected = None
+    return out
 
 
 async def clock(
@@ -594,10 +668,10 @@ def _drawer_out(
     registers: dict[uuid.UUID, str],
     branches: dict[uuid.UUID, str],
     names: dict[uuid.UUID, str],
-    moves: tuple[Decimal, Decimal],
+    moves: tuple[Decimal, Decimal, Decimal],
 ) -> DrawerOut:
-    pay_in, pay_out = moves
-    expected = d.expected_cash if d.expected_cash is not None else d.opening_cash + pay_in - pay_out
+    pay_in, pay_out, drops = moves
+    expected = d.expected_cash if d.expected_cash is not None else _expected(d, moves)
     return DrawerOut(
         id=d.id,
         register_id=d.register_id,
@@ -609,6 +683,7 @@ def _drawer_out(
         opening_cash=d.opening_cash,
         pay_in=pay_in,
         pay_out=pay_out,
+        drops=drops,
         expected_cash=expected,
         closed_at=_as_utc(d.closed_at) if d.closed_at else None,
         closed_by=names.get(d.closed_by_id) if d.closed_by_id else None,
@@ -639,8 +714,7 @@ async def _drawer_rows(session: AsyncSession, drawers: list[DrawerSession]) -> l
         | {d.close_approved_by_id for d in drawers},
     )
     moves = await _moves(session, [d.id for d in drawers])
-    zero = (Decimal(0), Decimal(0))
-    return [_drawer_out(d, registers, branches, names, moves.get(d.id, zero)) for d in drawers]
+    return [_drawer_out(d, registers, branches, names, moves.get(d.id, ZERO)) for d in drawers]
 
 
 async def list_drawers(
@@ -695,6 +769,7 @@ async def drawer_detail(session: AsyncSession, actor: User, drawer_id: uuid.UUID
             id=e.id,
             kind=e.kind,
             amount=e.amount,
+            expected=e.expected,
             note=e.note,
             user_name=names.get(e.user_id) if e.user_id else None,
             approved_by=names.get(e.approved_by_id) if e.approved_by_id else None,

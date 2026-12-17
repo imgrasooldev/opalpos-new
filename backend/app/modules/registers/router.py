@@ -10,6 +10,8 @@ from app.modules.registers import service
 from app.modules.registers.schemas import (
     ClockIn,
     ClockResult,
+    CountResult,
+    DrawerCount,
     DrawerEnd,
     DrawerMove,
     DrawerOut,
@@ -105,6 +107,15 @@ async def move_cash(
 ) -> Here:
     """Pay in / pay out: cash put in or taken out of the drawer, with a reason."""
     return await service.move_cash(session, user, token, data)
+
+
+@router.post("/register/drawer/count", response_model=CountResult)
+async def count_drawer(
+    data: DrawerCount, user: CurrentUser, session: SessionDep, token: DeviceToken
+) -> CountResult:
+    """Count the drawer during the day (e.g. a cashier handing over). With blind count on,
+    people without registers.view get no expected cash or difference back."""
+    return await service.count_drawer(session, user, token, data)
 
 
 @router.post("/register/drawer/end", response_model=DrawerOut)

@@ -28,6 +28,8 @@ class ShopSettings(TimestampMixin, Base):
     notifications: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # Which register actions need a manager's PIN (see app.modules.registers.approval).
     approvals: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Cash drawer rules: blind count, safe drop reminder.
+    drawer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class TaxRate(IdMixin, TimestampMixin, AdminTempMixin, Base):

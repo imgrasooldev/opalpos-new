@@ -28,7 +28,13 @@ class OpenDrawer(BaseModel):
     opened_at: datetime
     opened_by: str | None
     opening_cash: Decimal
-    expected_cash: Decimal
+    # Cash moved to the safe so far.
+    drops: Decimal = Decimal(0)
+    # None with a blind count, for people who can't see it.
+    expected_cash: Decimal | None
+    blind: bool = False
+    # The drawer holds more than the shop's safe drop amount: move some to the safe.
+    drop_due: bool = False
 
 
 class RegisterOut(BaseModel):
@@ -87,11 +93,24 @@ class DrawerStart(BaseModel):
 
 
 class DrawerMove(BaseModel):
-    kind: Literal["pay_in", "pay_out"]
+    # drop = a safe drop: cash moved from the drawer to the safe (no reason needed).
+    kind: Literal["pay_in", "pay_out", "drop"]
     amount: CashMoved
-    note: str = Field(min_length=1, max_length=200)
+    note: str | None = Field(default=None, max_length=200)
     # A manager's PIN, when the shop asks for approval (403 approval_needed without it).
     approver_pin: str | None = Field(default=None, pattern=r"^\d{4}$")
+
+
+class DrawerCount(BaseModel):
+    counted_cash: Cash
+    note: str | None = Field(default=None, max_length=200)
+
+
+class CountResult(BaseModel):
+    counted_cash: Decimal
+    # None with a blind count.
+    expected_cash: Decimal | None = None
+    difference: Decimal | None = None
 
 
 class DrawerEnd(BaseModel):
@@ -104,6 +123,8 @@ class DrawerEventOut(BaseModel):
     id: uuid.UUID
     kind: str
     amount: Decimal
+    # For a count: what the drawer should have held then.
+    expected: Decimal | None = None
     note: str | None
     user_name: str | None
     approved_by: str | None = None
@@ -121,7 +142,9 @@ class DrawerOut(BaseModel):
     opening_cash: Decimal
     pay_in: Decimal
     pay_out: Decimal
-    expected_cash: Decimal
+    drops: Decimal = Decimal(0)
+    # None in a blind count's answer to the cashier.
+    expected_cash: Decimal | None
     closed_at: datetime | None
     closed_by: str | None
     counted_cash: Decimal | None

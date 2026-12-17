@@ -7,7 +7,12 @@ import { Card } from "@/components/app-shell";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
-import { dateTime, differenceTone, type Drawer } from "@/lib/registers";
+import {
+  dateTime,
+  differenceTone,
+  EVENT_LABEL,
+  type Drawer,
+} from "@/lib/registers";
 
 type Place = { id: string; name: string };
 type Page = { items: Drawer[]; total: number };
@@ -256,6 +261,7 @@ function DrawerDetail({
     ["Starting cash", money(drawer.opening_cash)],
     ["Paid in", money(drawer.pay_in)],
     ["Paid out", money(drawer.pay_out)],
+    ["Safe drops", money(drawer.drops)],
     ["Expected", money(drawer.expected_cash)],
     ["Counted", money(drawer.counted_cash)],
   ];
@@ -320,15 +326,26 @@ function DrawerDetail({
                   className="flex items-start justify-between gap-4 py-2"
                 >
                   <div className="min-w-0">
-                    <p className="text-navy">{e.note}</p>
+                    <p className="text-navy">
+                      {e.kind === "count"
+                        ? `Counted ${money(e.amount)}, expected ${money(e.expected)}`
+                        : e.note}
+                    </p>
+                    {e.kind === "count" && e.note && (
+                      <p className="text-xs text-muted">{e.note}</p>
+                    )}
                     <p className="text-xs text-muted">
-                      {e.kind === "pay_in" ? "Pay in" : "Pay out"} ·{" "}
-                      {dateTime(e.created_at)} · {e.user_name ?? "—"}
+                      {EVENT_LABEL[e.kind]} · {dateTime(e.created_at)} ·{" "}
+                      {e.user_name ?? "—"}
                       {e.approved_by && ` · approved by ${e.approved_by}`}
                     </p>
                   </div>
-                  <span className="shrink-0 font-semibold tabular-nums text-navy">
-                    {money(e.amount)}
+                  <span
+                    className={`shrink-0 font-semibold tabular-nums ${e.kind === "count" ? differenceTone(String(Number(e.amount) - Number(e.expected ?? 0))) : "text-navy"}`}
+                  >
+                    {e.kind === "count"
+                      ? money(Number(e.amount) - Number(e.expected ?? 0))
+                      : money(e.amount)}
                   </span>
                 </li>
               ))}

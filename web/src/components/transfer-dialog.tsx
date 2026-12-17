@@ -39,6 +39,8 @@ export function TransferDialog({
   const [when, setWhen] = useState(todayIso());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when they are clocked in: transferring now ends that shift (they clock in again there).
+  const [clockedIn, setClockedIn] = useState<string | null>(null);
   const choices = departments.filter(
     (d) => d.branch_id === branchId && d.is_active,
   );
@@ -55,19 +57,25 @@ export function TransferDialog({
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError(null);
-    const { data, error: failed } = await request<Move>(
-      "POST",
-      `team/users/${person.id}/transfer`,
-      {
-        branch_id: branchId,
-        department_id: String(form.get("department_id") ?? "") || null,
-        // Today means now, in the shop's own time zone (the browser's day may differ).
-        effective_on: later ? when : null,
-        keep_access: form.get("keep_access") === "on",
-        reason: String(form.get("reason") ?? "").trim() || null,
-      },
-    );
+    const {
+      data,
+      error: failed,
+      code,
+    } = await request<Move>("POST", `team/users/${person.id}/transfer`, {
+      branch_id: branchId,
+      department_id: String(form.get("department_id") ?? "") || null,
+      // Today means now, in the shop's own time zone (the browser's day may differ).
+      effective_on: later ? when : null,
+      keep_access: form.get("keep_access") === "on",
+      reason: String(form.get("reason") ?? "").trim() || null,
+      end_shift: Boolean(clockedIn),
+    });
     setBusy(false);
+    if (code === "clocked_in") {
+      setClockedIn(failed);
+      setError(null);
+      return;
+    }
     if (failed || !data) {
       setError(failed ?? "Couldn't transfer");
       return;
@@ -173,6 +181,12 @@ export function TransferDialog({
             className={field}
           />
         </label>
+        {clockedIn && !later && (
+          <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+            {clockedIn} The cash drawer they used stays open for the others on
+            that register.
+          </p>
+        )}
         <div className="flex justify-end gap-3 pt-1">
           <button
             type="button"
@@ -182,7 +196,11 @@ export function TransferDialog({
             Cancel
           </button>
           <SaveButton busy={busy}>
-            {later ? "Schedule transfer" : "Transfer now"}
+            {later
+              ? "Schedule transfer"
+              : clockedIn
+                ? "End shift and transfer"
+                : "Transfer now"}
           </SaveButton>
         </div>
       </form>

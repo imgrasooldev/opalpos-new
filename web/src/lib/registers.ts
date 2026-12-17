@@ -5,7 +5,12 @@ export type OpenDrawer = {
   opened_at: string;
   opened_by: string | null;
   opening_cash: string;
-  expected_cash: string;
+  drops: string;
+  /** Null with blind count on, for people who can't see it. */
+  expected_cash: string | null;
+  blind: boolean;
+  /** Holds more than the shop's safe drop amount. */
+  drop_due: boolean;
 };
 
 export type Register = {
@@ -43,8 +48,10 @@ export type Here = {
 
 export type DrawerEvent = {
   id: string;
-  kind: "pay_in" | "pay_out";
+  kind: "pay_in" | "pay_out" | "drop" | "count";
   amount: string;
+  /** For a count: what the drawer should have held then. */
+  expected: string | null;
   note: string | null;
   user_name: string | null;
   approved_by: string | null;
@@ -62,7 +69,9 @@ export type Drawer = {
   opening_cash: string;
   pay_in: string;
   pay_out: string;
-  expected_cash: string;
+  drops: string;
+  /** Null in a blind count's answer to the cashier. */
+  expected_cash: string | null;
   closed_at: string | null;
   closed_by: string | null;
   close_approved_by: string | null;
@@ -70,6 +79,19 @@ export type Drawer = {
   difference: string | null;
   note: string | null;
   events: DrawerEvent[];
+};
+
+export type CountResult = {
+  counted_cash: string;
+  expected_cash: string | null;
+  difference: string | null;
+};
+
+export const EVENT_LABEL: Record<DrawerEvent["kind"], string> = {
+  pay_in: "Pay in",
+  pay_out: "Pay out",
+  drop: "Safe drop",
+  count: "Count",
 };
 
 export type TimeEntry = {

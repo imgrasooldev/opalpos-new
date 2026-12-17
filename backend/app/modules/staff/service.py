@@ -16,7 +16,7 @@ from app.core.errors import AppError
 from app.core.periods import zone
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
-from app.modules.registers.models import DrawerSession, Register, TimeEntry, UserBranch
+from app.modules.registers.models import Register, TimeEntry, UserBranch
 from app.modules.staff.models import Department, StaffMove
 from app.modules.staff.schemas import DepartmentIn, DepartmentOut, DepartmentUpdate, MoveOut, TransferIn
 
@@ -217,21 +217,24 @@ async def check_register_department(
 # ---------- transfers ----------
 
 
-async def _blocker(session: AsyncSession, user: User, to_branch: uuid.UUID) -> str | None:
-    """Why this person can't move right now, or None."""
+async def _blocker(session: AsyncSession, user: User) -> str | None:
+    """Why this person can't move right now, or None.
+
+    Only an open shift: a cash drawer belongs to its register, not to who started it, so it
+    stays open for the others working there (as in Square and Lightspeed)."""
     shift = await session.scalar(select(TimeEntry).where(TimeEntry.open_user_id == user.id))
     if shift is not None:
-        return f"{user.name} is clocked in. Clock them out first."
-    drawer = await session.scalar(
-        select(DrawerSession.id).where(
-            DrawerSession.opened_by_id == user.id,
-            DrawerSession.closed_at.is_(None),
-            DrawerSession.branch_id != to_branch,
-        )
-    )
-    if drawer is not None:
-        return f"{user.name} has a cash drawer open. End it first."
+        return f"{user.name} is clocked in. Their transfer happens once they clock out."
     return None
+
+
+async def _end_shift(session: AsyncSession, user: User, where: str) -> None:
+    shift = await session.scalar(select(TimeEntry).where(TimeEntry.open_user_id == user.id))
+    if shift is not None:
+        shift.clock_out = datetime.now(UTC)
+        shift.open_user_id = None
+        note = f"Shift ended by a transfer to {where}."
+        shift.note = f"{shift.note} {note}"[:200] if shift.note else note
 
 
 async def _apply(session: AsyncSession, move: StaffMove, user: User) -> None:
@@ -303,9 +306,18 @@ async def transfer(session: AsyncSession, actor: User, user_id: uuid.UUID, data:
         by_id=actor.id,
     )
     if when == today:
-        blocker = await _blocker(session, user, branch.id)
-        if blocker:
-            raise AppError(409, "busy", blocker)
+        clocked_in = await session.scalar(select(TimeEntry.id).where(TimeEntry.open_user_id == user.id))
+        if clocked_in and not data.end_shift:
+            raise AppError(
+                409,
+                "clocked_in",
+                f"{user.name} is clocked in. Transferring now ends this shift; they clock in again at the new place.",
+            )
+        where = branch.name
+        if data.department_id:
+            dept = await session.get(Department, data.department_id)
+            where = f"{dept.name}, {branch.name}" if dept else branch.name
+        await _end_shift(session, user, where)
         session.add(move)
         await session.flush()
         await _apply(session, move, user)
@@ -408,7 +420,7 @@ async def apply_due(session: AsyncSession) -> str:
             move.status = "cancelled"
             move.held_reason = "The person or the location was turned off."
             continue
-        blocker = await _blocker(session, user, move.to_branch_id)
+        blocker = await _blocker(session, user)
         if blocker:
             move.held_reason = blocker
             held += 1

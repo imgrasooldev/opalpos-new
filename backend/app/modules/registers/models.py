@@ -68,16 +68,22 @@ class DrawerSession(IdMixin, TimestampMixin, AdminTempMixin, Base):
 
 
 class DrawerEvent(IdMixin, TimestampMixin, Base):
-    """Cash in or out of a drawer: pay in / pay out now; cash sales and refunds come with checkout."""
+    """Cash in or out of a drawer, or a count of it.
+
+    pay_in / pay_out: cash in or out with a reason. drop: cash moved to the safe (a safe drop).
+    count: a count during the day, e.g. when cashiers hand over; amount is what was counted and
+    expected what the drawer should have held then (it moves no cash).
+    Cash sales and refunds come with checkout."""
 
     __tablename__ = "drawer_events"
 
     session_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("drawer_sessions.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str] = mapped_column(String(20))  # pay_in | pay_out
-    # Positive into the drawer, negative out of it.
+    kind: Mapped[str] = mapped_column(String(20))  # pay_in | pay_out | drop | count
+    # Positive into the drawer, negative out of it; for a count, the cash counted.
     amount: Mapped[Decimal] = mapped_column(MONEY)
+    expected: Mapped[Decimal | None] = mapped_column(MONEY)
     note: Mapped[str | None] = mapped_column(String(200))
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     # The manager who approved it with their PIN, when the shop asks for approval.

@@ -34,6 +34,7 @@ async def get_settings(session: AsyncSession, user: User, *, with_notifications:
             "payments": _section(row, "payments"),
             "age_check": _section(row, "age_check"),
             "approvals": _section(row, "approvals"),
+            "drawer": _section(row, "drawer"),
             "notifications": _section(row, "notifications") if with_notifications else None,
         }
     )

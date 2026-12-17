@@ -187,7 +187,20 @@ class ApprovalSettings(BaseModel):
     cash_difference_over: Decimal = Field(default=Decimal(5), ge=0, le=100000, decimal_places=2)
 
 
-Section = Literal["receipt", "numbering", "payments", "age_check", "notifications", "approvals"]
+# ---------- Cash drawer ----------
+
+
+class DrawerSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Blind count: people who end or count a drawer don't see the expected cash, so the count is
+    # honest; managers (registers.view) see it and the difference afterwards.
+    blind_count: bool = False
+    # Remind to move cash to the safe (a safe drop) once the drawer holds more than this; 0 = off.
+    drop_over: Decimal = Field(default=Decimal(0), ge=0, le=100000, decimal_places=2)
+
+
+Section = Literal["receipt", "numbering", "payments", "age_check", "notifications", "approvals", "drawer"]
 SECTIONS: dict[str, type[BaseModel]] = {
     "receipt": ReceiptSettings,
     "numbering": NumberingSettings,
@@ -195,6 +208,7 @@ SECTIONS: dict[str, type[BaseModel]] = {
     "age_check": AgeCheckSettings,
     "notifications": NotificationSettings,
     "approvals": ApprovalSettings,
+    "drawer": DrawerSettings,
 }
 
 
@@ -204,6 +218,7 @@ class ShopSettingsOut(BaseModel):
     payments: PaymentSettings
     age_check: AgeCheckSettings
     approvals: ApprovalSettings
+    drawer: DrawerSettings
     # Hidden (null) for people who can't edit settings.
     notifications: NotificationSettings | None
 

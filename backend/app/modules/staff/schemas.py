@@ -35,6 +35,10 @@ class TransferIn(BaseModel):
     effective_on: date | None = None
     keep_access: bool = False
     reason: str | None = Field(default=None, max_length=200)
+    # Moving someone who is clocked in right now: True ends their shift at this moment (409
+    # clocked_in without it). They clock in again at the new place, so each shift keeps its own
+    # department and location. Their register's cash drawer stays open for the others on it.
+    end_shift: bool = False
 
 
 class MoveOut(BaseModel):

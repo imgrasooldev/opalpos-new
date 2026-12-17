@@ -136,6 +136,12 @@ const SETTINGS_PAGES: SearchPage[] = [
     under: "Settings",
   },
   {
+    label: "Cash drawer",
+    href: "/settings/cash-drawer",
+    words: "blind count safe drop till",
+    under: "Settings",
+  },
+  {
     label: "Approvals",
     href: "/settings/approvals",
     words: "manager pin approve pay out",
@@ -314,7 +320,8 @@ const NAV: NavSection[] = [
   },
 ];
 
-type Result<T> = { data: T | null; error: string | null };
+/** code: the API's error code (e.g. "clocked_in"), when it gave one. */
+type Result<T> = { data: T | null; error: string | null; code?: string };
 
 /** Signed-in shop user plus helpers for /api/shop/...; a 401 sends the user to the login page. */
 export function useShop() {
@@ -370,6 +377,7 @@ export function useShop() {
         announceFieldErrors(json?.error?.details);
         return {
           data: null,
+          code: json?.error?.code,
           error: detail?.message
             ? cleanMessage(detail.message)
             : (json?.error?.message ?? "Something went wrong."),
