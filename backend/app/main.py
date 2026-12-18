@@ -35,6 +35,7 @@ from app.modules.shop_settings.router import router as shop_settings_router
 from app.modules.staff.router import router as staff_router
 from app.modules.support.router import router as support_router
 from app.modules.team.router import router as team_router
+from app.modules.terminals.router import router as terminals_router
 
 
 def create_app() -> FastAPI:
@@ -86,6 +87,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(registers_router)
     api_v1.include_router(sales_router)
     api_v1.include_router(reports_router)
+    api_v1.include_router(terminals_router)
     api_v1.include_router(dashboard_router)
     api_v1.include_router(signup_router)
     api_v1.include_router(platform_router)

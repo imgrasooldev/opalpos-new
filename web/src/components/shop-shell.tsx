@@ -116,6 +116,12 @@ const SETTINGS_PAGES: SearchPage[] = [
     under: "Settings",
   },
   {
+    label: "Card machines",
+    href: "/settings/card-machines",
+    words: "payment terminal card reader pax valor",
+    under: "Settings",
+  },
+  {
     label: "Taxes",
     href: "/settings/taxes",
     words: "sales tax rate",

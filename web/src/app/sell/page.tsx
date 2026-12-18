@@ -20,6 +20,7 @@ import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
 import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
 import type { Here } from "@/lib/registers";
+import { cardWords, type CardPayment, type Terminal } from "@/lib/terminals";
 import {
   ago,
   cents,
@@ -73,6 +74,7 @@ export default function SellPage() {
     | { kind: "held" }
   >(null);
   const [held, setHeld] = useState<HeldSale[]>([]);
+  const [terminal, setTerminal] = useState<Terminal | null>(null);
   const [done, setDone] = useState<Sale | null>(null);
 
   const canSell = can(me, "sales.sell");
@@ -130,6 +132,19 @@ export default function SellPage() {
     const id = setTimeout(loadHeld, 0);
     return () => clearTimeout(id);
   }, [here, loadHeld]);
+
+  // The card machine next to this register, if any.
+  const registerId = here?.device.id;
+  useEffect(() => {
+    if (!registerId) return;
+    let active = true;
+    request<Terminal | null>("GET", "register/terminal").then((r) => {
+      if (active) setTerminal(r.data ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [registerId, request]);
 
   const cartBody = useMemo(
     () => ({
@@ -633,6 +648,8 @@ export default function SellPage() {
           settings={payments}
           ageRules={ageRules}
           drawerOpen={drawerOpen}
+          terminal={terminal}
+          request={request}
           onClose={() => setDialog(null)}
           submit={(extra) =>
             request<Sale>("POST", "register/sales", { ...cartBody, ...extra })
@@ -1112,7 +1129,9 @@ function PayDialog({
   settings,
   ageRules,
   drawerOpen,
-  onClose,
+  terminal,
+  request,
+  onClose: close,
   submit,
   onDone,
 }: {
@@ -1120,6 +1139,8 @@ function PayDialog({
   settings: PaymentSettings;
   ageRules: AgeCheckSettings | null;
   drawerOpen: boolean;
+  terminal: Terminal | null;
+  request: ReturnType<typeof useShop>["request"];
   onClose: () => void;
   submit: (extra: Extra) => Promise<{
     data: Sale | null;
@@ -1141,6 +1162,9 @@ function PayDialog({
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [card, setCard] = useState<CardPayment | null>(null);
+  // Amount to send to the card machine once the ID is checked.
+  const [toSend, setToSend] = useState<number | null>(null);
 
   const allCash = [...paid.map((p) => p.method), method].every(
     (m) => m === "cash",
@@ -1150,6 +1174,111 @@ function PayDialog({
   const left = Math.max(due - paidSoFar, 0);
   const typed = amount === "" ? left : cents(amount);
   const isCash = method === "cash";
+  const onMachine = method === "card" && Boolean(terminal?.ready);
+
+  // Leaving without a sale: give back what the card machine already took.
+  async function onClose() {
+    for (const p of paid) {
+      if (p.card_payment_id) {
+        await request(
+          "POST",
+          `register/card-payments/${p.card_payment_id}/void`,
+        );
+      }
+    }
+    close();
+  }
+
+  async function sendToMachine(value: number, checked = age) {
+    if (value <= 0) return;
+    if (value > left) {
+      setError(`That's more than the ${dollars(left)} left to pay.`);
+      return;
+    }
+    // Check the ID before the card is charged, not after.
+    if (quote.needs_age_check && !checked) {
+      setToSend(value);
+      setStep("age");
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    const result = await request<CardPayment>(
+      "POST",
+      "register/card-payments",
+      {
+        amount: dollars(value),
+      },
+    );
+    setBusy(false);
+    if (!result.data) {
+      setError(result.error ?? "Couldn't reach the card machine.");
+      return;
+    }
+    setAmount("");
+    setCard(result.data);
+  }
+
+  // Ask for the machine's answer every second while it waits.
+  const waitingId = card?.status === "waiting" ? card.id : null;
+  useEffect(() => {
+    if (!waitingId) return;
+    const timer = setInterval(async () => {
+      const result = await request<CardPayment>(
+        "GET",
+        `register/card-payments/${waitingId}`,
+      );
+      const now = result.data;
+      if (!now || now.status === "waiting") return;
+      clearInterval(timer);
+      setCard(null);
+      if (now.status !== "approved") {
+        setError(now.message ?? "The card didn't go through.");
+        return;
+      }
+      setPaid((before) => {
+        const next = [
+          ...before,
+          {
+            method: "card",
+            amount: now.amount,
+            card_payment_id: now.id,
+            reference: cardWords(now),
+          },
+        ];
+        const total = next.reduce((sum, p) => sum + cents(p.amount), 0);
+        if (total >= due) setTimeout(() => finish(next), 0);
+        return next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+    // finish/due are read when the answer comes; the timer only restarts for a new payment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingId, request]);
+
+  async function cancelCard() {
+    if (!card) return;
+    const result = await request<CardPayment>(
+      "POST",
+      `register/card-payments/${card.id}/cancel`,
+    );
+    const now = result.data;
+    setCard(null);
+    if (now?.status === "approved") {
+      // It went through just before the cancel: keep it.
+      setPaid((before) => [
+        ...before,
+        {
+          method: "card",
+          amount: now.amount,
+          card_payment_id: now.id,
+          reference: cardWords(now),
+        },
+      ]);
+      return;
+    }
+    setError("Cancelled. Nothing was charged.");
+  }
 
   async function finish(payments: PaymentIn[], ageNow = age, pinNow = pin) {
     if (quote.needs_age_check && !ageNow) {
@@ -1225,9 +1354,41 @@ function PayDialog({
         onChecked={(checked) => {
           setAge(checked);
           setError(null);
+          if (toSend !== null) {
+            setStep("pay");
+            setToSend(null);
+            sendToMachine(toSend, checked);
+            return;
+          }
           finish(paid, checked);
         }}
       />
+    );
+  }
+
+  if (card) {
+    return (
+      <Dialog
+        title={`Charge ${money(card.amount)} on the card machine`}
+        onClose={cancelCard}
+      >
+        <div className="flex flex-col items-center gap-4 py-6 text-center">
+          <span className="flex h-16 w-16 animate-pulse items-center justify-center rounded-2xl bg-accent/10 text-accent">
+            <Icon name="card" className="h-8 w-8" />
+          </span>
+          <p className="text-base font-semibold text-navy">
+            Ask the customer to tap, insert or swipe their card
+          </p>
+          <p className="text-sm text-muted">
+            Waiting on {card.terminal_name ?? "the card machine"}…
+          </p>
+        </div>
+        <div className="flex justify-end">
+          <button type="button" onClick={cancelCard} className={SECONDARY}>
+            Cancel
+          </button>
+        </div>
+      </Dialog>
     );
   }
 
@@ -1285,6 +1446,9 @@ function PayDialog({
             <li key={i} className="flex justify-between">
               <span>
                 {methods.find((m) => m.key === p.method)?.name ?? p.method}
+                {p.reference && (
+                  <span className="ml-2 text-xs text-muted">{p.reference}</span>
+                )}
               </span>
               <span className="tabular-nums">{money(p.amount)}</span>
             </li>
@@ -1338,6 +1502,7 @@ function PayDialog({
         onSubmit={(e) => {
           e.preventDefault();
           if (isCash) take(Math.min(typed, left) || left, typed);
+          else if (onMachine) sendToMachine(typed);
           else take(typed);
         }}
         className="space-y-3"
@@ -1357,7 +1522,13 @@ function PayDialog({
             Change: {money(dollars(typed - left))}
           </p>
         )}
-        {quote.needs_age_check && (
+        {method === "card" && terminal && !terminal.ready && (
+          <p className="text-xs text-amber-700">
+            {terminal.name} isn&apos;t switched on yet: take the card on the
+            machine, then record it here.
+          </p>
+        )}
+        {quote.needs_age_check && !age && (
           <p className="flex items-center gap-2 text-xs text-amber-700">
             <Icon name="shield" className="h-4 w-4" />
             {quote.minimum_age}+ items: you&apos;ll check the customer&apos;s ID
@@ -1371,9 +1542,11 @@ function PayDialog({
           <button disabled={busy} className={PRIMARY}>
             {busy
               ? "Saving…"
-              : !isCash && typed < left
-                ? `Take ${money(dollars(typed))}`
-                : "Complete sale"}
+              : onMachine
+                ? `Send ${money(dollars(Math.min(typed, left)))} to ${terminal?.name ?? "card machine"}`
+                : !isCash && typed < left
+                  ? `Take ${money(dollars(typed))}`
+                  : "Complete sale"}
           </button>
         </div>
       </form>

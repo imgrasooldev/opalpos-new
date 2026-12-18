@@ -133,6 +133,7 @@ export function Receipt({ sale }: { sale: Sale }) {
         {sale.payments.map((p, i) => (
           <div key={i}>
             <Row label={p.name} value={money(p.tendered ?? p.amount)} />
+            {p.reference && <p className="text-[11px]">{p.reference}</p>}
             {Number(p.change) > 0 && (
               <Row label="Change" value={money(p.change)} />
             )}

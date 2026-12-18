@@ -473,6 +473,18 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
     all_cash = all(p.method == "cash" for p in data.payments)
     due = q.cash_total if all_cash else q.total
     payments = _take_payments(rules.payments, data.payments, due)
+    # Money taken on the card machine: each approved payment counts once, for its exact amount.
+    from app.modules.terminals.service import card_words, claim
+
+    card_payments = []
+    for given, taken in zip(data.payments, payments, strict=True):
+        if given.card_payment_id is None:
+            continue
+        if given.method != "card":
+            raise AppError(422, "payment_method", "A card machine payment is paid by card.")
+        card = await claim(session, user, register, given.card_payment_id, given.amount)
+        taken.reference = card_words(card) or taken.reference
+        card_payments.append(card)
     drawer = await _open_drawer(session, register) if any(p.method == "cash" for p in payments) else None
 
     fmt = rules.numbering.sale
@@ -531,6 +543,8 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
     for p in payments:
         p.sale_id = sale.id
         session.add(p)
+    for card in card_payments:
+        card.sale_id = sale.id
     await session.commit()
     return await get_sale(session, user, sale.id)
 

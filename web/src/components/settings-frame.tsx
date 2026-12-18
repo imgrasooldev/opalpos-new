@@ -66,6 +66,20 @@ export const SECTIONS: {
     ],
   },
   {
+    href: "/settings/card-machines",
+    label: "Card machines",
+    icon: "card",
+    hint: "Payment terminals next to each register",
+    keywords: [
+      "terminal",
+      "card reader",
+      "pax",
+      "valor",
+      "credit card",
+      "payment",
+    ],
+  },
+  {
     href: "/settings/taxes",
     label: "Taxes",
     icon: "receipt",

@@ -45,6 +45,8 @@ export type PaymentIn = {
   amount: string;
   tendered?: string | null;
   reference?: string | null;
+  /** Paid on this register's card machine. */
+  card_payment_id?: string | null;
 };
 
 export type SaleLine = {

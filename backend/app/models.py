@@ -39,6 +39,7 @@ from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranc
 from app.modules.staff.models import Department, Job, StaffMove, UserJob
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
+from app.modules.terminals.models import CardPayment, CardTerminal
 
 __all__ = [
     "DataRequest",
@@ -99,6 +100,8 @@ __all__ = [
     "PlatformSetting",
     "PlatformAdmin",
     "RefreshToken",
+    "CardPayment",
+    "CardTerminal",
     "HeldSale",
     "Sale",
     "SaleLine",

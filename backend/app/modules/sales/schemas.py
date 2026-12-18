@@ -75,6 +75,8 @@ class PaymentIn(BaseModel):
     # Cash: what the customer handed over (change is worked out).
     tendered: Money | None = None
     reference: Annotated[str, Field(max_length=60)] | None = None
+    # Paid on this register's card machine: the approved card payment (method must be card).
+    card_payment_id: uuid.UUID | None = None
 
 
 class AgeCheckIn(BaseModel):
