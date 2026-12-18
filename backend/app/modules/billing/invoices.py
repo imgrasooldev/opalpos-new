@@ -5,11 +5,13 @@ import math
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.sorting import apply_sort
+from app.modules.addons.models import BusinessAddon
+from app.modules.addons.service import charges as addon_charges
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminRole, PlatformAdmin
 from app.modules.billing import discounts, history
@@ -119,19 +121,24 @@ async def _new_invoice(
 ) -> Invoice:
     plan = await session.get(Plan, business.plan_id) if business.plan_id else None
     discount_cents, discount_code = 0, None
+    extras: list[tuple[str, int]] = []
     if amount_cents is None:
-        if plan is None or plan.price_monthly_cents <= 0:
-            raise AppError(422, "amount_needed", "This shop has no paid plan. Enter an amount.")
+        plan_cents = plan.price_monthly_cents if plan else 0
+        # Paid add-ons the shop has on are added to the plan price.
+        extras = await addon_charges(session, business.id)
+        if plan_cents <= 0 and not extras:
+            raise AppError(422, "amount_needed", "This shop has no paid plan or add-ons. Enter an amount.")
         # Plan price: a running promo code takes its part off (and counts one month).
-        discount_cents, discount_code = await discounts.discount_for(
-            session, business.id, plan.price_monthly_cents
-        )
-        amount_cents = plan.price_monthly_cents - discount_cents
+        if plan_cents > 0:
+            discount_cents, discount_code = await discounts.discount_for(session, business.id, plan_cents)
+        amount_cents = plan_cents - discount_cents + sum(cents for _, cents in extras)
     if period_start and period_end and period_end < period_start:
         raise AppError(422, "bad_period", "The period ends before it starts.")
     if not description:
         label = plan.name if plan else "OpalPOS"
-        description = f"{label} plan, {period_start:%B %Y}" if period_start else f"{label} plan"
+        description = f"{label} plan" + "".join(f" + {name}" for name, _ in extras)
+        if period_start:
+            description += f", {period_start:%B %Y}"
     invoice = Invoice(
         number=await _next_number(session),
         business_id=business.id,
@@ -194,13 +201,14 @@ async def run_month(session: AsyncSession, admin: PlatformAdmin, data: InvoiceRu
         start, end = month_bounds(date(year, month, 1))
     else:
         start, end = month_bounds(today())
+    paid_addon = select(BusinessAddon.business_id).where(BusinessAddon.is_on, BusinessAddon.free.is_(False))
     shops = await session.execute(
         select(Business, Plan)
-        .join(Plan, Plan.id == Business.plan_id)
+        .outerjoin(Plan, Plan.id == Business.plan_id)
         .where(
             Business.is_active,
             Business.subscription_status.in_([SubscriptionStatus.Active, SubscriptionStatus.PastDue]),
-            Plan.price_monthly_cents > 0,
+            or_(Plan.price_monthly_cents > 0, Business.id.in_(paid_addon)),
         )
         .order_by(Business.name)
     )
@@ -213,7 +221,9 @@ async def run_month(session: AsyncSession, admin: PlatformAdmin, data: InvoiceRu
     )
     created = skipped = 0
     due_on = today() + timedelta(days=data.due_in_days)
-    for business, _plan in shops.all():
+    for business, plan in shops.all():
+        if (plan is None or plan.price_monthly_cents <= 0) and not await addon_charges(session, business.id):
+            continue
         if business.id in billed:
             skipped += 1
             continue

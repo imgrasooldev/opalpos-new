@@ -56,6 +56,11 @@ class Sale(IdMixin, TimestampMixin, AdminTempMixin, Base):
     age_check: Mapped[str | None] = mapped_column(String(10))
     approved_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     note: Mapped[str | None] = mapped_column(String(500))
+    # Reward points: spent for money off (reward, part of discount) and earned on this sale.
+    # On a return: points_earned is what was taken back (negative).
+    points_used: Mapped[int] = mapped_column(default=0, server_default="0")
+    points_earned: Mapped[int] = mapped_column(default=0, server_default="0")
+    reward: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0), server_default="0")
 
 
 class SaleLine(IdMixin, Base):

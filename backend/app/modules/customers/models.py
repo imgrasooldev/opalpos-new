@@ -60,6 +60,8 @@ class Customer(IdMixin, TimestampMixin, AdminTempMixin, Base):
     source: Mapped[str] = mapped_column(String(20), default="manual", server_default="manual")
     # Last time staff checked a photo ID (21+). The ID number itself is never kept.
     id_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Reward points to spend (the history is in reward_entries).
+    points: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class CustomerGroupMember(Base):

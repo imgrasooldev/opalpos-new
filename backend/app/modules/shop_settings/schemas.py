@@ -200,7 +200,24 @@ class DrawerSettings(BaseModel):
     drop_over: Decimal = Field(default=Decimal(0), ge=0, le=100000, decimal_places=2)
 
 
-Section = Literal["receipt", "numbering", "payments", "age_check", "notifications", "approvals", "drawer"]
+# ---------- Reward points (an add-on) ----------
+
+
+class RewardSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Points for every whole dollar the customer pays (before tax, after discounts and rewards).
+    points_per_dollar: int = Field(default=1, ge=1, le=100)
+    # A reward: this many points take reward_value dollars off. Customers spend whole rewards.
+    reward_points: int = Field(default=100, ge=1, le=100_000)
+    reward_value: Decimal = Field(default=Decimal(5), gt=0, le=Decimal(1000), decimal_places=2)
+    # Print the points earned and the balance on the receipt.
+    show_on_receipt: bool = True
+
+
+Section = Literal[
+    "receipt", "numbering", "payments", "age_check", "notifications", "approvals", "drawer", "rewards"
+]
 SECTIONS: dict[str, type[BaseModel]] = {
     "receipt": ReceiptSettings,
     "numbering": NumberingSettings,
@@ -209,6 +226,7 @@ SECTIONS: dict[str, type[BaseModel]] = {
     "notifications": NotificationSettings,
     "approvals": ApprovalSettings,
     "drawer": DrawerSettings,
+    "rewards": RewardSettings,
 }
 
 
@@ -219,6 +237,7 @@ class ShopSettingsOut(BaseModel):
     age_check: AgeCheckSettings
     approvals: ApprovalSettings
     drawer: DrawerSettings
+    rewards: RewardSettings
     # Hidden (null) for people who can't edit settings.
     notifications: NotificationSettings | None
 

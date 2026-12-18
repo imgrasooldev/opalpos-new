@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.modules.addons.service import CARD_MACHINES, has_addon, require_addon
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.registers.models import Register
@@ -101,6 +102,7 @@ async def _check(
 
 
 async def add_terminal(session: AsyncSession, user: User, data: TerminalIn) -> TerminalOut:
+    await require_addon(session, user.business_id, CARD_MACHINES)
     settings = await _check(session, user, data, None)
     row = CardTerminal(
         business_id=user.business_id,
@@ -127,6 +129,8 @@ async def update_terminal(
     session: AsyncSession, user: User, terminal_id: uuid.UUID, data: TerminalIn
 ) -> TerminalOut:
     row = await _terminal(session, user, terminal_id)
+    if data.is_active:
+        await require_addon(session, user.business_id, CARD_MACHINES)
     row.settings = await _check(session, user, data, row)
     row.name = data.name
     row.branch_id = data.branch_id
@@ -160,7 +164,9 @@ async def _here(session: AsyncSession, user: User, token: str | None) -> tuple[R
 
 async def terminal_here(session: AsyncSession, user: User, token: str | None) -> TerminalOut | None:
     _, terminal = await _here(session, user, token)
-    return (await _out(session, [terminal]))[0] if terminal else None
+    if terminal is None or not await has_addon(session, user.business_id, CARD_MACHINES):
+        return None
+    return (await _out(session, [terminal]))[0]
 
 
 def _payment_out(payment: CardPayment, terminal: CardTerminal | None) -> CardPaymentOut:
@@ -185,6 +191,7 @@ async def start_payment(
     session: AsyncSession, user: User, token: str | None, data: CardPaymentIn
 ) -> CardPaymentOut:
     register, terminal = await _here(session, user, token)
+    await require_addon(session, user.business_id, CARD_MACHINES)
     if terminal is None:
         raise AppError(
             409, "no_terminal", "This register has no card machine. Add one under Registers > Card machines."

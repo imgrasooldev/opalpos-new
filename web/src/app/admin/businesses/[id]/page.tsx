@@ -41,6 +41,7 @@ import {
   SUBSCRIPTION_LABELS,
   SubscriptionPill,
 } from "../../admin-kit";
+import { ShopAddonsCard } from "../../billing/addons";
 import { ShopSavingsCard } from "../../billing/extras";
 import { ShopLoginHistory } from "../../login-history";
 import { ShopSetupProgress } from "../../onboarding-kit";
@@ -315,6 +316,14 @@ function BusinessDetailView() {
                 subtitle="Promo code and OpalPOS credit for the next invoices"
               >
                 <ShopSavingsCard businessId={business.id} getJson={getJson} />
+              </Card>
+            )}
+            {canBill(admin) && (
+              <Card
+                title="Add-ons"
+                subtitle="Extras on top of the plan; paid ones are added to its invoices"
+              >
+                <ShopAddonsCard businessId={business.id} getJson={getJson} />
               </Card>
             )}
             <ActivityCard

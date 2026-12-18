@@ -8,10 +8,18 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.modules.addons.service import REWARDS, TIPS, has_addon, require_addon
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranch
-from app.modules.shop_settings.schemas import SECTIONS, ShopSettingsOut, TaxRateIn, TaxRateOut, TaxRateUpdate
+from app.modules.shop_settings.schemas import (
+    SECTIONS,
+    PaymentSettings,
+    ShopSettingsOut,
+    TaxRateIn,
+    TaxRateOut,
+    TaxRateUpdate,
+)
 
 MAX_TAX_RATES = 30
 
@@ -35,6 +43,7 @@ async def get_settings(session: AsyncSession, user: User, *, with_notifications:
             "age_check": _section(row, "age_check"),
             "approvals": _section(row, "approvals"),
             "drawer": _section(row, "drawer"),
+            "rewards": _section(row, "rewards"),
             "notifications": _section(row, "notifications") if with_notifications else None,
         }
     )
@@ -48,6 +57,20 @@ async def save_section(session: AsyncSession, user: User, name: str, data: dict[
         where = ".".join(str(p) for p in first["loc"])
         message = str(first["msg"]).removeprefix("Value error, ")
         raise AppError(422, "invalid_settings", f"{where}: {message}" if where else message) from exc
+    if (
+        isinstance(value, PaymentSettings)
+        and value.tips.enabled
+        and not await has_addon(session, user.business_id, TIPS)
+    ):
+        # Tips were on before the add-on ended: save the rest, with tips off. Turning them on needs it.
+        before = PaymentSettings.model_validate(
+            ((await _row(session, user.business_id)) or ShopSettings()).payments or {}
+        )
+        if not before.tips.enabled:
+            await require_addon(session, user.business_id, TIPS)
+        value.tips.enabled = False
+    if name == "rewards":
+        await require_addon(session, user.business_id, REWARDS)
     row = await _row(session, user.business_id)
     if row is None:
         row = ShopSettings(business_id=user.business_id)

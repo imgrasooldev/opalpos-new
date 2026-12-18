@@ -66,6 +66,13 @@ export const SECTIONS: {
     ],
   },
   {
+    href: "/settings/rewards",
+    label: "Reward points",
+    icon: "sparkles",
+    hint: "Points customers earn and spend (add-on)",
+    keywords: ["loyalty", "points", "rewards", "customers", "add-on"],
+  },
+  {
     href: "/settings/card-machines",
     label: "Card machines",
     icon: "card",
@@ -310,6 +317,12 @@ export type ShopSettings = {
   drawer: {
     blind_count: boolean;
     drop_over: string;
+  };
+  rewards: {
+    points_per_dollar: number;
+    reward_points: number;
+    reward_value: string;
+    show_on_receipt: boolean;
   };
   notifications: {
     daily_summary: { enabled: boolean; recipients: string[] };

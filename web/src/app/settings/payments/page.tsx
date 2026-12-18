@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { AddonNeeded } from "@/components/addon-needed";
 
 import { Card } from "@/components/app-shell";
 import { SelectInput, Toggle } from "@/components/form-bits";
@@ -12,6 +14,7 @@ import {
   type ShopSettings,
 } from "@/components/settings-frame";
 import { useShop } from "@/components/shop-shell";
+import type { ShopAddon } from "@/lib/addons";
 
 type Payments = ShopSettings["payments"];
 const BUILT_IN = ["cash", "card", "check", "gift_card", "store_credit"];
@@ -26,12 +29,25 @@ const HINTS: Record<string, string> = {
 export default function PaymentsPage() {
   const shop = useShop();
   const section = useSettingsSection(shop, "payments");
+  const { request } = shop;
+  const [tipsAddon, setTipsAddon] = useState<ShopAddon | null>(null);
   const [newMethod, setNewMethod] = useState("");
   const [newCash, setNewCash] = useState("");
   const p = section.draft;
   const locked = !section.canEdit;
   const set = (change: Partial<Payments>) =>
     p && section.set({ ...p, ...change });
+
+  useEffect(() => {
+    let active = true;
+    request<ShopAddon[]>("GET", "addons").then(({ data }) => {
+      if (active) setTipsAddon(data?.find((a) => a.code === "tips") ?? null);
+    });
+    return () => {
+      active = false;
+    };
+  }, [request]);
+  const tipsOff = tipsAddon !== null && !tipsAddon.usable;
 
   function move(index: number, by: number) {
     if (!p) return;
@@ -241,12 +257,17 @@ export default function PaymentsPage() {
         title="Tips"
         subtitle="Ask customers for a tip on the card reader or customer screen"
       >
+        {tipsOff && tipsAddon && (
+          <div className="mb-4">
+            <AddonNeeded addon={tipsAddon} />
+          </div>
+        )}
         {p && (
           <div className="space-y-2">
             <Toggle
               label="Ask for tips"
-              checked={p.tips.enabled}
-              disabled={locked}
+              checked={p.tips.enabled && !tipsOff}
+              disabled={locked || (tipsOff && !p.tips.enabled)}
               onChange={(enabled) => set({ tips: { ...p.tips, enabled } })}
             />
             {p.tips.enabled && (

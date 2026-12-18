@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { AddonsCard } from "@/components/addons-card";
 import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
 import { DownloadDataCard } from "@/components/download-data";
@@ -218,6 +219,8 @@ export default function PlanPage() {
             )}
           </Card>
         </div>
+
+        {seesBills && <AddonsCard request={request} isOwner={isOwner} />}
 
         {seesBills && <PromoCodeCard request={request} />}
 

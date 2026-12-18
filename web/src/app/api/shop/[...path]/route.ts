@@ -53,6 +53,8 @@ const ALLOWED = [
   /^register\/sales$/,
   /^register\/held$/,
   /^register\/terminal$/,
+  /^addons(\/[a-z_]{2,30})?$/,
+  /^customers\/[0-9a-f-]{36}\/points$/,
   /^register\/card-payments(\/[0-9a-f-]{36}(\/(cancel|void))?)?$/,
   /^card-terminals(\/[0-9a-f-]{36})?$/,
   /^register\/held\/[0-9a-f-]{36}(\/resume)?$/,

@@ -38,6 +38,19 @@ export type Quote = {
   needs_age_check: boolean;
   minimum_age: number;
   customer_name: string | null;
+  /** Reward points (add-on on and a customer on the sale). */
+  rewards_on: boolean;
+  points_balance: number | null;
+  points_used: number;
+  reward: string;
+  points_earned: number;
+};
+
+export type RewardRules = {
+  points_per_dollar: number;
+  reward_points: number;
+  reward_value: string;
+  show_on_receipt: boolean;
 };
 
 export type PaymentIn = {
@@ -116,6 +129,10 @@ export type Sale = {
   age_check: string | null;
   approved_by: string | null;
   note: string | null;
+  points_used: number;
+  points_earned: number;
+  reward: string;
+  points_balance: number | null;
   lines: SaleLine[];
   payments: Payment[];
   receipt: ReceiptShop;
@@ -198,6 +215,7 @@ export type HeldSale = {
     customer_id: string | null;
     discount: Discount | null;
     tip: string;
+    redeem_points?: number;
   };
 };
 

@@ -1,6 +1,7 @@
 """Import every model here so Alembic and create_all see the full schema."""
 
 from app.core.database import Base
+from app.modules.addons.models import Addon, BusinessAddon
 from app.modules.admin.models import AdminAction, AdminResetCode, PlatformAdmin
 from app.modules.auth.models import AuthThrottle, PasswordResetCode, RefreshToken, Role, User
 from app.modules.billing.models import Invoice, Payment, Plan, SubscriptionEvent
@@ -34,6 +35,7 @@ from app.modules.privacy.models import DataRequest
 from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.modules.referrals.models import Referral, ReferralCode
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
+from app.modules.rewards.models import RewardEntry
 from app.modules.sales.models import HeldSale, Sale, SaleLine, SalePayment
 from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranch
 from app.modules.staff.models import Department, Job, StaffMove, UserJob
@@ -42,6 +44,9 @@ from app.modules.team.models import BusinessRole, UserAdmin
 from app.modules.terminals.models import CardPayment, CardTerminal
 
 __all__ = [
+    "Addon",
+    "BusinessAddon",
+    "RewardEntry",
     "DataRequest",
     "Department",
     "Job",

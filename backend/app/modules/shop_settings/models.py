@@ -30,6 +30,8 @@ class ShopSettings(TimestampMixin, Base):
     approvals: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # Cash drawer rules: blind count, safe drop reminder.
     drawer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Reward points: how many points a dollar earns and what they are worth.
+    rewards: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 class TaxRate(IdMixin, TimestampMixin, AdminTempMixin, Base):

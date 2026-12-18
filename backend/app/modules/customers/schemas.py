@@ -133,6 +133,7 @@ class CustomerOut(BaseModel):
     marketing_updated_at: datetime | None
     source: str
     id_checked_at: datetime | None
+    points: int = 0
     group_ids: list[uuid.UUID]
     created_at: datetime
     updated_at: datetime

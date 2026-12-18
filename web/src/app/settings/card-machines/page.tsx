@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
+import { AddonNeeded } from "@/components/addon-needed";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
@@ -10,6 +11,7 @@ import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { SettingsFrame } from "@/components/settings-frame";
 import { can, useShop } from "@/components/shop-shell";
+import type { ShopAddon } from "@/lib/addons";
 import type { Register } from "@/lib/registers";
 import { PROVIDERS, type Terminal } from "@/lib/terminals";
 
@@ -28,6 +30,7 @@ export default function CardMachinesPage() {
   const [registers, setRegisters] = useState<Register[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
   const [editing, setEditing] = useState<Terminal | "new" | null>(null);
+  const [addon, setAddon] = useState<ShopAddon | null>(null);
   const canView = can(me, "registers.view") || can(me, "registers.edit");
   const canEdit = can(me, "registers.edit");
 
@@ -43,8 +46,10 @@ export default function CardMachinesPage() {
       request<Terminal[]>("GET", "card-terminals"),
       request<Register[]>("GET", "registers"),
       request<Place[]>("GET", "branches"),
-    ]).then(([list, regs, placeList]) => {
+      request<ShopAddon[]>("GET", "addons"),
+    ]).then(([list, regs, placeList, addons]) => {
       if (!active) return;
+      setAddon(addons.data?.find((a) => a.code === "card_machines") ?? null);
       setTerminals(list.data ?? []);
       setRegisters(regs.data ?? []);
       setPlaces((placeList.data ?? []).filter((p) => p.is_active));
@@ -90,6 +95,7 @@ export default function CardMachinesPage() {
         )
       }
     >
+      {addon && !addon.usable && <AddonNeeded addon={addon} />}
       {me && !canView ? (
         <NoAccess what="card machines" />
       ) : !terminals ? (

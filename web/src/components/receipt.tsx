@@ -140,6 +140,17 @@ export function Receipt({ sale }: { sale: Sale }) {
           </div>
         ))}
       </div>
+      {Number(sale.reward) > 0 && (
+        <p className="text-center">
+          Reward: {sale.points_used} points for {money(sale.reward)} off
+        </p>
+      )}
+      {sale.points_balance !== null && sale.points_balance !== undefined && (
+        <p className="text-center">
+          {sale.points_earned > 0 && `Points earned: ${sale.points_earned} · `}
+          Points balance: {sale.points_balance}
+        </p>
+      )}
       {sale.age_check && sale.age_check !== "known" && (
         <p className="text-center">ID checked</p>
       )}

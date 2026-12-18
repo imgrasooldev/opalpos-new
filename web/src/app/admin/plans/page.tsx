@@ -15,6 +15,7 @@ import {
   useAdmin,
   type Plan,
 } from "../admin-kit";
+import { AddonPrices } from "../billing/addons";
 
 const LIMITS: {
   key: "max_branches" | "max_users" | "max_products";
@@ -235,6 +236,15 @@ export default function PlansPage() {
             </Card>
           </div>
         ))}
+      </div>
+      <div className="mt-6">
+        <Card
+          title="Add-ons"
+          subtitle="Extras a shop turns on over its plan; their prices are added to its monthly invoice. Trial shops get all of them."
+          flush
+        >
+          <AddonPrices getJson={getJson} canEdit={canEdit} />
+        </Card>
       </div>
       {!canEdit && admin && (
         <p className="mt-6 text-center text-xs text-muted">

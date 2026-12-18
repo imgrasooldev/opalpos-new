@@ -6,6 +6,8 @@ from app.core.errors import register_error_handlers
 from app.core.input_guard import InputGuard
 from app.core.logging import configure_logging
 from app.core.monitoring import install_monitoring
+from app.modules.addons.admin_router import router as addons_admin_router
+from app.modules.addons.router import router as addons_router
 from app.modules.admin.router import router as admin_router
 from app.modules.auth.router import router as auth_router
 from app.modules.billing.admin_router import router as billing_admin_router
@@ -29,6 +31,7 @@ from app.modules.purchasing.router import router as purchasing_router
 from app.modules.referrals.router import router as referrals_router
 from app.modules.registers.router import router as registers_router
 from app.modules.reports.router import router as reports_router
+from app.modules.rewards.router import router as rewards_router
 from app.modules.sales.router import router as sales_router
 from app.modules.search.router import router as search_router
 from app.modules.shop_settings.router import router as shop_settings_router
@@ -88,6 +91,9 @@ def create_app() -> FastAPI:
     api_v1.include_router(sales_router)
     api_v1.include_router(reports_router)
     api_v1.include_router(terminals_router)
+    api_v1.include_router(addons_router)
+    api_v1.include_router(addons_admin_router)
+    api_v1.include_router(rewards_router)
     api_v1.include_router(dashboard_router)
     api_v1.include_router(signup_router)
     api_v1.include_router(platform_router)

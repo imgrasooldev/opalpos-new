@@ -32,6 +32,8 @@ class CartIn(BaseModel):
     customer_id: uuid.UUID | None = None
     discount: Discount | None = None
     tip: Money = Decimal(0)
+    # Reward points the customer spends for money off (whole rewards only).
+    redeem_points: int = Field(default=0, ge=0, le=10_000_000)
 
 
 class TaxPart(BaseModel):
@@ -67,6 +69,12 @@ class Quote(BaseModel):
     needs_age_check: bool
     minimum_age: int
     customer_name: str | None = None
+    # Reward points (when the shop has the add-on and a customer is on the sale).
+    rewards_on: bool = False
+    points_balance: int | None = None
+    points_used: int = 0
+    reward: Decimal = Decimal(0)
+    points_earned: int = 0
 
 
 class PaymentIn(BaseModel):
@@ -177,6 +185,11 @@ class SaleOut(BaseModel):
     age_check: str | None
     approved_by: str | None
     note: str | None
+    points_used: int = 0
+    points_earned: int = 0
+    reward: Decimal = Decimal(0)
+    # The customer's points now (for the receipt), when the shop prints them.
+    points_balance: int | None = None
     lines: list[SaleLineOut]
     payments: list[PaymentOut]
     receipt: ReceiptShop

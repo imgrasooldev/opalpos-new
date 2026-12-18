@@ -31,6 +31,7 @@ import {
   type PaymentIn,
   type PaymentSettings,
   type Quote,
+  type RewardRules,
   type Sale,
 } from "@/lib/sales";
 
@@ -63,6 +64,8 @@ export default function SellPage() {
   const [lines, setLines] = useState<Line[]>([]);
   const [customer, setCustomer] = useState<Person | null>(null);
   const [cartDiscount, setCartDiscount] = useState<Discount | null>(null);
+  const [redeem, setRedeem] = useState(0);
+  const [rewardRules, setRewardRules] = useState<RewardRules | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<
@@ -99,10 +102,11 @@ export default function SellPage() {
     let active = true;
     Promise.all([
       request<Here>("GET", "register"),
-      request<{ payments: PaymentSettings; age_check: AgeCheckSettings }>(
-        "GET",
-        "settings",
-      ),
+      request<{
+        payments: PaymentSettings;
+        age_check: AgeCheckSettings;
+        rewards: RewardRules;
+      }>("GET", "settings"),
     ]).then(([place, settings]) => {
       if (!active) return;
       if (place.data) setHere(place.data);
@@ -115,6 +119,7 @@ export default function SellPage() {
       if (settings.data) {
         setPayments(settings.data.payments);
         setAgeRules(settings.data.age_check);
+        setRewardRules(settings.data.rewards);
       }
     });
     return () => {
@@ -155,8 +160,9 @@ export default function SellPage() {
       })),
       customer_id: customer?.id ?? null,
       discount: cartDiscount,
+      redeem_points: customer ? redeem : 0,
     }),
-    [lines, customer, cartDiscount],
+    [lines, customer, cartDiscount, redeem],
   );
 
   // Totals always come from the server, a moment after the cart changes.
@@ -209,6 +215,7 @@ export default function SellPage() {
     setLines([]);
     setCustomer(null);
     setCartDiscount(null);
+    setRedeem(0);
     setQuote(null);
     setQuoteError(null);
   }
@@ -276,6 +283,7 @@ export default function SellPage() {
         : null,
     );
     setCartDiscount(cart.discount);
+    setRedeem(cart.redeem_points ?? 0);
     setQuote(priced.data);
     setQuoteError(priced.data ? null : priced.error);
     setDialog(null);
@@ -381,6 +389,7 @@ export default function SellPage() {
                   onClick={(e) => {
                     e.stopPropagation();
                     setCustomer(null);
+                    setRedeem(0);
                   }}
                   className="ml-auto text-xs font-semibold text-rose-600"
                 >
@@ -485,10 +494,22 @@ export default function SellPage() {
             {lines.length > 0 && (
               <div className="space-y-1.5 border-t border-slate-100 pt-3 text-sm">
                 <Total label="Subtotal" value={showQuote?.subtotal} />
-                {showQuote && Number(showQuote.discount) > 0 && (
+                {showQuote &&
+                  Number(showQuote.discount) - Number(showQuote.reward) > 0 && (
+                    <Total
+                      label="Discounts"
+                      value={`-${money(
+                        (
+                          Number(showQuote.discount) - Number(showQuote.reward)
+                        ).toFixed(2),
+                      )}`}
+                      raw
+                    />
+                  )}
+                {showQuote && Number(showQuote.reward) > 0 && (
                   <Total
-                    label="Discounts"
-                    value={`-${money(showQuote.discount)}`}
+                    label={`Reward (${showQuote.points_used} points)`}
+                    value={`-${money(showQuote.reward)}`}
                     raw
                   />
                 )}
@@ -509,6 +530,16 @@ export default function SellPage() {
                     ? "Edit sale discount"
                     : "Discount the whole sale"}
                 </button>
+                {showQuote?.rewards_on &&
+                  showQuote.points_balance !== null &&
+                  rewardRules && (
+                    <PointsBar
+                      quote={showQuote}
+                      rules={rewardRules}
+                      redeem={redeem}
+                      onRedeem={setRedeem}
+                    />
+                  )}
               </div>
             )}
             {quoteError && (
@@ -611,6 +642,7 @@ export default function SellPage() {
           onClose={() => setDialog(null)}
           onPick={(person) => {
             setCustomer(person);
+            setRedeem(0);
             setDialog(null);
           }}
         />
@@ -658,6 +690,61 @@ export default function SellPage() {
         />
       )}
     </ShopShell>
+  );
+}
+
+/** The customer's points: what this sale earns, and Use points for money off. */
+function PointsBar({
+  quote,
+  rules,
+  redeem,
+  onRedeem,
+}: {
+  quote: Quote;
+  rules: RewardRules;
+  redeem: number;
+  onRedeem: (points: number) => void;
+}) {
+  const balance = quote.points_balance ?? 0;
+  const value = Number(rules.reward_value);
+  // Before this reward: what's left to pay before tax.
+  const room =
+    Number(quote.subtotal) - (Number(quote.discount) - Number(quote.reward));
+  const rewards = Math.min(
+    Math.floor(balance / rules.reward_points),
+    value > 0 ? Math.floor((room + 0.0001) / value) : 0,
+  );
+  return (
+    <div className="mt-2 flex items-center gap-3 rounded-xl bg-amber-50 px-3 py-2">
+      <Icon name="sparkles" className="h-4 w-4 shrink-0 text-amber-600" />
+      <p className="min-w-0 flex-1 text-xs text-amber-800">
+        <b>{balance.toLocaleString("en-US")} points</b>
+        {quote.points_earned > 0 && <> · earns {quote.points_earned} more</>}
+      </p>
+      {redeem > 0 ? (
+        <button
+          onClick={() => onRedeem(0)}
+          className="text-xs font-semibold text-amber-800 hover:underline"
+        >
+          Don&apos;t use points
+        </button>
+      ) : (
+        <button
+          onClick={() => onRedeem(rewards * rules.reward_points)}
+          disabled={rewards < 1}
+          title={
+            rewards < 1
+              ? `${rules.reward_points} points are needed for ${money(rules.reward_value)} off`
+              : undefined
+          }
+          className="rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 disabled:opacity-40"
+        >
+          {rewards < 1
+            ? "Not enough to use"
+            : `Use ${rewards * rules.reward_points} for ${money((rewards * value).toFixed(2))} off`}
+        </button>
+      )}
+    </div>
   );
 }
 

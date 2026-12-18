@@ -7,6 +7,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { Card } from "@/components/app-shell";
 import { CustomerPrivacyCard } from "@/components/customer-privacy";
 import { CustomerDialog, Initials } from "@/components/customer-form";
+import { CustomerPointsCard } from "@/components/customer-points";
 import { useFeedback } from "@/components/feedback";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
@@ -195,6 +196,12 @@ function CustomerView() {
                 </Item>
               </dl>
             </Card>
+
+            <CustomerPointsCard
+              customerId={c.id}
+              request={request}
+              canEdit={canEdit}
+            />
 
             <Card title="Purchases">
               <p className="text-sm text-muted">

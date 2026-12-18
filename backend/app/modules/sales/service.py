@@ -16,6 +16,7 @@ from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.modules.addons.service import REWARDS, TIPS, require_addon
 from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
 from app.modules.catalog.models import PriceListPrice, Product, ProductBranch, Unit, Variant
@@ -26,6 +27,8 @@ from app.modules.inventory.service import change_stock, variant_name
 from app.modules.registers import approval
 from app.modules.registers.models import DrawerSession, Register
 from app.modules.registers.service import device_register, works_at
+from app.modules.rewards.service import add_points, earned_on, reward_value, rewards_on
+from app.modules.rewards.service import settings_of as reward_settings
 from app.modules.sales.models import Sale, SaleLine, SalePayment
 from app.modules.sales.schemas import (
     AgeCheckIn,
@@ -279,11 +282,25 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
     whole = _off(data.discount, base)
     if whole > 0:
         discounted = True
-        left = whole
-        for i, line in enumerate(lines):
-            share = left if i == len(lines) - 1 else min(cents(whole * line.net / base), left)
-            line.discount += share
-            left -= share
+        _share(lines, whole)
+
+    # Reward points: spent as money off the whole cart (no manager approval needed).
+    points_on = customer is not None and await rewards_on(session, user.business_id)
+    reward_rules = await reward_settings(session, user.business_id) if points_on else None
+    reward = ZERO
+    if data.redeem_points:
+        if customer is None:
+            raise AppError(422, "no_customer", "Add the customer to use their reward points.")
+        await require_addon(session, user.business_id, REWARDS)
+        assert reward_rules is not None
+        if data.redeem_points % reward_rules.reward_points:
+            raise AppError(422, "points_step", f"Points are spent {reward_rules.reward_points} at a time.")
+        if data.redeem_points > customer.points:
+            raise AppError(422, "too_few_points", f"{_person(customer)} has {customer.points} points.")
+        reward = reward_value(data.redeem_points, reward_rules)
+        if reward > sum((line.net for line in lines), ZERO):
+            raise AppError(422, "reward_too_big", "That reward is more than the sale. Use fewer points.")
+        _share(lines, reward)
 
     rates = await _rates(session, user.business_id, branch.id)
     exempt = bool(customer and customer.tax_exempt)
@@ -296,11 +313,14 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
     tips = rules.payments.tips
     if data.tip > 0 and not tips.enabled:
         raise AppError(422, "tips_off", "Tips are turned off in Settings > Payments.")
+    if data.tip > 0:
+        await require_addon(session, user.business_id, TIPS)
     subtotal = sum((line.gross for line in lines), ZERO)
     discount = sum((line.discount for line in lines), ZERO)
     tax = sum((line.tax for line in lines), ZERO)
     total = subtotal - discount + tax + data.tip
     cash_total = to_nickel(total) if rules.payments.cash_rounding == "nickel" else total
+    earned = earned_on(subtotal - discount, reward_rules) if reward_rules else 0
     restricted = any(line.product.age_restricted for line in lines)
     age = rules.age
     known = bool(customer and customer.id_checked_at and age.remember_verified_customers)
@@ -333,8 +353,25 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
         needs_age_check=needs_age,
         minimum_age=age.minimum_age,
         customer_name=_person(customer),
+        rewards_on=points_on,
+        points_balance=customer.points if points_on and customer else None,
+        points_used=data.redeem_points,
+        reward=reward,
+        points_earned=earned,
     )
     return Cart(branch=branch, customer=customer, lines=lines, quote=quote, discounted=discounted)
+
+
+def _share(lines: list[Priced], amount: Decimal) -> None:
+    """Share money off the whole cart over the lines by what each still costs."""
+    base = sum((line.net for line in lines), ZERO)
+    if amount <= 0 or base <= 0:
+        return
+    left = amount
+    for i, line in enumerate(lines):
+        share = left if i == len(lines) - 1 else min(cents(amount * line.net / base), left)
+        line.discount += share
+        left -= share
 
 
 def _person(customer: Customer | None) -> str | None:
@@ -509,9 +546,19 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
         age_check=age_check,
         approved_by_id=approved_by,
         note=data.note,
+        points_used=q.points_used,
+        points_earned=q.points_earned,
+        reward=q.reward,
     )
     session.add(sale)
     await session.flush()
+    if cart.customer is not None and (q.points_used or q.points_earned):
+        buyer = await session.get(Customer, cart.customer.id, with_for_update=True)
+        assert buyer is not None
+        if q.points_used > buyer.points:
+            raise AppError(409, "too_few_points", f"{_person(buyer)} now has {buyer.points} points.")
+        add_points(session, buyer, -q.points_used, "spend", sale_id=sale.id, user_id=user.id)
+        add_points(session, buyer, q.points_earned, "earn", sale_id=sale.id, user_id=user.id)
     for i, line in enumerate(cart.lines):
         session.add(
             SaleLine(
@@ -629,6 +676,24 @@ async def return_sale(
     )
     session.add(ret)
     await session.flush()
+    # Points earned on the sale go back in step with what is returned.
+    if original.points_earned > 0 and original.customer_id:
+        taken = -(
+            await session.scalar(
+                select(func.coalesce(func.sum(Sale.points_earned), 0)).where(
+                    Sale.original_id == original.id, Sale.kind == "return"
+                )
+            )
+            or 0
+        )
+        paid = original.subtotal - original.discount
+        back = int(original.points_earned * (subtotal - discount) / paid) if paid > 0 else 0
+        back = min(back, original.points_earned - taken)
+        owner = await session.get(Customer, original.customer_id, with_for_update=True)
+        if owner is not None and back > 0:
+            back = min(back, max(owner.points, 0))
+            add_points(session, owner, -back, "return", sale_id=ret.id, user_id=user.id)
+            ret.points_earned = -back
     for i, (line, qty, restock, net, off, line_tax) in enumerate(refund_lines):
         line.returned += qty
         session.add(
@@ -758,6 +823,14 @@ async def get_sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sal
         age_check=sale.age_check,
         approved_by=people.get(sale.approved_by_id) if sale.approved_by_id else None,
         note=sale.note,
+        points_used=sale.points_used or 0,
+        points_earned=sale.points_earned or 0,
+        reward=sale.reward or ZERO,
+        points_balance=customer.points
+        if customer is not None
+        and (sale.points_used or sale.points_earned)
+        and (await reward_settings(session, sale.business_id)).show_on_receipt
+        else None,
         lines=[
             SaleLineOut(
                 id=line.id,

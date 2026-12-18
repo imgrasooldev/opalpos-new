@@ -188,6 +188,7 @@ async def customer_out(session: AsyncSession, c: Customer) -> CustomerOut:
         marketing_updated_at=c.marketing_updated_at,
         source=c.source,
         id_checked_at=c.id_checked_at,
+        points=c.points or 0,
         group_ids=groups.get(c.id, []),
         created_at=c.created_at,
         updated_at=c.updated_at,

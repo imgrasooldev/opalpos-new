@@ -116,6 +116,12 @@ const SETTINGS_PAGES: SearchPage[] = [
     under: "Settings",
   },
   {
+    label: "Reward points",
+    href: "/settings/rewards",
+    words: "loyalty points rewards add-on",
+    under: "Settings",
+  },
+  {
     label: "Card machines",
     href: "/settings/card-machines",
     words: "payment terminal card reader pax valor",
