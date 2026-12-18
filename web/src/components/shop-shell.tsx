@@ -73,6 +73,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/dashboard": "home overview sales today stats",
   "/sell": "checkout ring up register sale pos cart pay",
   "/sales": "transactions receipts returns refunds history orders",
+  "/reports":
+    "sales summary net gross profit margin tax payments items categories staff end of day",
   "/items": "products catalog inventory sku barcode stock",
   "/customers": "clients buyers loyalty",
   "/inventory/transfers": "move stock store branch location send receive",
@@ -315,7 +317,12 @@ function navFor(me: Me | null): NavSection[] {
           ...section,
           items: [...store, ...section.items],
         }
-      : section,
+      : {
+          ...section,
+          items: section.items.filter(
+            (item) => item.href !== "/reports" || can(me, "reports.view"),
+          ),
+        },
   );
   if (people.length === 0) return nav;
   return nav.map((section) =>
@@ -344,7 +351,7 @@ const NAV: NavSection[] = [
   {
     title: "Business",
     items: [
-      { label: "Reports", icon: "chart", soon: true },
+      { label: "Reports", icon: "chart", href: "/reports" },
       { label: "Locations", icon: "store", href: "/settings/branches" },
       { label: "Plan & billing", icon: "card", href: PLAN_PAGE },
       { label: "Help & support", icon: "mail", href: "/support" },

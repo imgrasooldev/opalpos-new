@@ -1,0 +1,109 @@
+"""The sales report: what was sold, paid and earned between two days, the way Square / Lightspeed lay it out."""
+
+import uuid
+from datetime import date
+from decimal import Decimal
+
+from pydantic import BaseModel
+
+from app.core.periods import Unit
+
+
+class Totals(BaseModel):
+    # Price x quantity before any discount.
+    gross: Decimal = Decimal(0)
+    discounts: Decimal = Decimal(0)
+    # What came back on returns (before tax).
+    returns: Decimal = Decimal(0)
+    # gross - discounts - returns.
+    net: Decimal = Decimal(0)
+    # Tax added on sales less tax given back on returns.
+    tax: Decimal = Decimal(0)
+    tips: Decimal = Decimal(0)
+    rounding: Decimal = Decimal(0)
+    # Money taken in, less money given back: net + tax + tips + rounding.
+    collected: Decimal = Decimal(0)
+    # Only for people who may see costs.
+    cost: Decimal | None = None
+    profit: Decimal | None = None
+    margin: Decimal | None = None
+    sales_count: int = 0
+    returns_count: int = 0
+    items_sold: Decimal = Decimal(0)
+    average_sale: Decimal = Decimal(0)
+
+
+class Point(BaseModel):
+    start: date
+    label: str
+    net: Decimal = Decimal(0)
+    sales_count: int = 0
+
+
+class HourRow(BaseModel):
+    hour: int
+    net: Decimal = Decimal(0)
+    sales_count: int = 0
+
+
+class PaymentRow(BaseModel):
+    name: str
+    count: int = 0
+    taken: Decimal = Decimal(0)
+    refunded: Decimal = Decimal(0)
+    net: Decimal = Decimal(0)
+
+
+class TaxRow(BaseModel):
+    name: str
+    amount: Decimal = Decimal(0)
+
+
+class GroupRow(BaseModel):
+    """One category, staff member or location."""
+
+    id: uuid.UUID | None = None
+    name: str
+    sales_count: int = 0
+    quantity: Decimal = Decimal(0)
+    gross: Decimal = Decimal(0)
+    discounts: Decimal = Decimal(0)
+    returns: Decimal = Decimal(0)
+    net: Decimal = Decimal(0)
+    cost: Decimal | None = None
+    profit: Decimal | None = None
+
+
+class ItemRow(BaseModel):
+    variant_id: uuid.UUID | None = None
+    name: str
+    sku: str | None = None
+    category: str
+    sold: Decimal = Decimal(0)
+    returned: Decimal = Decimal(0)
+    gross: Decimal = Decimal(0)
+    discounts: Decimal = Decimal(0)
+    returns: Decimal = Decimal(0)
+    net: Decimal = Decimal(0)
+    cost: Decimal | None = None
+    profit: Decimal | None = None
+
+
+class SalesReport(BaseModel):
+    start: date
+    end: date
+    unit: Unit
+    timezone: str
+    branch_id: uuid.UUID | None = None
+    show_cost: bool
+    current: Totals
+    previous: Totals
+    points: list[Point]
+    hours: list[HourRow]
+    payments: list[PaymentRow]
+    taxes: list[TaxRow]
+    tax_refunded: Decimal = Decimal(0)
+    categories: list[GroupRow]
+    items: list[ItemRow]
+    staff: list[GroupRow]
+    locations: list[GroupRow]

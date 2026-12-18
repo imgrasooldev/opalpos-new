@@ -73,8 +73,20 @@ function parse(value: string) {
   return new Date(y, m - 1, d);
 }
 
-function startOfToday() {
+/** Today's date on this computer, or in a time zone (e.g. the shop's, when the owner is abroad). */
+export function startOfToday(timeZone?: string) {
   const now = new Date();
+  if (timeZone) {
+    try {
+      const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone })
+        .format(now)
+        .split("-")
+        .map(Number);
+      return new Date(y, m - 1, d);
+    } catch {
+      // Unknown zone: fall back to this computer's day.
+    }
+  }
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
@@ -133,6 +145,7 @@ export function DateRangePicker({
   presets,
   align = "left",
   label: prefix,
+  timeZone,
 }: {
   value: DateRange;
   onChange: (range: DateRange) => void;
@@ -146,6 +159,8 @@ export function DateRangePicker({
   align?: "left" | "right";
   /** A word before the dates, e.g. "Joined". */
   label?: string;
+  /** Work out "today" in this time zone (default: this computer's). */
+  timeZone?: string;
 }) {
   const choices = presets
     ? PRESETS.filter((p) => presets.includes(p.key))
@@ -161,9 +176,9 @@ export function DateRangePicker({
 
   // Read the clock after the first render, never while rendering.
   useEffect(() => {
-    const id = setTimeout(() => setToday(startOfToday()), 0);
+    const id = setTimeout(() => setToday(startOfToday(timeZone)), 0);
     return () => clearTimeout(id);
-  }, []);
+  }, [timeZone]);
 
   const shown =
     value.from && value.to
@@ -197,7 +212,7 @@ export function DateRangePicker({
       setOpen(false);
       return;
     }
-    const now = today ?? startOfToday();
+    const now = today ?? startOfToday(timeZone);
     const current = shown ?? (isAll ? null : presetRange(value.preset, now));
     const from = current ? parse(current.from) : null;
     const to = current ? parse(current.to) : now;
@@ -210,7 +225,7 @@ export function DateRangePicker({
   }
 
   function choosePreset(key: string) {
-    onChange(presetRange(key, today ?? startOfToday()));
+    onChange(presetRange(key, today ?? startOfToday(timeZone)));
     setOpen(false);
   }
 

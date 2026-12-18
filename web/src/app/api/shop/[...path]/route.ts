@@ -53,6 +53,7 @@ const ALLOWED = [
   /^register\/sales$/,
   /^register\/sales\/[0-9a-f-]{36}\/return$/,
   /^sales$/,
+  /^reports\/sales$/,
   /^sales\/[0-9a-f-]{36}(\/email)?$/,
   /^drawers$/,
   /^drawers\/[0-9a-f-]{36}$/,
