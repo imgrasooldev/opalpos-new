@@ -5,8 +5,18 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Header, Query, status
 
 from app.modules.auth.deps import CurrentUser, SessionDep
-from app.modules.sales import service
-from app.modules.sales.schemas import CartIn, CheckoutIn, EmailReceipt, Quote, ReturnIn, SaleOut, SalePage
+from app.modules.sales import held, service
+from app.modules.sales.schemas import (
+    CartIn,
+    CheckoutIn,
+    EmailReceipt,
+    HeldSaleOut,
+    HoldIn,
+    Quote,
+    ReturnIn,
+    SaleOut,
+    SalePage,
+)
 
 router = APIRouter(tags=["sales"])
 
@@ -25,6 +35,35 @@ async def checkout(
 ) -> SaleOut:
     """Needs sales.sell. Discounts need sales.discount or a manager's PIN; cash needs an open drawer."""
     return await service.checkout(session, user, token, data)
+
+
+@router.get("/register/held", response_model=list[HeldSaleOut])
+async def list_held(user: CurrentUser, session: SessionDep, token: DeviceToken = None) -> list[HeldSaleOut]:
+    """Sales on hold at this register's location, newest first."""
+    return await held.list_held(session, user, token)
+
+
+@router.post("/register/held", response_model=HeldSaleOut, status_code=status.HTTP_201_CREATED)
+async def hold(
+    data: HoldIn, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> HeldSaleOut:
+    """Put the cart on hold (nothing is charged; stock isn't held)."""
+    return await held.hold(session, user, token, data)
+
+
+@router.post("/register/held/{held_id}/resume", response_model=HeldSaleOut)
+async def resume(
+    held_id: uuid.UUID, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> HeldSaleOut:
+    """Load a held sale back on this register; it comes off the list."""
+    return await held.resume(session, user, token, held_id)
+
+
+@router.delete("/register/held/{held_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_held(
+    held_id: uuid.UUID, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> None:
+    await held.delete(session, user, token, held_id)
 
 
 @router.post("/register/sales/{sale_id}/return", response_model=SaleOut, status_code=status.HTTP_201_CREATED)

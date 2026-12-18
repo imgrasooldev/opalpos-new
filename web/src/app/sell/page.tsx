@@ -21,8 +21,10 @@ import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
 import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
 import type { Here } from "@/lib/registers";
 import {
+  ago,
   cents,
   dollars,
+  type HeldSale,
   type AgeCheckSettings,
   type Discount,
   type PaymentIn,
@@ -67,7 +69,10 @@ export default function SellPage() {
     | { kind: "discount"; index: number | null }
     | { kind: "customer" }
     | { kind: "pay" }
+    | { kind: "hold" }
+    | { kind: "held" }
   >(null);
+  const [held, setHeld] = useState<HeldSale[]>([]);
   const [done, setDone] = useState<Sale | null>(null);
 
   const canSell = can(me, "sales.sell");
@@ -114,6 +119,17 @@ export default function SellPage() {
       active = false;
     };
   }, [me, canSell, request]);
+
+  const loadHeld = useCallback(async () => {
+    const result = await request<HeldSale[]>("GET", "register/held");
+    if (result.data) setHeld(result.data);
+  }, [request]);
+
+  useEffect(() => {
+    if (!here) return;
+    const id = setTimeout(loadHeld, 0);
+    return () => clearTimeout(id);
+  }, [here, loadHeld]);
 
   const cartBody = useMemo(
     () => ({
@@ -180,6 +196,74 @@ export default function SellPage() {
     setCartDiscount(null);
     setQuote(null);
     setQuoteError(null);
+  }
+
+  async function holdSale(name: string) {
+    const result = await request<HeldSale>("POST", "register/held", {
+      ...cartBody,
+      name: name.trim() || null,
+    });
+    if (!result.data) {
+      feedback.toast(result.error ?? "Couldn't put the sale on hold.", "error");
+      return;
+    }
+    setDialog(null);
+    clear();
+    feedback.toast(`On hold: ${result.data.name ?? result.data.summary}`);
+    loadHeld();
+  }
+
+  async function resumeSale(item: HeldSale) {
+    if (
+      lines.length > 0 &&
+      !(await feedback.confirm({
+        title: "Replace the current sale?",
+        message:
+          "The items in the cart now will be removed. Put them on hold first to keep them.",
+        confirmLabel: "Replace",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    const result = await request<HeldSale>(
+      "POST",
+      `register/held/${item.id}/resume`,
+    );
+    loadHeld();
+    if (!result.data) {
+      feedback.toast(result.error ?? "Couldn't open this sale.", "error");
+      return;
+    }
+    const cart = result.data.cart;
+    // Names and prices as they are now (they may have changed while it waited).
+    const priced = await request<Quote>("POST", "register/quote", cart);
+    setLines(
+      cart.lines.map((l, i) => {
+        const line = priced.data?.lines[i];
+        const quantity = Number(l.quantity);
+        return {
+          variant_id: l.variant_id,
+          product_name: line?.product_name ?? "Item",
+          variant_name: line?.variant_name ?? "",
+          quantity,
+          allow_decimal: !Number.isInteger(quantity),
+          discount: l.discount,
+        };
+      }),
+    );
+    setCustomer(
+      result.data.customer_id
+        ? {
+            id: result.data.customer_id,
+            name: result.data.customer_name ?? "Customer",
+          }
+        : null,
+    );
+    setCartDiscount(cart.discount);
+    setQuote(priced.data);
+    setQuoteError(priced.data ? null : priced.error);
+    setDialog(null);
   }
 
   function finished(sale: Sale) {
@@ -417,13 +501,26 @@ export default function SellPage() {
                 {quoteError}
               </p>
             )}
-            <button
-              disabled={!showQuote || lines.length === 0 || !payments}
-              onClick={() => setDialog({ kind: "pay" })}
-              className={`${PRIMARY} w-full text-base`}
-            >
-              {showQuote ? `Charge ${money(showQuote.total)}` : "Charge"}
-            </button>
+            <div className="flex gap-2">
+              {lines.length > 0 && (
+                <button
+                  onClick={() => setDialog({ kind: "hold" })}
+                  disabled={!showQuote}
+                  className={`${SECONDARY} h-11`}
+                  title="Put this sale aside and ring up someone else"
+                >
+                  <Icon name="pause" className="h-4 w-4" />
+                  Hold
+                </button>
+              )}
+              <button
+                disabled={!showQuote || lines.length === 0 || !payments}
+                onClick={() => setDialog({ kind: "pay" })}
+                className={`${PRIMARY} flex-1 text-base`}
+              >
+                {showQuote ? `Charge ${money(showQuote.total)}` : "Charge"}
+              </button>
+            </div>
           </div>
         </Card>
       </div>
@@ -442,10 +539,29 @@ export default function SellPage() {
       }
       breadcrumb={["Sales", "Sell"]}
       actions={
-        <Link href="/sales" className={SECONDARY}>
-          <Icon name="receipt" className="h-4 w-4" />
-          Sales history
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {here && (
+            <button
+              onClick={() => {
+                loadHeld();
+                setDialog({ kind: "held" });
+              }}
+              className={SECONDARY}
+            >
+              <Icon name="pause" className="h-4 w-4" />
+              On hold
+              {held.length > 0 && (
+                <span className="rounded-full bg-accent px-2 py-0.5 text-xs text-white">
+                  {held.length}
+                </span>
+              )}
+            </button>
+          )}
+          <Link href="/sales" className={SECONDARY}>
+            <Icon name="receipt" className="h-4 w-4" />
+            Sales history
+          </Link>
+        </div>
       }
     >
       {body}
@@ -481,6 +597,33 @@ export default function SellPage() {
           onPick={(person) => {
             setCustomer(person);
             setDialog(null);
+          }}
+        />
+      )}
+      {dialog?.kind === "hold" && (
+        <HoldDialog
+          suggested={customer?.name ?? ""}
+          total={showQuote ? money(showQuote.total) : ""}
+          onClose={() => setDialog(null)}
+          onHold={holdSale}
+        />
+      )}
+      {dialog?.kind === "held" && (
+        <HeldList
+          items={held}
+          onClose={() => setDialog(null)}
+          onResume={resumeSale}
+          onDelete={async (item) => {
+            const ok = await feedback.confirm({
+              title: "Delete this held sale?",
+              message: `${item.name ?? item.summary} · ${money(item.total)}`,
+              confirmLabel: "Delete",
+              danger: true,
+            });
+            if (!ok) return;
+            const result = await request("DELETE", `register/held/${item.id}`);
+            if (result.error) feedback.toast(result.error, "error");
+            loadHeld();
           }}
         />
       )}
@@ -691,6 +834,132 @@ function Dialog({
       </div>
     </div>,
     document.body,
+  );
+}
+
+function HoldDialog({
+  suggested,
+  total,
+  onClose,
+  onHold,
+}: {
+  suggested: string;
+  total: string;
+  onClose: () => void;
+  onHold: (name: string) => Promise<void>;
+}) {
+  const [name, setName] = useState(suggested);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog
+      title={`Hold this sale${total ? ` · ${total}` : ""}`}
+      onClose={onClose}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setBusy(true);
+          await onHold(name);
+          setBusy(false);
+        }}
+      >
+        <label className="block space-y-1.5 text-sm">
+          <span className="font-semibold text-navy">Name it (optional)</span>
+          <input
+            autoFocus
+            value={name}
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g. Mike, or red hoodie"
+            className={INPUT}
+          />
+          <span className="block text-xs text-muted">
+            Any register at this location can pick it up again. Stock isn&apos;t
+            held for it.
+          </span>
+        </label>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={SECONDARY}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className={PRIMARY}>
+            Put on hold
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function HeldList({
+  items,
+  onClose,
+  onResume,
+  onDelete,
+}: {
+  items: HeldSale[];
+  onClose: () => void;
+  onResume: (item: HeldSale) => Promise<void>;
+  onDelete: (item: HeldSale) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <Dialog title="Sales on hold" onClose={onClose} wide>
+      {items.length === 0 ? (
+        <p className="py-8 text-center text-sm text-muted">
+          Nothing on hold at this location.
+        </p>
+      ) : (
+        <ul className="divide-y divide-slate-100">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold text-navy">
+                  {item.name ?? item.customer_name ?? item.summary}
+                </p>
+                {(item.name || item.customer_name) && (
+                  <p className="truncate text-xs text-slate-500">
+                    {item.summary}
+                  </p>
+                )}
+                <p className="text-xs text-muted">
+                  {[
+                    `${qty(item.item_count)} items`,
+                    item.cashier,
+                    item.register_name,
+                    ago(item.created_at),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <span className="text-sm font-bold tabular-nums text-navy">
+                {money(item.total)}
+              </span>
+              <button
+                aria-label={`Delete ${item.name ?? "held sale"}`}
+                onClick={() => onDelete(item)}
+                className="rounded-lg p-2 text-muted hover:bg-rose-50 hover:text-rose-600"
+              >
+                <Icon name="trash" className="h-4 w-4" />
+              </button>
+              <button
+                disabled={busy !== null}
+                onClick={async () => {
+                  setBusy(item.id);
+                  await onResume(item);
+                  setBusy(null);
+                }}
+                className={`${PRIMARY} h-10 px-4`}
+              >
+                Resume
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Dialog>
   );
 }
 

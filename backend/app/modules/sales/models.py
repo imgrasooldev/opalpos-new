@@ -100,3 +100,26 @@ class SalePayment(IdMixin, TimestampMixin, Base):
     tendered: Mapped[Decimal | None] = mapped_column(MONEY)
     change: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))
     reference: Mapped[str | None] = mapped_column(String(60))
+
+
+class HeldSale(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """A cart put on hold (Square "saved ticket", Lightspeed "parked sale"): any register at the
+    location can pick it up again. Nothing is charged and stock isn't held for it."""
+
+    __tablename__ = "held_sales"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
+    register_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("registers.id", ondelete="SET NULL"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customers.id", ondelete="SET NULL"))
+    # What the cashier calls it, e.g. "Blue jacket" or the customer's name.
+    name: Mapped[str | None] = mapped_column(String(60))
+    # The cart as sent (lines, customer, discount, tip), to load back on the register.
+    cart: Mapped[dict[str, Any]] = mapped_column(JSON)
+    # For the list: "Geek Bar · Mango x2, ..." and the total when it was held.
+    summary: Mapped[str] = mapped_column(String(300), default="")
+    item_count: Mapped[Decimal] = mapped_column(QTY, default=Decimal(0))
+    total: Mapped[Decimal] = mapped_column(MONEY, default=Decimal(0))

@@ -174,3 +174,36 @@ export function when(value: string): string {
     minute: "2-digit",
   });
 }
+
+/** A cart on hold (GET /register/held). */
+export type HeldSale = {
+  id: string;
+  name: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  summary: string;
+  item_count: string;
+  total: string;
+  cashier: string | null;
+  register_name: string | null;
+  created_at: string;
+  cart: {
+    lines: {
+      variant_id: string;
+      quantity: string;
+      discount: Discount | null;
+    }[];
+    customer_id: string | null;
+    discount: Discount | null;
+    tip: string;
+  };
+};
+
+/** "just now", "12 min ago", "3 h ago", or the date. */
+export function ago(value: string): string {
+  const minutes = Math.floor((Date.now() - new Date(value).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return when(value);
+}

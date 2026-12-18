@@ -201,3 +201,21 @@ class SalePage(BaseModel):
     net: Decimal
     count_sales: int
     count_returns: int
+
+
+class HoldIn(CartIn):
+    name: Annotated[str, Field(max_length=60)] | None = None
+
+
+class HeldSaleOut(BaseModel):
+    id: uuid.UUID
+    name: str | None
+    customer_id: uuid.UUID | None
+    customer_name: str | None = None
+    summary: str
+    item_count: Decimal
+    total: Decimal
+    cashier: str | None = None
+    register_name: str | None = None
+    created_at: datetime
+    cart: CartIn

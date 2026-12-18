@@ -51,6 +51,8 @@ const ALLOWED = [
   /^register\/clock$/,
   /^register\/quote$/,
   /^register\/sales$/,
+  /^register\/held$/,
+  /^register\/held\/[0-9a-f-]{36}(\/resume)?$/,
   /^register\/sales\/[0-9a-f-]{36}\/return$/,
   /^sales$/,
   /^reports\/sales$/,
