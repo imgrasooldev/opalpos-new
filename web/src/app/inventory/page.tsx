@@ -44,7 +44,8 @@ export default function StockPage() {
   const [adjusting, setAdjusting] = useState<AdjustLine[] | null>(null);
   const [levels, setLevels] = useState<StockRow | null>(null);
   const canView = can(me, "inventory.view");
-  const canAdjust = can(me, "inventory.edit");
+  const canAdjust = can(me, "inventory.adjust");
+  const canLevels = can(me, "inventory.levels");
 
   // Links from alerts: /inventory?branch=<id>&status=low|out (read once on load).
   useEffect(() => {
@@ -417,7 +418,7 @@ export default function StockPage() {
                             >
                               History
                             </Link>
-                            {canAdjust && branch && (
+                            {canLevels && branch && (
                               <button
                                 onClick={() => setLevels(row)}
                                 aria-label={`Levels for ${itemName(row.product_name, row.variant_name)}`}

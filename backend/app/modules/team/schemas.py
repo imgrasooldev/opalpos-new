@@ -17,6 +17,8 @@ class PermissionModule(BaseModel):
     key: str
     label: str
     actions: list[str]
+    labels: dict[str, str] = {}  # action -> name shown on the Roles screen
+    hint: str | None = None
 
 
 class RoleIn(BaseModel):

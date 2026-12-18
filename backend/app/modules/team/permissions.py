@@ -15,10 +15,10 @@ from app.modules.team.models import BusinessRole
 MODULES: dict[str, tuple[str, list[str]]] = {
     "products": ("Items (products, categories, brands, price lists)", ["view", "add", "edit", "delete"]),
     "inventory": (
-        "Inventory (view stock; edit = adjust, transfer between locations, stock counts)",
-        ["view", "edit"],
+        "Inventory",
+        ["view", "adjust", "transfer", "count", "expiry", "levels", "costs"],
     ),
-    "purchases": ("Suppliers & purchase orders (edit = order and receive stock)", ["view", "edit"]),
+    "purchases": ("Purchasing", ["view", "order", "receive", "suppliers"]),
     "customers": ("Customers (edit also exports the list)", ["view", "add", "edit", "delete"]),
     "registers": (
         "Registers & cash drawers (view = drawer history; edit = add and pair registers)",
@@ -35,6 +35,32 @@ MODULES: dict[str, tuple[str, list[str]]] = {
     "billing": ("Plan & billing", ["view"]),
 }
 
+# What each action is called on the Roles screen (per module where the same word means more).
+ACTION_LABELS: dict[str, str] = {
+    "view": "View",
+    "add": "Add",
+    "edit": "Edit",
+    "delete": "Delete",
+    "use": "Use",
+    "give": "Give",
+    "adjust": "Adjust stock",
+    "transfer": "Transfers",
+    "count": "Stock counts",
+    "expiry": "Write off expired",
+    "levels": "Levels & alerts",
+    "costs": "See costs",
+    "order": "Create orders",
+    "receive": "Receive stock",
+    "suppliers": "Suppliers",
+}
+
+# A line under the module on the Roles screen.
+HINTS: dict[str, str] = {
+    "inventory": "Levels & alerts: alert, order-up-to and shelf amounts, expiry warning. "
+    "See costs: item costs and stock value.",
+    "purchases": "Create orders also makes them from low stock. Receive stock adds what arrived.",
+}
+
 ALL_PERMISSIONS = [f"{module}.{action}" for module, (_, actions) in MODULES.items() for action in actions]
 
 # Every new shop starts with these; it can change or delete them.
@@ -48,9 +74,16 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
             "products.add",
             "products.edit",
             "inventory.view",
-            "inventory.edit",
+            "inventory.adjust",
+            "inventory.transfer",
+            "inventory.count",
+            "inventory.expiry",
+            "inventory.levels",
+            "inventory.costs",
             "purchases.view",
-            "purchases.edit",
+            "purchases.order",
+            "purchases.receive",
+            "purchases.suppliers",
             "customers.view",
             "customers.add",
             "customers.edit",

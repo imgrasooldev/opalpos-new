@@ -22,7 +22,7 @@ export default function TransfersPage() {
   const [pageNo, setPageNo] = useState(1);
   const [page, setPage] = useState<Page<Transfer> | null>(null);
   const canView = can(me, "inventory.view");
-  const canEdit = can(me, "inventory.edit");
+  const canEdit = can(me, "inventory.transfer");
 
   useEffect(() => {
     if (!me || !canView) return;

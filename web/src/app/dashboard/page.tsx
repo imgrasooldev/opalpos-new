@@ -183,7 +183,7 @@ export default function DashboardPage() {
       hint: "Count in a delivery",
       icon: "layers",
       href: "/inventory",
-      show: can(me, "inventory.edit"),
+      show: can(me, "inventory.adjust"),
     },
     {
       label: "Customers",

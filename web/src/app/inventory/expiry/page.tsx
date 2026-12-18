@@ -47,7 +47,8 @@ export default function ExpiryScreen() {
   const [editing, setEditing] = useState<ExpiryRow | null>(null);
   const [settings, setSettings] = useState(false);
   const canView = can(me, "inventory.view");
-  const canEdit = can(me, "inventory.edit");
+  const canEdit = can(me, "inventory.expiry");
+  const canSettings = can(me, "inventory.levels");
 
   // Links from alerts: /inventory/expiry?status=expired
   useEffect(() => {
@@ -130,7 +131,7 @@ export default function ExpiryScreen() {
       subtitle="Batches with an expiry date, soonest first. Sell these first, or write them off."
       breadcrumb={["Inventory", "Expiry"]}
       actions={
-        canEdit && (
+        canSettings && (
           <button onClick={() => setSettings(true)} className={SECONDARY}>
             <Icon name="bell" className="h-4 w-4" />
             Alert settings

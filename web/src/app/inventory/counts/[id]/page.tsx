@@ -57,7 +57,7 @@ function CountView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canView = can(me, "inventory.view");
-  const canEdit = can(me, "inventory.edit");
+  const canEdit = can(me, "inventory.count");
   const open = count?.status === "open" && canEdit;
   const showCost = count?.value_difference !== null;
 

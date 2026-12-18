@@ -46,7 +46,7 @@ export default function PurchaseOrdersPage() {
   const [reordering, setReordering] = useState(false);
   const [reload, setReload] = useState(0);
   const canView = can(me, "purchases.view");
-  const canEdit = can(me, "purchases.edit");
+  const canEdit = can(me, "purchases.order");
 
   useEffect(() => {
     if (!me || !canView) return;

@@ -237,7 +237,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
   const [startAt, setStartAt] = useState("");
   const canEdit = can(me, productId ? "products.edit" : "products.add");
   const canDelete = can(me, "products.delete");
-  const canStock = can(me, "inventory.edit");
+  const canStock = can(me, "inventory.adjust");
 
   useEffect(() => {
     if (!me || !can(me, "products.view")) return;

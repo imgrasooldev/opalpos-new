@@ -74,7 +74,7 @@ function TransferView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canView = can(me, "inventory.view");
-  const canEdit = can(me, "inventory.edit");
+  const canEdit = can(me, "inventory.transfer");
   const status = transfer?.status ?? "draft";
   const editing = canEdit && status === "draft";
 

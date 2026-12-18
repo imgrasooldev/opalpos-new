@@ -97,10 +97,12 @@ function PurchaseOrderView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canView = can(me, "purchases.view");
-  const canEdit = can(me, "purchases.edit");
+  const canOrder = can(me, "purchases.order");
+  const canReceive = can(me, "purchases.receive");
   const status = order?.status ?? "draft";
-  const editing = canEdit && status === "draft";
-  const receiving = canEdit && (status === "ordered" || status === "partial");
+  const editing = canOrder && status === "draft";
+  const receiving =
+    canReceive && (status === "ordered" || status === "partial");
 
   const show = useCallback((o: PurchaseOrder) => {
     setOrder(o);
@@ -653,7 +655,7 @@ function PurchaseOrderView() {
             )}
           </Card>
 
-          {canEdit && (
+          {(canOrder || receiving) && (
             <div className="flex flex-wrap items-center justify-end gap-3">
               {receiving && (
                 <div className="mr-auto max-w-md">
@@ -665,23 +667,25 @@ function PurchaseOrderView() {
                   />
                 </div>
               )}
-              {order && (status === "draft" || status === "ordered") && (
-                <button
-                  onClick={() =>
-                    act(
-                      "cancel",
-                      "Cancel order?",
-                      "Nothing was received on it. It's kept as cancelled.",
-                      "Order cancelled",
-                    )
-                  }
-                  disabled={busy}
-                  className={DANGER}
-                >
-                  Cancel order
-                </button>
-              )}
-              {status === "partial" && (
+              {order &&
+                canOrder &&
+                (status === "draft" || status === "ordered") && (
+                  <button
+                    onClick={() =>
+                      act(
+                        "cancel",
+                        "Cancel order?",
+                        "Nothing was received on it. It's kept as cancelled.",
+                        "Order cancelled",
+                      )
+                    }
+                    disabled={busy}
+                    className={DANGER}
+                  >
+                    Cancel order
+                  </button>
+                )}
+              {canOrder && status === "partial" && (
                 <button
                   onClick={() =>
                     act(

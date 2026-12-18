@@ -9,7 +9,7 @@ from app.core.errors import AppError
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.models import User
 from app.modules.team import service
-from app.modules.team.permissions import MODULES, allowed, can
+from app.modules.team.permissions import ACTION_LABELS, HINTS, MODULES, allowed, can
 from app.modules.team.schemas import (
     PermissionModule,
     PersonRef,
@@ -35,7 +35,16 @@ DeleteRole = Annotated[User, allowed("roles.delete")]
 @router.get("/permissions", response_model=list[PermissionModule])
 async def permission_list(_: CurrentUser) -> list[PermissionModule]:
     """Every permission a role can have, grouped by module."""
-    return [PermissionModule(key=k, label=label, actions=actions) for k, (label, actions) in MODULES.items()]
+    return [
+        PermissionModule(
+            key=k,
+            label=label,
+            actions=actions,
+            labels={a: ACTION_LABELS.get(a, a.title()) for a in actions},
+            hint=HINTS.get(k),
+        )
+        for k, (label, actions) in MODULES.items()
+    ]
 
 
 @router.get("/roles", response_model=list[RoleOut])

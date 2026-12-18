@@ -25,7 +25,9 @@ from app.modules.team.permissions import allowed
 router = APIRouter(tags=["purchasing"])
 
 View = Annotated[User, allowed("purchases.view")]
-Edit = Annotated[User, allowed("purchases.edit")]
+Order = Annotated[User, allowed("purchases.order")]
+Receive = Annotated[User, allowed("purchases.receive")]
+Suppliers = Annotated[User, allowed("purchases.suppliers")]
 Page = Annotated[int, Query(ge=1, le=100_000)]
 PageSize = Annotated[int, Query(ge=1, le=200)]
 
@@ -36,13 +38,13 @@ async def suppliers(user: View, session: SessionDep, include_inactive: bool = Fa
 
 
 @router.post("/suppliers", response_model=SupplierOut, status_code=201)
-async def add_supplier(data: SupplierIn, user: Edit, session: SessionDep) -> SupplierOut:
+async def add_supplier(data: SupplierIn, user: Suppliers, session: SessionDep) -> SupplierOut:
     return await service.add_supplier(session, user, data)
 
 
 @router.patch("/suppliers/{supplier_id}", response_model=SupplierOut)
 async def edit_supplier(
-    supplier_id: uuid.UUID, data: SupplierEdit, user: Edit, session: SessionDep
+    supplier_id: uuid.UUID, data: SupplierEdit, user: Suppliers, session: SessionDep
 ) -> SupplierOut:
     return await service.edit_supplier(session, user, supplier_id, data)
 
@@ -77,13 +79,13 @@ async def suggest(
 
 
 @router.post("/purchase-orders/reorder", response_model=ReorderResult, status_code=201)
-async def reorder(data: ReorderRequest, user: Edit, session: SessionDep) -> ReorderResult:
+async def reorder(data: ReorderRequest, user: Order, session: SessionDep) -> ReorderResult:
     """Draft purchase orders, one per supplier, for everything low at a location."""
     return await service.reorder(session, user, data)
 
 
 @router.post("/purchase-orders", response_model=OrderOut, status_code=201)
-async def create_order(data: OrderIn, user: Edit, session: SessionDep) -> OrderOut:
+async def create_order(data: OrderIn, user: Order, session: SessionDep) -> OrderOut:
     return await service.create_order(session, user, data)
 
 
@@ -93,26 +95,26 @@ async def get_order(order_id: uuid.UUID, user: View, session: SessionDep) -> Ord
 
 
 @router.patch("/purchase-orders/{order_id}", response_model=OrderOut)
-async def edit_order(order_id: uuid.UUID, data: OrderEdit, user: Edit, session: SessionDep) -> OrderOut:
+async def edit_order(order_id: uuid.UUID, data: OrderEdit, user: Order, session: SessionDep) -> OrderOut:
     return await service.edit_order(session, user, order_id, data)
 
 
 @router.post("/purchase-orders/{order_id}/order", response_model=OrderOut)
-async def mark_ordered(order_id: uuid.UUID, user: Edit, session: SessionDep) -> OrderOut:
+async def mark_ordered(order_id: uuid.UUID, user: Order, session: SessionDep) -> OrderOut:
     return await service.mark_ordered(session, user, order_id)
 
 
 @router.post("/purchase-orders/{order_id}/receive", response_model=OrderOut)
-async def receive(order_id: uuid.UUID, data: OrderReceive, user: Edit, session: SessionDep) -> OrderOut:
+async def receive(order_id: uuid.UUID, data: OrderReceive, user: Receive, session: SessionDep) -> OrderOut:
     """Add what arrived to stock at the delivery location."""
     return await service.receive(session, user, order_id, data)
 
 
 @router.post("/purchase-orders/{order_id}/close", response_model=OrderOut)
-async def close(order_id: uuid.UUID, user: Edit, session: SessionDep) -> OrderOut:
+async def close(order_id: uuid.UUID, user: Order, session: SessionDep) -> OrderOut:
     return await service.close(session, user, order_id)
 
 
 @router.post("/purchase-orders/{order_id}/cancel", response_model=OrderOut)
-async def cancel(order_id: uuid.UUID, user: Edit, session: SessionDep) -> OrderOut:
+async def cancel(order_id: uuid.UUID, user: Order, session: SessionDep) -> OrderOut:
     return await service.cancel(session, user, order_id)

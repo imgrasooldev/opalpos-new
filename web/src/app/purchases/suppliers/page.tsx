@@ -20,7 +20,7 @@ export default function SuppliersPage() {
   const [rows, setRows] = useState<Supplier[] | null>(null);
   const [editing, setEditing] = useState<Supplier | "new" | null>(null);
   const canView = can(me, "purchases.view");
-  const canEdit = can(me, "purchases.edit");
+  const canEdit = can(me, "purchases.suppliers");
 
   const load = useCallback(async () => {
     const { data } = await request<Supplier[]>(

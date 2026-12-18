@@ -39,7 +39,7 @@ export default function CountsPage() {
   const [page, setPage] = useState<Page<StockCount> | null>(null);
   const [starting, setStarting] = useState(false);
   const canView = can(me, "inventory.view");
-  const canEdit = can(me, "inventory.edit");
+  const canEdit = can(me, "inventory.count");
 
   useEffect(() => {
     if (!me || !canView) return;

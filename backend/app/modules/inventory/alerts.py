@@ -112,7 +112,7 @@ async def for_dashboard(session: AsyncSession, user: User) -> StockAlerts:
 async def _people(
     session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID
 ) -> tuple[list[User], list[User]]:
-    """Who sees stock at this location (bell), and who can change it (email)."""
+    """Who sees stock at this location (bell), and who adjusts or orders it (email)."""
     see: list[User] = []
     edit: list[User] = []
     for user in await session.scalars(select(User).where(User.business_id == business_id, User.is_active)):
@@ -121,7 +121,7 @@ async def _people(
         allowed = set(await permissions_of(session, user))
         if "inventory.view" in allowed:
             see.append(user)
-            if "inventory.edit" in allowed:
+            if allowed & {"inventory.adjust", "purchases.order"}:
                 edit.append(user)
     return see, edit
 

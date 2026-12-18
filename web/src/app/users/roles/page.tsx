@@ -10,7 +10,13 @@ import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop, type Me } from "@/components/shop-shell";
 import type { Role } from "@/lib/team";
 
-type PermissionModule = { key: string; label: string; actions: string[] };
+type PermissionModule = {
+  key: string;
+  label: string;
+  actions: string[];
+  labels?: Record<string, string>;
+  hint?: string;
+};
 
 const BUTTON =
   "rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 ring-slate-200 hover:bg-slate-50";
@@ -199,7 +205,6 @@ function RoleDialog({
   const [error, setError] = useState<string | null>(null);
   const [picked, setPicked] = useState<string[]>(role?.permissions ?? []);
   const [pinLogin, setPinLogin] = useState(role?.pin_login ?? false);
-  const columns = ["view", "add", "edit", "delete"];
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -281,82 +286,71 @@ function RoleDialog({
           </span>
         </label>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
-              <tr>
-                <th className="px-4 py-2.5 text-left">Permission</th>
-                {columns.map((c) => (
-                  <th key={c} className="px-3 py-2.5 text-center">
-                    {ACTION_LABELS[c]}
-                  </th>
-                ))}
-                <th className="px-3 py-2.5 text-center">All</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {modules.map((m) => {
-                const keys = m.actions.map((a) => `${m.key}.${a}`);
-                const grantable = keys.filter((k) => can(me, k));
-                const allOn =
-                  grantable.length > 0 &&
-                  grantable.every((k) => picked.includes(k));
-                return (
-                  <tr key={m.key}>
-                    <td className="px-4 py-2.5 font-medium text-navy">
-                      {m.label}
-                    </td>
-                    {columns.map((c) => {
-                      const key = `${m.key}.${c}`;
-                      if (!m.actions.includes(c)) {
-                        return (
-                          <td
-                            key={c}
-                            className="px-3 py-2.5 text-center text-slate-200"
-                          >
-                            —
-                          </td>
-                        );
+        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {modules.map((m) => {
+            const keys = m.actions.map((a) => `${m.key}.${a}`);
+            const grantable = keys.filter((k) => can(me, k));
+            const allOn =
+              grantable.length > 0 &&
+              grantable.every((k) => picked.includes(k));
+            return (
+              <fieldset key={m.key} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <legend className="text-sm font-semibold text-navy">
+                    {m.label}
+                  </legend>
+                  <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      aria-label={`${m.label}: all`}
+                      checked={allOn}
+                      disabled={grantable.length === 0}
+                      onChange={(e) =>
+                        setPicked((list) =>
+                          e.target.checked
+                            ? [...new Set([...list, ...grantable])]
+                            : list.filter((p) => !grantable.includes(p)),
+                        )
                       }
-                      return (
-                        <td key={c} className="px-3 py-2.5 text-center">
-                          <input
-                            type="checkbox"
-                            aria-label={`${m.label}: ${ACTION_LABELS[c]}`}
-                            checked={picked.includes(key)}
-                            disabled={!can(me, key)}
-                            title={
-                              can(me, key)
-                                ? undefined
-                                : "You don't have this permission yourself"
-                            }
-                            onChange={(e) => toggle(key, e.target.checked)}
-                            className="h-4 w-4 accent-[#3056d3] disabled:opacity-40"
-                          />
-                        </td>
-                      );
-                    })}
-                    <td className="px-3 py-2.5 text-center">
-                      <input
-                        type="checkbox"
-                        aria-label={`${m.label}: all`}
-                        checked={allOn}
-                        disabled={grantable.length === 0}
-                        onChange={(e) =>
-                          setPicked((list) =>
-                            e.target.checked
-                              ? [...new Set([...list, ...grantable])]
-                              : list.filter((p) => !grantable.includes(p)),
-                          )
+                      className="h-4 w-4 accent-[#3056d3]"
+                    />
+                    All
+                  </label>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
+                  {m.actions.map((a) => {
+                    const key = `${m.key}.${a}`;
+                    const label = m.labels?.[a] ?? ACTION_LABELS[a] ?? a;
+                    const mine = can(me, key);
+                    return (
+                      <label
+                        key={a}
+                        title={
+                          mine
+                            ? undefined
+                            : "You don't have this permission yourself"
                         }
-                        className="h-4 w-4 accent-[#3056d3]"
-                      />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        className={`flex items-center gap-2 text-sm ${mine ? "text-slate-700" : "text-slate-400"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`${m.label}: ${label}`}
+                          checked={picked.includes(key)}
+                          disabled={!mine}
+                          onChange={(e) => toggle(key, e.target.checked)}
+                          className="h-4 w-4 accent-[#3056d3] disabled:opacity-40"
+                        />
+                        {label}
+                      </label>
+                    );
+                  })}
+                </div>
+                {m.hint && (
+                  <p className="mt-1.5 text-xs text-muted">{m.hint}</p>
+                )}
+              </fieldset>
+            );
+          })}
         </div>
         <p className="text-xs text-slate-400">
           More permissions (sales, products, reports) appear here as those parts
