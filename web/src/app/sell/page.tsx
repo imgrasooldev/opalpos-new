@@ -1,0 +1,1305 @@
+"use client";
+
+import Link from "next/link";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { createPortal } from "react-dom";
+
+import { Card } from "@/components/app-shell";
+import { useFeedback } from "@/components/feedback";
+import { Icon } from "@/components/icons";
+import { NoAccess } from "@/components/no-access";
+import { Receipt, ReceiptPrintStyle } from "@/components/receipt";
+import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
+import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
+import type { Here } from "@/lib/registers";
+import {
+  cents,
+  dollars,
+  type AgeCheckSettings,
+  type Discount,
+  type PaymentIn,
+  type PaymentSettings,
+  type Quote,
+  type Sale,
+} from "@/lib/sales";
+
+type Line = {
+  variant_id: string;
+  product_name: string;
+  variant_name: string;
+  quantity: number;
+  allow_decimal: boolean;
+  discount: Discount | null;
+};
+
+type Person = { id: string; name: string };
+
+const INPUT =
+  "h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20";
+const PRIMARY =
+  "inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90 disabled:opacity-50";
+const SECONDARY =
+  "inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50";
+
+export default function SellPage() {
+  const shop = useShop();
+  const { me, request } = shop;
+  const feedback = useFeedback();
+  const [here, setHere] = useState<Here | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [payments, setPayments] = useState<PaymentSettings | null>(null);
+  const [ageRules, setAgeRules] = useState<AgeCheckSettings | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [customer, setCustomer] = useState<Person | null>(null);
+  const [cartDiscount, setCartDiscount] = useState<Discount | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<
+    | null
+    | { kind: "discount"; index: number | null }
+    | { kind: "customer" }
+    | { kind: "pay" }
+  >(null);
+  const [done, setDone] = useState<Sale | null>(null);
+
+  const canSell = can(me, "sales.sell");
+
+  const loadHere = useCallback(async () => {
+    const result = await request<Here>("GET", "register");
+    if (result.data) {
+      setHere(result.data);
+      setProblem(null);
+    } else {
+      setHere(null);
+      setProblem(
+        result.code === "not_paired"
+          ? "not_paired"
+          : (result.error ?? "Can't reach this register."),
+      );
+    }
+  }, [request]);
+
+  useEffect(() => {
+    if (!me || !canSell) return;
+    let active = true;
+    Promise.all([
+      request<Here>("GET", "register"),
+      request<{ payments: PaymentSettings; age_check: AgeCheckSettings }>(
+        "GET",
+        "settings",
+      ),
+    ]).then(([place, settings]) => {
+      if (!active) return;
+      if (place.data) setHere(place.data);
+      else
+        setProblem(
+          place.code === "not_paired"
+            ? "not_paired"
+            : (place.error ?? "Can't reach this register."),
+        );
+      if (settings.data) {
+        setPayments(settings.data.payments);
+        setAgeRules(settings.data.age_check);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [me, canSell, request]);
+
+  const cartBody = useMemo(
+    () => ({
+      lines: lines.map((l) => ({
+        variant_id: l.variant_id,
+        quantity: String(l.quantity),
+        discount: l.discount,
+      })),
+      customer_id: customer?.id ?? null,
+      discount: cartDiscount,
+    }),
+    [lines, customer, cartDiscount],
+  );
+
+  // Totals always come from the server, a moment after the cart changes.
+  useEffect(() => {
+    if (lines.length === 0) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const result = await request<Quote>("POST", "register/quote", cartBody);
+      if (!active) return;
+      setQuote(result.data);
+      setQuoteError(result.data ? null : result.error);
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [cartBody, lines.length, request]);
+
+  function add(hit: VariantHit) {
+    setLines((list) => {
+      const at = list.findIndex((l) => l.variant_id === hit.variant_id);
+      if (at >= 0) {
+        return list.map((l, i) =>
+          i === at ? { ...l, quantity: l.quantity + 1 } : l,
+        );
+      }
+      return [
+        ...list,
+        {
+          variant_id: hit.variant_id,
+          product_name: hit.product_name,
+          variant_name: hit.variant_name,
+          quantity: 1,
+          allow_decimal: hit.allow_decimal,
+          discount: null,
+        },
+      ];
+    });
+  }
+
+  function setQty(index: number, value: number) {
+    setLines((list) =>
+      value <= 0
+        ? list.filter((_, i) => i !== index)
+        : list.map((l, i) => (i === index ? { ...l, quantity: value } : l)),
+    );
+  }
+
+  function clear() {
+    setLines([]);
+    setCustomer(null);
+    setCartDiscount(null);
+    setQuote(null);
+    setQuoteError(null);
+  }
+
+  function finished(sale: Sale) {
+    setDialog(null);
+    setDone(sale);
+    clear();
+    loadHere();
+  }
+
+  const branchId = here?.device.branch_id ?? null;
+  const drawerOpen = Boolean(here?.device.drawer);
+  const showQuote = lines.length > 0 ? quote : null;
+
+  let body;
+  if (me && !canSell) {
+    body = <NoAccess what="sales" />;
+  } else if (problem === "not_paired") {
+    body = (
+      <Card>
+        <div className="space-y-3 p-8 text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+            <Icon name="cart" className="h-7 w-7" />
+          </span>
+          <h2 className="text-lg font-bold text-navy">
+            This device isn&apos;t a register yet
+          </h2>
+          <p className="text-sm text-muted">
+            Sales are rung up on a register. Pair this device with a code first.
+          </p>
+          <Link href="/registers" className={PRIMARY}>
+            Go to This register
+          </Link>
+        </div>
+      </Card>
+    );
+  } else if (problem) {
+    body = (
+      <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+        {problem}
+      </p>
+    );
+  } else if (done) {
+    body = (
+      <Done
+        sale={done}
+        onNew={() => setDone(null)}
+        email={async (address) => {
+          const result = await request("POST", `sales/${done.id}/email`, {
+            email: address,
+          });
+          if (result.error) feedback.toast(result.error, "error");
+          else feedback.toast(`Receipt sent to ${address}`);
+        }}
+      />
+    );
+  } else {
+    body = (
+      <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
+        <div className="space-y-4">
+          {here && !drawerOpen && (
+            <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">
+              <Icon name="card" className="h-4 w-4 shrink-0" />
+              The cash drawer isn&apos;t started, so this register can take card
+              only.{" "}
+              <Link href="/registers" className="font-semibold underline">
+                Start it
+              </Link>
+            </p>
+          )}
+          <ItemSearch branchId={branchId} onPick={add} request={request} />
+        </div>
+        <Card className="h-fit">
+          <div className="space-y-4 p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-navy">Current sale</h2>
+              {lines.length > 0 && (
+                <button
+                  onClick={clear}
+                  className="text-xs font-semibold text-rose-600 hover:underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            <button
+              onClick={() => setDialog({ kind: "customer" })}
+              className="flex w-full items-center gap-3 rounded-xl border border-dashed border-slate-300 px-3 py-2.5 text-left text-sm hover:bg-slate-50"
+            >
+              <Icon name="user" className="h-4 w-4 text-muted" />
+              <span
+                className={customer ? "font-semibold text-navy" : "text-muted"}
+              >
+                {customer ? customer.name : "Add a customer (optional)"}
+              </span>
+              {customer && (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Remove customer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCustomer(null);
+                  }}
+                  className="ml-auto text-xs font-semibold text-rose-600"
+                >
+                  Remove
+                </span>
+              )}
+            </button>
+
+            {lines.length === 0 ? (
+              <p className="py-10 text-center text-sm text-muted">
+                Scan an item or search to add it.
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100">
+                {lines.map((line, i) => {
+                  const priced = showQuote?.lines[i];
+                  return (
+                    <li key={line.variant_id} className="py-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-navy">
+                            {itemName(line.product_name, line.variant_name)}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {priced ? money(priced.unit_price) : "…"} each
+                            {priced?.age_restricted && (
+                              <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-700">
+                                21+
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-sm font-semibold tabular-nums text-navy">
+                            {priced ? money(priced.total) : "…"}
+                          </p>
+                          {priced && Number(priced.discount) > 0 && (
+                            <p className="text-xs text-emerald-600">
+                              -{money(priced.discount)}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          aria-label={`One less ${line.product_name}`}
+                          onClick={() => setQty(i, line.quantity - 1)}
+                          className="h-8 w-8 rounded-lg text-lg font-bold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                        >
+                          −
+                        </button>
+                        <input
+                          aria-label={`Quantity of ${line.product_name}`}
+                          inputMode="decimal"
+                          value={line.quantity}
+                          onChange={(e) => {
+                            const value = Number(e.target.value);
+                            if (!Number.isNaN(value))
+                              setQty(
+                                i,
+                                line.allow_decimal ? value : Math.floor(value),
+                              );
+                          }}
+                          className="h-8 w-14 rounded-lg border border-slate-200 text-center text-sm tabular-nums"
+                        />
+                        <button
+                          aria-label={`One more ${line.product_name}`}
+                          onClick={() => setQty(i, line.quantity + 1)}
+                          className="h-8 w-8 rounded-lg text-lg font-bold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                        >
+                          +
+                        </button>
+                        <button
+                          onClick={() =>
+                            setDialog({ kind: "discount", index: i })
+                          }
+                          className="ml-auto text-xs font-semibold text-accent hover:underline"
+                        >
+                          {line.discount ? "Edit discount" : "Discount"}
+                        </button>
+                        <button
+                          aria-label={`Remove ${line.product_name}`}
+                          onClick={() => setQty(i, 0)}
+                          className="text-slate-400 hover:text-rose-600"
+                        >
+                          <Icon name="trash" className="h-4 w-4" />
+                        </button>
+                      </div>
+                      {priced?.track_stock &&
+                        priced.on_hand !== null &&
+                        Number(priced.on_hand) < line.quantity && (
+                          <p className="mt-1 text-xs text-amber-700">
+                            Only {qty(priced.on_hand)} in stock here.
+                          </p>
+                        )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            {lines.length > 0 && (
+              <div className="space-y-1.5 border-t border-slate-100 pt-3 text-sm">
+                <Total label="Subtotal" value={showQuote?.subtotal} />
+                {showQuote && Number(showQuote.discount) > 0 && (
+                  <Total
+                    label="Discounts"
+                    value={`-${money(showQuote.discount)}`}
+                    raw
+                  />
+                )}
+                {showQuote?.taxes.map((t) => (
+                  <Total key={t.name} label={t.name} value={t.amount} />
+                ))}
+                <div className="flex items-center justify-between pt-2 text-lg font-bold text-navy">
+                  <span>Total</span>
+                  <span className="tabular-nums">
+                    {showQuote ? money(showQuote.total) : "…"}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setDialog({ kind: "discount", index: null })}
+                  className="text-xs font-semibold text-accent hover:underline"
+                >
+                  {cartDiscount
+                    ? "Edit sale discount"
+                    : "Discount the whole sale"}
+                </button>
+              </div>
+            )}
+            {quoteError && (
+              <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">
+                {quoteError}
+              </p>
+            )}
+            <button
+              disabled={!showQuote || lines.length === 0 || !payments}
+              onClick={() => setDialog({ kind: "pay" })}
+              className={`${PRIMARY} w-full text-base`}
+            >
+              {showQuote ? `Charge ${money(showQuote.total)}` : "Charge"}
+            </button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <ShopShell
+      shop={shop}
+      active="/sell"
+      title="Sell"
+      subtitle={
+        here
+          ? `${here.device.name} · ${here.device.branch_name}`
+          : "Ring up a sale on this register."
+      }
+      breadcrumb={["Sales", "Sell"]}
+      actions={
+        <Link href="/sales" className={SECONDARY}>
+          <Icon name="receipt" className="h-4 w-4" />
+          Sales history
+        </Link>
+      }
+    >
+      {body}
+      {dialog?.kind === "discount" && (
+        <DiscountDialog
+          title={
+            dialog.index === null
+              ? "Discount the whole sale"
+              : `Discount: ${lines[dialog.index]?.product_name ?? ""}`
+          }
+          value={
+            dialog.index === null
+              ? cartDiscount
+              : (lines[dialog.index]?.discount ?? null)
+          }
+          onClose={() => setDialog(null)}
+          onSave={(d) => {
+            if (dialog.index === null) setCartDiscount(d);
+            else
+              setLines((list) =>
+                list.map((l, i) =>
+                  i === dialog.index ? { ...l, discount: d } : l,
+                ),
+              );
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog?.kind === "customer" && (
+        <CustomerPicker
+          request={request}
+          onClose={() => setDialog(null)}
+          onPick={(person) => {
+            setCustomer(person);
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog?.kind === "pay" && showQuote && payments && (
+        <PayDialog
+          quote={showQuote}
+          settings={payments}
+          ageRules={ageRules}
+          drawerOpen={drawerOpen}
+          onClose={() => setDialog(null)}
+          submit={(extra) =>
+            request<Sale>("POST", "register/sales", { ...cartBody, ...extra })
+          }
+          onDone={finished}
+        />
+      )}
+    </ShopShell>
+  );
+}
+
+function Total({
+  label,
+  value,
+  raw,
+}: {
+  label: string;
+  value: string | undefined;
+  raw?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between text-slate-600">
+      <span>{label}</span>
+      <span className="tabular-nums">
+        {value === undefined ? "…" : raw ? value : money(value)}
+      </span>
+    </div>
+  );
+}
+
+type Request = ReturnType<typeof useShop>["request"];
+
+/** Scan (a barcode scanner types the code and Enter) or search by name. */
+function ItemSearch({
+  branchId,
+  onPick,
+  request,
+}: {
+  branchId: string | null;
+  onPick: (hit: VariantHit) => void;
+  request: Request;
+}) {
+  const box = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  const [hits, setHits] = useState<VariantHit[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    box.current?.focus();
+  }, []);
+
+  const find = useCallback(
+    async (search: string) => {
+      const params = new URLSearchParams({ search, limit: "24" });
+      if (branchId) params.set("branch_id", branchId);
+      const result = await request<VariantHit[]>(
+        "GET",
+        `variants?${params.toString()}`,
+      );
+      return result.data ?? [];
+    },
+    [branchId, request],
+  );
+
+  useEffect(() => {
+    const search = text.trim();
+    if (search.length < 2) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const found = await find(search);
+      if (active) setHits(found);
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [text, find]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const search = text.trim();
+    if (!search) return;
+    const found = await find(search);
+    const lower = search.toLowerCase();
+    const exact = found.filter(
+      (h) =>
+        h.barcode?.toLowerCase() === lower || h.sku?.toLowerCase() === lower,
+    );
+    if (exact.length === 1 || found.length === 1) {
+      onPick(exact[0] ?? found[0]);
+      setText("");
+      setHits([]);
+      setMessage(null);
+    } else if (found.length === 0) {
+      setMessage(`Nothing found for “${search}”.`);
+      setHits([]);
+    } else {
+      setHits(found);
+    }
+    box.current?.focus();
+  }
+
+  const shown = text.trim().length >= 2 ? hits : [];
+
+  return (
+    <Card>
+      <div className="space-y-4 p-5">
+        <form onSubmit={submit} className="relative">
+          <Icon
+            name="search"
+            className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted"
+          />
+          <input
+            ref={box}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              setMessage(null);
+            }}
+            aria-label="Scan or search items"
+            placeholder="Scan a barcode, or search by name or SKU"
+            className={`${INPUT} h-12 pl-9 text-base`}
+          />
+        </form>
+        {message && <p className="text-sm text-muted">{message}</p>}
+        {shown.length > 0 && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {shown.map((hit) => (
+              <button
+                key={hit.variant_id}
+                onClick={() => {
+                  onPick(hit);
+                  box.current?.focus();
+                }}
+                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-accent hover:bg-accent/5"
+              >
+                {hit.thumbnail ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={hit.thumbnail}
+                    alt=""
+                    className="h-11 w-11 rounded-lg object-cover"
+                  />
+                ) : (
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-muted">
+                    <Icon name="box" className="h-5 w-5" />
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 block text-sm font-semibold text-navy">
+                    {itemName(hit.product_name, hit.variant_name)}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {money(hit.price)}
+                    {hit.track_stock && ` · ${qty(hit.stock)} in stock`}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Dialog({
+  title,
+  onClose,
+  children,
+  wide,
+}: {
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+  wide?: boolean;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div
+        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <div
+        className={`dialog-in relative max-h-[92vh] w-full ${wide ? "max-w-xl" : "max-w-md"} space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl`}
+      >
+        <h2 className="text-lg font-bold text-navy">{title}</h2>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function DiscountDialog({
+  title,
+  value,
+  onClose,
+  onSave,
+}: {
+  title: string;
+  value: Discount | null;
+  onClose: () => void;
+  onSave: (d: Discount | null) => void;
+}) {
+  const [kind, setKind] = useState<Discount["kind"]>(value?.kind ?? "percent");
+  const [amount, setAmount] = useState(value?.value ?? "");
+  return (
+    <Dialog title={title} onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const n = Number(amount);
+          onSave(n > 0 ? { kind, value: n.toFixed(2) } : null);
+        }}
+        className="space-y-4"
+      >
+        <div className="flex gap-2">
+          {(["percent", "amount"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              className={`h-10 flex-1 rounded-xl text-sm font-semibold ring-1 ${kind === k ? "bg-accent text-white ring-accent" : "text-navy ring-slate-200"}`}
+            >
+              {k === "percent" ? "Percent (%)" : "Amount ($)"}
+            </button>
+          ))}
+        </div>
+        <input
+          autoFocus
+          inputMode="decimal"
+          aria-label="Discount"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+          placeholder={kind === "percent" ? "10" : "5.00"}
+          className={INPUT}
+        />
+        <p className="text-xs text-muted">
+          Without the discount permission, a manager types their PIN when you
+          charge.
+        </p>
+        <div className="flex justify-end gap-2">
+          {value && (
+            <button
+              type="button"
+              onClick={() => onSave(null)}
+              className={`${SECONDARY} mr-auto text-rose-600`}
+            >
+              Remove
+            </button>
+          )}
+          <button type="button" onClick={onClose} className={SECONDARY}>
+            Cancel
+          </button>
+          <button type="submit" className={PRIMARY}>
+            Apply
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function CustomerPicker({
+  request,
+  onClose,
+  onPick,
+}: {
+  request: Request;
+  onClose: () => void;
+  onPick: (p: Person) => void;
+}) {
+  const [text, setText] = useState("");
+  const [found, setFound] = useState<CustomerPage["items"]>([]);
+  useEffect(() => {
+    const search = text.trim();
+    if (search.length < 2) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      const result = await request<CustomerPage>(
+        "GET",
+        `customers?search=${encodeURIComponent(search)}&page_size=8`,
+      );
+      if (active) setFound(result.data?.items ?? []);
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [text, request]);
+  const shown = text.trim().length >= 2 ? found : [];
+  return (
+    <Dialog title="Add a customer" onClose={onClose}>
+      <input
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        aria-label="Search customers"
+        placeholder="Name, phone or email"
+        className={INPUT}
+      />
+      <ul className="divide-y divide-slate-100">
+        {shown.map((c) => (
+          <li key={c.id}>
+            <button
+              onClick={() => onPick({ id: c.id, name: c.name })}
+              className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-slate-50"
+            >
+              <span className="text-sm font-semibold text-navy">{c.name}</span>
+              <span className="text-xs text-muted">
+                {c.phone ?? c.email ?? ""}
+              </span>
+            </button>
+          </li>
+        ))}
+        {text.trim().length >= 2 && shown.length === 0 && (
+          <li className="py-3 text-sm text-muted">No customers found.</li>
+        )}
+      </ul>
+      <div className="flex justify-between gap-2">
+        <Link href="/customers" className="text-sm font-semibold text-accent">
+          New customer
+        </Link>
+        <button onClick={onClose} className={SECONDARY}>
+          Cancel
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+type Extra = {
+  payments: PaymentIn[];
+  age?: { method: "scanned" | "entered"; birth_date: string } | null;
+  approval_pin?: string | null;
+};
+
+function PayDialog({
+  quote,
+  settings,
+  ageRules,
+  drawerOpen,
+  onClose,
+  submit,
+  onDone,
+}: {
+  quote: Quote;
+  settings: PaymentSettings;
+  ageRules: AgeCheckSettings | null;
+  drawerOpen: boolean;
+  onClose: () => void;
+  submit: (extra: Extra) => Promise<{
+    data: Sale | null;
+    error: string | null;
+    code?: string;
+  }>;
+  onDone: (sale: Sale) => void;
+}) {
+  const methods = settings.methods.filter((m) => m.enabled);
+  const [paid, setPaid] = useState<PaymentIn[]>([]);
+  const [method, setMethod] = useState(
+    methods.find((m) => m.key === "cash" && drawerOpen)?.key ??
+      methods.find((m) => m.key !== "cash")?.key ??
+      "cash",
+  );
+  const [amount, setAmount] = useState("");
+  const [age, setAge] = useState<Extra["age"]>(null);
+  const [step, setStep] = useState<"pay" | "age" | "pin">("pay");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const allCash = [...paid.map((p) => p.method), method].every(
+    (m) => m === "cash",
+  );
+  const due = cents(allCash ? quote.cash_total : quote.total);
+  const paidSoFar = paid.reduce((sum, p) => sum + cents(p.amount), 0);
+  const left = Math.max(due - paidSoFar, 0);
+  const typed = amount === "" ? left : cents(amount);
+  const isCash = method === "cash";
+
+  async function finish(payments: PaymentIn[], ageNow = age, pinNow = pin) {
+    if (quote.needs_age_check && !ageNow) {
+      setPaid(payments);
+      setStep("age");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const result = await submit({
+      payments,
+      age: ageNow,
+      approval_pin: pinNow || null,
+    });
+    setBusy(false);
+    if (result.data) {
+      onDone(result.data);
+      return;
+    }
+    setPaid(payments);
+    if (
+      result.code === "approval_needed" ||
+      result.code === "invalid_approval"
+    ) {
+      setStep("pin");
+      setPin("");
+      setError(result.code === "invalid_approval" ? result.error : null);
+      return;
+    }
+    if (result.code === "too_young" || result.code === "no_birth_date") {
+      setAge(null);
+      setStep("age");
+    }
+    setError(result.error);
+  }
+
+  function take(value: number, tendered?: number) {
+    if (value <= 0) return;
+    if (isCash && !drawerOpen) {
+      setError("Start the cash drawer to take cash.");
+      return;
+    }
+    const applied = Math.min(value, left);
+    const payment: PaymentIn = {
+      method,
+      amount: dollars(applied),
+      tendered: isCash ? dollars(tendered ?? value) : null,
+    };
+    if (!isCash && value > left) {
+      setError(`That's more than the ${dollars(left)} left to pay.`);
+      return;
+    }
+    const next = [...paid, payment];
+    setAmount("");
+    setError(null);
+    if (paidSoFar + applied >= due) finish(next);
+    else setPaid(next);
+  }
+
+  const quick = isCash
+    ? [left, ...settings.quick_cash.map((d) => d * 100).filter((c) => c > left)]
+        .filter((v, i, list) => list.indexOf(v) === i)
+        .slice(0, 6)
+    : [];
+
+  if (step === "age") {
+    return (
+      <AgeCheck
+        minimum={quote.minimum_age}
+        allowManual={ageRules?.allow_manual_entry ?? true}
+        error={error}
+        onClose={onClose}
+        onChecked={(checked) => {
+          setAge(checked);
+          setError(null);
+          finish(paid, checked);
+        }}
+      />
+    );
+  }
+
+  if (step === "pin") {
+    return (
+      <Dialog title="Manager approval" onClose={onClose}>
+        <p className="text-sm text-muted">
+          A discount needs a manager. Ask a manager to type their PIN.
+        </p>
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            finish(paid, age, pin);
+          }}
+          className="space-y-4"
+        >
+          <input
+            autoFocus
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            aria-label="Manager PIN"
+            value={pin}
+            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+            className={`${INPUT} text-center text-2xl tracking-[0.5em]`}
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className={SECONDARY}>
+              Cancel
+            </button>
+            <button disabled={pin.length !== 4 || busy} className={PRIMARY}>
+              Approve
+            </button>
+          </div>
+        </form>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog title={`Charge ${money(dollars(due))}`} onClose={onClose} wide>
+      {error && (
+        <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">
+          {error}
+        </p>
+      )}
+      {paid.length > 0 && (
+        <ul className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm">
+          {paid.map((p, i) => (
+            <li key={i} className="flex justify-between">
+              <span>
+                {methods.find((m) => m.key === p.method)?.name ?? p.method}
+              </span>
+              <span className="tabular-nums">{money(p.amount)}</span>
+            </li>
+          ))}
+          <li className="flex justify-between font-semibold text-navy">
+            <span>Left to pay</span>
+            <span className="tabular-nums">{money(dollars(left))}</span>
+          </li>
+        </ul>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {methods.map((m) => (
+          <button
+            key={m.key}
+            type="button"
+            onClick={() => {
+              setMethod(m.key);
+              setAmount("");
+              setError(null);
+            }}
+            disabled={m.key === "cash" && !drawerOpen}
+            title={
+              m.key === "cash" && !drawerOpen
+                ? "Start the cash drawer first"
+                : undefined
+            }
+            className={`h-11 min-w-24 flex-1 rounded-xl px-3 text-sm font-semibold ring-1 disabled:opacity-40 ${method === m.key ? "bg-accent text-white ring-accent" : "text-navy ring-slate-200 hover:bg-slate-50"}`}
+          >
+            {m.name}
+          </button>
+        ))}
+      </div>
+      {isCash && (
+        <div className="grid grid-cols-3 gap-2">
+          {quick.map((value) => (
+            <button
+              key={value}
+              type="button"
+              disabled={busy}
+              onClick={() => take(left, value)}
+              className="h-12 rounded-xl bg-slate-50 text-sm font-bold text-navy ring-1 ring-slate-200 hover:bg-slate-100"
+            >
+              {value === left
+                ? `Exact ${money(dollars(value))}`
+                : money(dollars(value))}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (isCash) take(Math.min(typed, left) || left, typed);
+          else take(typed);
+        }}
+        className="space-y-3"
+      >
+        <label className="block text-sm font-semibold text-navy">
+          {isCash ? "Cash handed over" : "Amount"}
+          <input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))}
+            placeholder={dollars(left)}
+            className={`${INPUT} mt-1.5 text-lg`}
+          />
+        </label>
+        {isCash && typed > left && (
+          <p className="text-lg font-bold text-emerald-600">
+            Change: {money(dollars(typed - left))}
+          </p>
+        )}
+        {quote.needs_age_check && (
+          <p className="flex items-center gap-2 text-xs text-amber-700">
+            <Icon name="shield" className="h-4 w-4" />
+            {quote.minimum_age}+ items: you&apos;ll check the customer&apos;s ID
+            next.
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={SECONDARY}>
+            Cancel
+          </button>
+          <button disabled={busy} className={PRIMARY}>
+            {busy
+              ? "Saving…"
+              : !isCash && typed < left
+                ? `Take ${money(dollars(typed))}`
+                : "Complete sale"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function AgeCheck({
+  minimum,
+  allowManual,
+  error,
+  onClose,
+  onChecked,
+}: {
+  minimum: number;
+  allowManual: boolean;
+  error: string | null;
+  onClose: () => void;
+  onChecked: (age: {
+    method: "scanned" | "entered";
+    birth_date: string;
+  }) => void;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [scan, setScan] = useState("");
+  const [birth, setBirth] = useState("");
+  const [problem, setProblem] = useState<string | null>(error);
+  const [manual, setManual] = useState(false);
+
+  useEffect(() => {
+    if (!manual) box.current?.focus();
+  }, [manual]);
+
+  useEffect(() => {
+    if (!scan) return;
+    const timer = setTimeout(() => {
+      const card = readIdBarcode(scan);
+      setScan("");
+      if (!card?.birthday) {
+        setProblem("Couldn't read that ID. Scan the big barcode on the back.");
+        return;
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      if (card.expires && card.expires < today) {
+        setProblem("This ID has expired. Ask for a valid ID.");
+        return;
+      }
+      if (ageOn(card.birthday) < minimum) {
+        setProblem(`Under ${minimum}. This sale can't go ahead.`);
+        return;
+      }
+      onChecked({ method: "scanned", birth_date: card.birthday });
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [scan, minimum, onChecked]);
+
+  return (
+    <Dialog title={`Check ID: ${minimum}+ only`} onClose={onClose}>
+      {problem && (
+        <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">
+          {problem}
+        </p>
+      )}
+      {!manual ? (
+        <div className="space-y-3 text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
+            <Icon name="shield" className="h-7 w-7" />
+          </span>
+          <p className="text-sm text-muted">
+            Scan the barcode on the back of the driver&apos;s license or state
+            ID.
+          </p>
+          <textarea
+            ref={box}
+            value={scan}
+            onChange={(e) => {
+              setProblem(null);
+              setScan(e.target.value);
+            }}
+            aria-label="Scanner input"
+            rows={2}
+            className="w-full resize-none rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-center text-xs text-muted outline-none"
+            placeholder="Waiting for the scanner…"
+          />
+          {allowManual && (
+            <button
+              type="button"
+              onClick={() => setManual(true)}
+              className="text-sm font-semibold text-accent hover:underline"
+            >
+              Can&apos;t scan? Type the date of birth
+            </button>
+          )}
+        </div>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!birth) return;
+            if (ageOn(birth) < minimum) {
+              setProblem(`Under ${minimum}. This sale can't go ahead.`);
+              return;
+            }
+            onChecked({ method: "entered", birth_date: birth });
+          }}
+          className="space-y-3"
+        >
+          <label className="block text-sm font-semibold text-navy">
+            Date of birth on the ID
+            <input
+              type="date"
+              autoFocus
+              value={birth}
+              onChange={(e) => {
+                setBirth(e.target.value);
+                setProblem(null);
+              }}
+              className={`${INPUT} mt-1.5`}
+            />
+          </label>
+          <div className="flex justify-end">
+            <button disabled={!birth} className={PRIMARY}>
+              Confirm age
+            </button>
+          </div>
+        </form>
+      )}
+      <div className="flex justify-end">
+        <button type="button" onClick={onClose} className={SECONDARY}>
+          Cancel
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+function Done({
+  sale,
+  onNew,
+  email,
+}: {
+  sale: Sale;
+  onNew: () => void;
+  email: (address: string) => Promise<void>;
+}) {
+  const [address, setAddress] = useState(sale.customer_email ?? "");
+  const change = sale.payments.reduce((sum, p) => sum + cents(p.change), 0);
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+      <ReceiptPrintStyle />
+      <Card>
+        <div className="space-y-5 p-8 text-center">
+          <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+            <Icon name="check" className="h-8 w-8" />
+          </span>
+          <div>
+            <h2 className="text-2xl font-bold text-navy">
+              {money(sale.total)} paid
+            </h2>
+            <p className="text-sm text-muted">Sale {sale.code}</p>
+          </div>
+          {change > 0 && (
+            <p className="text-3xl font-bold text-emerald-600">
+              Change {money(dollars(change))}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-center gap-2">
+            <button onClick={() => window.print()} className={SECONDARY}>
+              <Icon name="receipt" className="h-4 w-4" />
+              Print receipt
+            </button>
+            <button autoFocus onClick={onNew} className={PRIMARY}>
+              New sale
+            </button>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (address.trim()) email(address.trim());
+            }}
+            className="mx-auto flex max-w-sm gap-2"
+          >
+            <input
+              type="email"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              aria-label="Email the receipt"
+              placeholder="Email the receipt"
+              className={INPUT}
+            />
+            <button className={SECONDARY}>Send</button>
+          </form>
+        </div>
+      </Card>
+      <Receipt sale={sale} />
+    </div>
+  );
+}

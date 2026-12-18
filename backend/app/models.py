@@ -34,6 +34,7 @@ from app.modules.privacy.models import DataRequest
 from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.modules.referrals.models import Referral, ReferralCode
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
+from app.modules.sales.models import Sale, SaleLine, SalePayment
 from app.modules.shop_settings.models import ShopSettings, TaxRate, TaxRateBranch
 from app.modules.staff.models import Department, Job, StaffMove, UserJob
 from app.modules.support.models import Ticket, TicketMessage
@@ -98,6 +99,9 @@ __all__ = [
     "PlatformSetting",
     "PlatformAdmin",
     "RefreshToken",
+    "Sale",
+    "SaleLine",
+    "SalePayment",
     "ShopSettings",
     "SubscriptionEvent",
     "TaxRate",

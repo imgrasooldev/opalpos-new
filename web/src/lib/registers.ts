@@ -70,6 +70,8 @@ export type Drawer = {
   pay_in: string;
   pay_out: string;
   drops: string;
+  /** Cash taken on sales less cash given back on returns. */
+  cash_sales: string;
   /** Null in a blind count's answer to the cashier. */
   expected_cash: string | null;
   closed_at: string | null;

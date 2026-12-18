@@ -143,6 +143,8 @@ class DrawerOut(BaseModel):
     pay_in: Decimal
     pay_out: Decimal
     drops: Decimal = Decimal(0)
+    # Cash taken on sales less cash given back on returns.
+    cash_sales: Decimal = Decimal(0)
     # None in a blind count's answer to the cashier.
     expected_cash: Decimal | None
     closed_at: datetime | None

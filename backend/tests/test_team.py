@@ -138,6 +138,7 @@ async def test_pin_switch_on_a_device(client: AsyncClient) -> None:
     assert sam_me["username"] == "sam"
     assert sam_me["device_admin"] == "Mia Lee"
     assert sam_me["permissions"] == [
+        "sales.sell",
         "products.view",
         "inventory.view",
         "customers.view",
@@ -243,6 +244,7 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
             # Cashiers can see items, stock and customers and use the drawer,
             # so whoever adds a cashier needs these too.
             "permissions": [
+                "sales.sell",
                 "users.view",
                 "users.add",
                 "roles.view",
@@ -275,6 +277,7 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
     )
     sue = (await client.post("/api/v1/auth/login", json={"login": "sue", "password": "super-pass-1"})).json()
     assert set((await me(client, sue))["permissions"]) == {
+        "sales.sell",
         "users.view",
         "users.add",
         "roles.view",

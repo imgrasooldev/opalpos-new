@@ -71,6 +71,8 @@ export function can(me: Me | null, permission: string): boolean {
 /** Extra words people type to find a shop page from the header search. */
 const PAGE_WORDS: Record<string, string> = {
   "/dashboard": "home overview sales today stats",
+  "/sell": "checkout ring up register sale pos cart pay",
+  "/sales": "transactions receipts returns refunds history orders",
   "/items": "products catalog inventory sku barcode stock",
   "/customers": "clients buyers loyalty",
   "/inventory/transfers": "move stock store branch location send receive",
@@ -220,6 +222,18 @@ function navFor(me: Me | null): NavSection[] {
     },
   ].filter((item) => item !== false);
   const store: NavItem[] = [];
+  if (can(me, "sales.sell") || can(me, "sales.view")) {
+    store.push({
+      label: "Sales",
+      icon: "cart",
+      children: [
+        ...(can(me, "sales.sell")
+          ? [{ label: "Sell", icon: "cart" as const, href: "/sell" }]
+          : []),
+        { label: "Sales history", icon: "receipt", href: "/sales" },
+      ],
+    });
+  }
   if (can(me, "products.view")) {
     store.push({
       label: "Items",
@@ -299,7 +313,7 @@ function navFor(me: Me | null): NavSection[] {
     section.title === "Store"
       ? {
           ...section,
-          items: [section.items[0], ...store, ...section.items.slice(1)],
+          items: [...store, ...section.items],
         }
       : section,
   );
@@ -325,7 +339,7 @@ const NAV: NavSection[] = [
   { items: [{ label: "Dashboard", icon: "dashboard", href: "/dashboard" }] },
   {
     title: "Store",
-    items: [{ label: "Sales", icon: "cart", soon: true }],
+    items: [],
   },
   {
     title: "Business",

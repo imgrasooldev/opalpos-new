@@ -259,6 +259,7 @@ function DrawerDetail({
 
   const lines: [string, string][] = [
     ["Starting cash", money(drawer.opening_cash)],
+    ["Cash sales", money(drawer.cash_sales)],
     ["Paid in", money(drawer.pay_in)],
     ["Paid out", money(drawer.pay_out)],
     ["Safe drops", money(drawer.drops)],

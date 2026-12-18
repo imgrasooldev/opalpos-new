@@ -21,6 +21,8 @@ HistoryReason = Literal[
     "transfer_in",
     "count",
     "purchase",
+    "sale",
+    "sale_return",
 ]
 
 

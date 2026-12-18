@@ -143,22 +143,23 @@ async def _open_session(session: AsyncSession, register_id: uuid.UUID) -> Drawer
     return found
 
 
-ZERO = (Decimal(0), Decimal(0), Decimal(0))
+ZERO = (Decimal(0), Decimal(0), Decimal(0), Decimal(0))
 
 
 async def _moves(
     session: AsyncSession, session_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, tuple[Decimal, Decimal, Decimal]]:
-    """Per drawer: (paid in, paid out, dropped in the safe), all positive. Counts move no cash."""
+) -> dict[uuid.UUID, tuple[Decimal, Decimal, Decimal, Decimal]]:
+    """Per drawer: (paid in, paid out, dropped in the safe, cash from sales less cash refunds).
+    Counts move no cash."""
     if not session_ids:
         return {}
-    found: dict[uuid.UUID, tuple[Decimal, Decimal, Decimal]] = {}
+    found: dict[uuid.UUID, tuple[Decimal, Decimal, Decimal, Decimal]] = {}
     for session_id, kind, total in await session.execute(
         select(DrawerEvent.session_id, DrawerEvent.kind, func.sum(DrawerEvent.amount))
         .where(DrawerEvent.session_id.in_(session_ids), DrawerEvent.kind != "count")
         .group_by(DrawerEvent.session_id, DrawerEvent.kind)
     ):
-        pay_in, pay_out, drops = found.get(session_id, ZERO)
+        pay_in, pay_out, drops, sales = found.get(session_id, ZERO)
         amount = Decimal(total or 0)
         if kind == "pay_in":
             pay_in += amount
@@ -166,13 +167,18 @@ async def _moves(
             drops -= amount
         else:
             pay_out -= amount
-        found[session_id] = (pay_in, pay_out, drops)
+        found[session_id] = (pay_in, pay_out, drops, sales)
+    from app.modules.sales.service import cash_by_drawer
+
+    for session_id, cash in (await cash_by_drawer(session, session_ids)).items():
+        pay_in, pay_out, drops, _ = found.get(session_id, ZERO)
+        found[session_id] = (pay_in, pay_out, drops, cash)
     return found
 
 
-def _expected(drawer: DrawerSession, totals: tuple[Decimal, Decimal, Decimal]) -> Decimal:
-    pay_in, pay_out, drops = totals
-    return drawer.opening_cash + pay_in - pay_out - drops
+def _expected(drawer: DrawerSession, totals: tuple[Decimal, Decimal, Decimal, Decimal]) -> Decimal:
+    pay_in, pay_out, drops, sales = totals
+    return drawer.opening_cash + pay_in - pay_out - drops + sales
 
 
 async def _blind(session: AsyncSession, user: User) -> bool:
@@ -668,9 +674,9 @@ def _drawer_out(
     registers: dict[uuid.UUID, str],
     branches: dict[uuid.UUID, str],
     names: dict[uuid.UUID, str],
-    moves: tuple[Decimal, Decimal, Decimal],
+    moves: tuple[Decimal, Decimal, Decimal, Decimal],
 ) -> DrawerOut:
-    pay_in, pay_out, drops = moves
+    pay_in, pay_out, drops, cash_sales = moves
     expected = d.expected_cash if d.expected_cash is not None else _expected(d, moves)
     return DrawerOut(
         id=d.id,
@@ -684,6 +690,7 @@ def _drawer_out(
         pay_in=pay_in,
         pay_out=pay_out,
         drops=drops,
+        cash_sales=cash_sales,
         expected_cash=expected,
         closed_at=_as_utc(d.closed_at) if d.closed_at else None,
         closed_by=names.get(d.closed_by_id) if d.closed_by_id else None,

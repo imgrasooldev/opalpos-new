@@ -13,6 +13,7 @@ from app.modules.team.models import BusinessRole
 # Module -> actions. A permission key is "<module>.<action>", e.g. "users.add".
 # New modules (sales, products, ...) add their rows here.
 MODULES: dict[str, tuple[str, list[str]]] = {
+    "sales": ("Sales", ["sell", "discount", "refund", "view"]),
     "products": ("Items (products, categories, brands, price lists)", ["view", "add", "edit", "delete"]),
     "inventory": (
         "Inventory",
@@ -52,10 +53,15 @@ ACTION_LABELS: dict[str, str] = {
     "order": "Create orders",
     "receive": "Receive stock",
     "suppliers": "Suppliers",
+    "sell": "Make sales",
+    "discount": "Give discounts",
+    "refund": "Returns & refunds",
 }
 
 # A line under the module on the Roles screen.
 HINTS: dict[str, str] = {
+    "sales": "View: everyone's sales (without it, people see only their own). "
+    "Without discounts or returns, a manager can approve with their PIN.",
     "inventory": "Levels & alerts: alert, order-up-to and shelf amounts, expiry warning. "
     "See costs: item costs and stock value.",
     "purchases": "Create orders also makes them from low stock. Receive stock adds what arrived.",
@@ -68,6 +74,10 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
     (
         "Manager",
         [
+            "sales.sell",
+            "sales.discount",
+            "sales.refund",
+            "sales.view",
             "branches.edit",
             "users.view",
             "products.view",
@@ -97,7 +107,7 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
     ),
     (
         "Cashier",
-        ["products.view", "inventory.view", "customers.view", "customers.add", "drawer.use"],
+        ["sales.sell", "products.view", "inventory.view", "customers.view", "customers.add", "drawer.use"],
         True,
     ),
 ]

@@ -1,0 +1,176 @@
+/** Sales and returns on a register (see backend app/modules/sales). */
+
+export type Discount = { kind: "amount" | "percent"; value: string };
+
+export type CartLine = {
+  variant_id: string;
+  quantity: string;
+  discount?: Discount | null;
+};
+
+export type TaxPart = { name: string; amount: string };
+
+export type QuoteLine = {
+  variant_id: string;
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  quantity: string;
+  unit_price: string;
+  discount: string;
+  tax: string;
+  total: string;
+  age_restricted: boolean;
+  track_stock: boolean;
+  on_hand: string | null;
+};
+
+export type Quote = {
+  lines: QuoteLine[];
+  subtotal: string;
+  discount: string;
+  tax: string;
+  taxes: TaxPart[];
+  tip: string;
+  total: string;
+  /** All-cash total (rounded to the nickel if the shop does that). */
+  cash_total: string;
+  needs_age_check: boolean;
+  minimum_age: number;
+  customer_name: string | null;
+};
+
+export type PaymentIn = {
+  method: string;
+  amount: string;
+  tendered?: string | null;
+  reference?: string | null;
+};
+
+export type SaleLine = {
+  id: string;
+  variant_id: string | null;
+  product_name: string;
+  variant_name: string;
+  sku: string | null;
+  quantity: string;
+  unit_price: string;
+  discount: string;
+  tax: string;
+  total: string;
+  cost: string | null;
+  returned: string;
+  restock: boolean;
+};
+
+export type Payment = {
+  method: string;
+  name: string;
+  amount: string;
+  tendered: string | null;
+  change: string;
+  reference: string | null;
+};
+
+export type ReceiptShop = {
+  name: string;
+  location: string;
+  address: string[];
+  phone: string | null;
+  logo: string | null;
+  header: string;
+  footer: string;
+  return_policy: string;
+  show_logo: boolean;
+  show_address: boolean;
+  show_phone: boolean;
+  show_cashier: boolean;
+  show_tax_breakdown: boolean;
+  show_barcode: boolean;
+};
+
+export type Sale = {
+  id: string;
+  kind: "sale" | "return";
+  code: string;
+  created_at: string;
+  branch_id: string;
+  branch_name: string;
+  register_name: string | null;
+  cashier: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  customer_email: string | null;
+  original_id: string | null;
+  original_code: string | null;
+  returns: string[];
+  subtotal: string;
+  discount: string;
+  tax: string;
+  taxes: TaxPart[];
+  tip: string;
+  rounding: string;
+  total: string;
+  age_check: string | null;
+  approved_by: string | null;
+  note: string | null;
+  lines: SaleLine[];
+  payments: Payment[];
+  receipt: ReceiptShop;
+};
+
+export type SaleRow = {
+  id: string;
+  kind: "sale" | "return";
+  code: string;
+  created_at: string;
+  branch_name: string;
+  cashier: string | null;
+  customer_name: string | null;
+  items: string;
+  total: string;
+  methods: string[];
+  has_returns: boolean;
+};
+
+export type SalePage = {
+  items: SaleRow[];
+  total: number;
+  net: string;
+  count_sales: number;
+  count_returns: number;
+};
+
+export type PaymentSettings = {
+  methods: { key: string; name: string; enabled: boolean }[];
+  quick_cash: number[];
+  cash_rounding: "none" | "nickel";
+  tips: { enabled: boolean; percents: number[]; allow_custom: boolean };
+};
+
+export type AgeCheckSettings = {
+  enabled: boolean;
+  minimum_age: number;
+  when: "every_sale" | "restricted_items";
+  allow_manual_entry: boolean;
+  remember_verified_customers: boolean;
+};
+
+/** Cents as a number, so sums don't drift. */
+export function cents(value: string | number): number {
+  return Math.round(Number(value || 0) * 100);
+}
+
+export function dollars(value: number): string {
+  return (value / 100).toFixed(2);
+}
+
+export function when(value: string): string {
+  return new Date(value).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
