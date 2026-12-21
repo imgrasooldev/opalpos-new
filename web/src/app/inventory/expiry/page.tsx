@@ -129,7 +129,7 @@ export default function ExpiryScreen() {
       active="/inventory/expiry"
       title="Expiry"
       subtitle="Batches with an expiry date, soonest first. Sell these first, or write them off."
-      breadcrumb={["Inventory", "Expiry"]}
+      breadcrumb={["Products", "Expiry"]}
       actions={
         canSettings && (
           <button onClick={() => setSettings(true)} className={SECONDARY}>

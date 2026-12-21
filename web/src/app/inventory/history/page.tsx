@@ -91,7 +91,7 @@ function History() {
       active="/inventory/history"
       title="Stock history"
       subtitle="Every change to stock: who, when, where and why."
-      breadcrumb={["Inventory", "Stock history"]}
+      breadcrumb={["Products", "Stock history"]}
     >
       {me && !canView ? (
         <NoAccess what="stock history" />

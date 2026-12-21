@@ -432,7 +432,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
     router.push("/items");
   }
 
-  const title = productId ? draft?.name || "Item" : "Add item";
+  const title = productId ? draft?.name || "Product" : "Add product";
 
   return (
     <ShopShell
@@ -444,7 +444,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
           ? "Details, variants, prices and where it's sold."
           : "A new item for your library."
       }
-      breadcrumb={["Items", "Item library", productId ? "Edit" : "Add"]}
+      breadcrumb={["Products", "All products", productId ? "Edit" : "Add"]}
       actions={
         <Link
           href="/items"
@@ -907,7 +907,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                     disabled={busy || (!!productId && !dirty)}
                     className="h-9 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
                   >
-                    {busy ? "Saving…" : productId ? "Save" : "Add item"}
+                    {busy ? "Saving…" : productId ? "Save" : "Add product"}
                   </button>
                 </div>
               </div>

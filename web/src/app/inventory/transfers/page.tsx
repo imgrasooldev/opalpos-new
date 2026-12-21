@@ -62,7 +62,7 @@ export default function TransfersPage() {
       active="/inventory/transfers"
       title="Transfers"
       subtitle="Move stock from one location to another: send it, then the other store receives it."
-      breadcrumb={["Inventory", "Transfers"]}
+      breadcrumb={["Products", "Transfers"]}
       actions={
         canEdit &&
         !tooFew && (

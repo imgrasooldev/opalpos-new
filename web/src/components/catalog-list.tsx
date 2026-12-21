@@ -40,7 +40,7 @@ export function CatalogList<T extends Row>({
   form,
   toBody,
   extra,
-  section = "Items",
+  section = "Products",
   module = "products",
 }: {
   path: string;

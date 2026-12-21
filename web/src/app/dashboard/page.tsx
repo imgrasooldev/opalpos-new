@@ -26,6 +26,8 @@ import type { StockAlerts } from "@/lib/stock-docs";
 type Point = {
   start: string;
   label: string;
+  net_sales: string | null;
+  sales_count: number | null;
   new_customers: number | null;
   units_received: string | null;
   units_lost: string | null;
@@ -35,6 +37,9 @@ type Point = {
 };
 
 type Totals = {
+  net_sales: string | null;
+  sales_count: number | null;
+  average_sale: string | null;
   new_customers: number | null;
   units_received: string | null;
   units_lost: string | null;
@@ -56,6 +61,7 @@ type Total = { total: number };
 
 /** The default order: rows of 6 columns (⅓ = 2, ½ = 3, full = 6). */
 const ORDER = [
+  "sales",
   "key-numbers",
   "new-customers",
   "stock-moves",
@@ -88,6 +94,7 @@ export default function DashboardPage() {
 
   const see = useMemo(
     () => ({
+      sales: can(me, "reports.view"),
       products: can(me, "products.view"),
       stock: can(me, "inventory.view"),
       customers: can(me, "customers.view"),
@@ -172,7 +179,7 @@ export default function DashboardPage() {
     show: boolean;
   }[] = [
     {
-      label: "Add item",
+      label: "Add product",
       hint: "Vapes, e-liquids, glass",
       icon: "box",
       href: "/items/new",
@@ -216,6 +223,68 @@ export default function DashboardPage() {
   ];
 
   const widgets: Widget[] = [];
+  if (see.sales) {
+    const c = trends?.current;
+    const figures: [string, string | undefined][] = [
+      ["Net sales", c?.net_sales != null ? money(c.net_sales) : undefined],
+      ["Sales", c?.sales_count != null ? String(c.sales_count) : undefined],
+      [
+        "Average sale",
+        c?.average_sale != null ? money(c.average_sale) : undefined,
+      ],
+    ];
+    widgets.push({
+      id: "sales",
+      title: "Sales",
+      size: "full",
+      render: () => (
+        <Card
+          title="Sales"
+          subtitle="Net sales: after discounts and returns, before tax and tips"
+          toolbar={
+            <div className="flex items-center gap-3">
+              {c?.net_sales != null && (
+                <Change
+                  now={Number(c.net_sales)}
+                  before={Number(trends?.previous.net_sales ?? 0)}
+                  words={words}
+                  format={dollars}
+                />
+              )}
+              <Link
+                href="/reports"
+                className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
+              >
+                Reports
+                <Icon name="arrowRight" className="h-4 w-4" />
+              </Link>
+            </div>
+          }
+        >
+          <div className="mb-5 grid grid-cols-3 gap-3">
+            {figures.map(([label, value]) => (
+              <div key={label} className="rounded-xl bg-slate-50 px-4 py-3">
+                <p className="text-xs font-medium text-muted">{label}</p>
+                {value === undefined ? (
+                  <span className="mt-1 block h-7 w-20 animate-pulse rounded bg-slate-200" />
+                ) : (
+                  <p className="mt-1 text-xl font-bold text-navy tabular-nums">
+                    {value}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+          <PeriodBars
+            data={trends}
+            name="Net sales"
+            format={dollars}
+            pick={(p) => Number(p.net_sales ?? 0)}
+          />
+        </Card>
+      ),
+    });
+  }
   if (see.products || see.stock || see.customers) {
     widgets.push({
       id: "key-numbers",
@@ -706,8 +775,7 @@ export default function DashboardPage() {
         <DashboardGrid widgets={widgets} layout={layout} />
         {trends && (
           <p className="text-center text-xs text-slate-400">
-            Dates are in your shop&apos;s time zone ({trends.timezone}). Sales
-            charts arrive with Sales.
+            Dates are in your shop&apos;s time zone ({trends.timezone}).
           </p>
         )}
       </div>

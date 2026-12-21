@@ -78,3 +78,12 @@ async def test_sales_report(client: AsyncClient) -> None:
     manager = await add_user(client, owner, Role.Manager)
     seen = await _call(client, "GET", manager, "reports/sales")
     assert seen["current"]["net"] == "55.00"
+
+    # The dashboard shows the same money, and not to cashiers.
+    board = await _call(client, "GET", owner, "dashboard")
+    assert board["current"]["net_sales"] == "55.00" and board["current"]["sales_count"] == 2
+    assert board["current"]["average_sale"] == "37.50"
+    assert sum(float(p["net_sales"]) for p in board["points"]) == 55.0
+    assert board["previous"]["net_sales"] == "0.00"
+    hidden = await _call(client, "GET", cashier, "dashboard")
+    assert hidden["current"]["net_sales"] is None and hidden["points"][0]["net_sales"] is None

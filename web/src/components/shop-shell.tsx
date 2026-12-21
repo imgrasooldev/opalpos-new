@@ -202,7 +202,7 @@ function searchPages(me: Me | null): SearchPage[] {
 }
 
 const SEARCH_KINDS: SearchKinds = {
-  item: ["Items", "box"],
+  item: ["Products", "box"],
   customer: ["Customers", "user"],
   person: ["Staff", "user"],
 };
@@ -248,33 +248,29 @@ function navFor(me: Me | null): NavSection[] {
       ],
     });
   }
-  if (can(me, "products.view")) {
-    store.push({
-      label: "Items",
-      icon: "box",
-      children: [
-        { label: "Item library", icon: "box", href: "/items" },
+  // Products and their stock live under one menu.
+  const catalog: NavItem[] = can(me, "products.view")
+    ? [
+        { label: "All products", icon: "box", href: "/items" },
         { label: "Categories", icon: "layers", href: "/items/categories" },
         { label: "Brands", icon: "sparkles", href: "/items/brands" },
         { label: "Options", icon: "settings", href: "/items/options" },
         { label: "Units", icon: "chart", href: "/items/units" },
         { label: "Price lists", icon: "card", href: "/items/price-lists" },
         { label: "Print labels", icon: "receipt", href: "/items/labels" },
-      ],
-    });
-  }
+      ]
+    : [];
   if (can(me, "inventory.view")) {
-    store.push({
-      label: "Inventory",
-      icon: "layers",
-      children: [
-        { label: "Stock", icon: "layers", href: "/inventory" },
-        { label: "Transfers", icon: "store", href: "/inventory/transfers" },
-        { label: "Stock counts", icon: "check", href: "/inventory/counts" },
-        { label: "Expiry", icon: "calendar", href: "/inventory/expiry" },
-        { label: "Stock history", icon: "history", href: "/inventory/history" },
-      ],
-    });
+    catalog.push(
+      { label: "Inventory", icon: "layers", href: "/inventory" },
+      { label: "Transfers", icon: "store", href: "/inventory/transfers" },
+      { label: "Stock counts", icon: "check", href: "/inventory/counts" },
+      { label: "Expiry", icon: "calendar", href: "/inventory/expiry" },
+      { label: "Stock history", icon: "history", href: "/inventory/history" },
+    );
+  }
+  if (catalog.length) {
+    store.push({ label: "Products", icon: "box", children: catalog });
   }
   if (can(me, "purchases.view")) {
     store.push({

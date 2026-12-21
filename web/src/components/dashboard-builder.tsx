@@ -47,9 +47,16 @@ function merge(widgets: Widget[], saved: Slot[] | null): Slot[] {
   const known = new Map(widgets.map((w) => [w.id, w]));
   const slots = saved.filter((s) => known.has(s.id));
   const seen = new Set(slots.map((s) => s.id));
-  for (const w of widgets) {
-    if (!seen.has(w.id)) slots.push({ id: w.id, size: w.size, hidden: false });
-  }
+  // A card that is new since the layout was saved goes where it sits by default, not at the end.
+  widgets.forEach((w, i) => {
+    if (!seen.has(w.id)) {
+      slots.splice(Math.min(i, slots.length), 0, {
+        id: w.id,
+        size: w.size,
+        hidden: false,
+      });
+    }
+  });
   return slots;
 }
 

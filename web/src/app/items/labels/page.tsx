@@ -117,7 +117,7 @@ export default function LabelsPage() {
       active="/items/labels"
       title="Print labels"
       subtitle="Price and barcode labels for shelves and items."
-      breadcrumb={["Items", "Print labels"]}
+      breadcrumb={["Products", "Print labels"]}
       actions={
         labels.length > 0 && (
           <button

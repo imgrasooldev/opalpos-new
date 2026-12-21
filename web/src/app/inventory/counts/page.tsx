@@ -78,7 +78,7 @@ export default function CountsPage() {
       active="/inventory/counts"
       title="Stock counts"
       subtitle="Count what's on the shelf, check the differences, then apply them to stock."
-      breadcrumb={["Inventory", "Stock counts"]}
+      breadcrumb={["Products", "Stock counts"]}
       actions={
         canEdit && (
           <button onClick={() => setStarting(true)} className={PRIMARY}>

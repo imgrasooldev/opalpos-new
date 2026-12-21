@@ -16,6 +16,7 @@ from app.modules.customers.models import Customer
 from app.modules.inventory.models import StockMovement
 from app.modules.registers.models import DrawerSession, TimeEntry
 from app.modules.registers.service import branch_ids_of
+from app.modules.reports.service import sales_report
 from app.modules.team.permissions import permissions_of
 
 IN_REASONS = ("received", "returned")
@@ -25,6 +26,8 @@ LOSS_REASONS = ("damaged", "theft", "lost")
 class ShopPoint(BaseModel):
     start: date
     label: str
+    net_sales: Decimal | None = None
+    sales_count: int | None = None
     new_customers: int | None = None
     units_received: Decimal | None = None
     units_lost: Decimal | None = None
@@ -34,6 +37,10 @@ class ShopPoint(BaseModel):
 
 
 class ShopTotals(BaseModel):
+    # Same money as Reports > Sales summary (gross - discounts - returns).
+    net_sales: Decimal | None = None
+    sales_count: int | None = None
+    average_sale: Decimal | None = None
     new_customers: int | None = None
     units_received: Decimal | None = None
     units_lost: Decimal | None = None
@@ -74,6 +81,16 @@ async def shop_dashboard(
 
     def day(value: datetime | date) -> date:
         return local_day(value, tz)
+
+    if "reports.view" in allowed:
+        report = await sales_report(session, user, period.start, period.end, None, now)
+        for at, p in enumerate(report.points[:size]):
+            points[at].net_sales = p.net
+            points[at].sales_count = p.sales_count
+        for mine, theirs in ((current, report.current), (previous, report.previous)):
+            mine.net_sales = theirs.net
+            mine.sales_count = theirs.sales_count
+            mine.average_sale = theirs.average_sale
 
     if "customers.view" in allowed:
         days = [

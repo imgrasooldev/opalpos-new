@@ -190,9 +190,9 @@ export default function ItemsPage() {
     <ShopShell
       shop={shop}
       active="/items"
-      title="Item library"
+      title="Products"
       subtitle="Everything you sell, with variants, prices and stock."
-      breadcrumb={["Items", "Item library"]}
+      breadcrumb={["Products", "All products"]}
       actions={
         canView && (
           <div className="flex flex-wrap gap-2">
@@ -216,7 +216,7 @@ export default function ItemsPage() {
                 className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
               >
                 <Icon name="plus" className="h-4 w-4" />
-                Add item
+                Add product
               </Link>
             )}
           </div>
