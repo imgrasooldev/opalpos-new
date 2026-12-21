@@ -138,6 +138,8 @@ export function AppShell({
   );
   const hideMini = mini ? "lg:hidden" : "";
   const navRef = useRef<HTMLElement>(null);
+  // Bumped when a menu link is clicked: closes the menus opened by hand (see the nav below).
+  const [navRound, setNavRound] = useState(0);
   const scrollKey = badge ?? "shop";
 
   useLayoutEffect(() => {
@@ -215,6 +217,11 @@ export function AppShell({
 
         <nav
           ref={navRef}
+          // Leaving for another page closes the menus opened by hand here: the app keeps this page alive
+          // in the background, and on coming back the menu should show where you are.
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("a")) setNavRound((n) => n + 1);
+          }}
           onScroll={(e) => {
             navScroll[scrollKey] = e.currentTarget.scrollTop;
           }}
@@ -237,7 +244,7 @@ export function AppShell({
               {section.items.map((item) =>
                 item.children ? (
                   <NavGroup
-                    key={item.label}
+                    key={`${item.label}-${navRound}`}
                     item={item}
                     active={active}
                     mini={mini}

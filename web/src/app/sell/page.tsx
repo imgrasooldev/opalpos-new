@@ -20,6 +20,7 @@ import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
 import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
 import type { Here } from "@/lib/registers";
+import { canUse, type ShopAddon } from "@/lib/addons";
 import { cardWords, type CardPayment, type Terminal } from "@/lib/terminals";
 import {
   ago,
@@ -65,6 +66,9 @@ export default function SellPage() {
   const [customer, setCustomer] = useState<Person | null>(null);
   const [cartDiscount, setCartDiscount] = useState<Discount | null>(null);
   const [redeem, setRedeem] = useState(0);
+  // Tip asked for on the charge screen (dollars), part of the quote.
+  const [tip, setTip] = useState("0");
+  const [addons, setAddons] = useState<ShopAddon[] | null>(null);
   const [rewardRules, setRewardRules] = useState<RewardRules | null>(null);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -138,6 +142,17 @@ export default function SellPage() {
     return () => clearTimeout(id);
   }, [here, loadHeld]);
 
+  useEffect(() => {
+    let active = true;
+    request<ShopAddon[]>("GET", "addons").then(
+      ({ data }) => active && setAddons(data ?? []),
+    );
+    return () => {
+      active = false;
+    };
+  }, [request]);
+  const tipsOn = Boolean(payments?.tips.enabled) && canUse(addons, "tips");
+
   // The card machine next to this register, if any.
   const registerId = here?.device.id;
   useEffect(() => {
@@ -161,8 +176,9 @@ export default function SellPage() {
       customer_id: customer?.id ?? null,
       discount: cartDiscount,
       redeem_points: customer ? redeem : 0,
+      tip,
     }),
-    [lines, customer, cartDiscount, redeem],
+    [lines, customer, cartDiscount, redeem, tip],
   );
 
   // Totals always come from the server, a moment after the cart changes.
@@ -216,6 +232,7 @@ export default function SellPage() {
     setCustomer(null);
     setCartDiscount(null);
     setRedeem(0);
+    setTip("0");
     setQuote(null);
     setQuoteError(null);
   }
@@ -284,6 +301,7 @@ export default function SellPage() {
     );
     setCartDiscount(cart.discount);
     setRedeem(cart.redeem_points ?? 0);
+    setTip("0");
     setQuote(priced.data);
     setQuoteError(priced.data ? null : priced.error);
     setDialog(null);
@@ -682,7 +700,13 @@ export default function SellPage() {
           drawerOpen={drawerOpen}
           terminal={terminal}
           request={request}
-          onClose={() => setDialog(null)}
+          tips={tipsOn ? payments.tips : null}
+          tip={tip}
+          onTip={setTip}
+          onClose={() => {
+            setTip("0");
+            setDialog(null);
+          }}
           submit={(extra) =>
             request<Sale>("POST", "register/sales", { ...cartBody, ...extra })
           }
@@ -1218,6 +1242,9 @@ function PayDialog({
   drawerOpen,
   terminal,
   request,
+  tips,
+  tip,
+  onTip,
   onClose: close,
   submit,
   onDone,
@@ -1228,6 +1255,9 @@ function PayDialog({
   drawerOpen: boolean;
   terminal: Terminal | null;
   request: ReturnType<typeof useShop>["request"];
+  tips: PaymentSettings["tips"] | null;
+  tip: string;
+  onTip: (dollars: string) => void;
   onClose: () => void;
   submit: (extra: Extra) => Promise<{
     data: Sale | null;
@@ -1250,6 +1280,9 @@ function PayDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [card, setCard] = useState<CardPayment | null>(null);
+  const [customTip, setCustomTip] = useState("");
+  // The total waits for the server to add a new tip.
+  const syncing = Number(quote.tip).toFixed(2) !== Number(tip).toFixed(2);
   // Amount to send to the card machine once the ID is checked.
   const [toSend, setToSend] = useState<number | null>(null);
 
@@ -1527,6 +1560,19 @@ function PayDialog({
           {error}
         </p>
       )}
+      {tips && paid.length === 0 && (
+        <TipPicker
+          tips={tips}
+          base={Number(quote.total) - Number(quote.tip)}
+          tip={tip}
+          custom={customTip}
+          onCustom={setCustomTip}
+          onTip={(value) => {
+            setError(null);
+            onTip(value);
+          }}
+        />
+      )}
       {paid.length > 0 && (
         <ul className="space-y-1 rounded-xl bg-slate-50 p-3 text-sm">
           {paid.map((p, i) => (
@@ -1574,7 +1620,7 @@ function PayDialog({
             <button
               key={value}
               type="button"
-              disabled={busy}
+              disabled={busy || syncing}
               onClick={() => take(left, value)}
               className="h-12 rounded-xl bg-slate-50 text-sm font-bold text-navy ring-1 ring-slate-200 hover:bg-slate-100"
             >
@@ -1626,18 +1672,96 @@ function PayDialog({
           <button type="button" onClick={onClose} className={SECONDARY}>
             Cancel
           </button>
-          <button disabled={busy} className={PRIMARY}>
+          <button disabled={busy || syncing} className={PRIMARY}>
             {busy
               ? "Saving…"
-              : onMachine
-                ? `Send ${money(dollars(Math.min(typed, left)))} to ${terminal?.name ?? "card machine"}`
-                : !isCash && typed < left
-                  ? `Take ${money(dollars(typed))}`
-                  : "Complete sale"}
+              : syncing
+                ? "Adding tip…"
+                : onMachine
+                  ? `Send ${money(dollars(Math.min(typed, left)))} to ${terminal?.name ?? "card machine"}`
+                  : !isCash && typed < left
+                    ? `Take ${money(dollars(typed))}`
+                    : "Complete sale"}
           </button>
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Tip buttons (percent of the total), a custom amount, or no tip. */
+function TipPicker({
+  tips,
+  base,
+  tip,
+  custom,
+  onCustom,
+  onTip,
+}: {
+  tips: PaymentSettings["tips"];
+  base: number;
+  tip: string;
+  custom: string;
+  onCustom: (value: string) => void;
+  onTip: (dollars: string) => void;
+}) {
+  const chosen = Number(tip);
+  const options = tips.percents.map((p) => ({
+    percent: p,
+    amount: (Math.round(base * p) / 100).toFixed(2),
+  }));
+  const button = (on: boolean) =>
+    `h-12 min-w-20 flex-1 rounded-xl px-2 text-sm font-semibold ring-1 ${on ? "bg-accent text-white ring-accent" : "text-navy ring-slate-200 hover:bg-slate-50"}`;
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold text-navy">Tip</p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            onCustom("");
+            onTip("0");
+          }}
+          className={button(chosen === 0)}
+        >
+          No tip
+        </button>
+        {options.map((o) => (
+          <button
+            key={o.percent}
+            type="button"
+            onClick={() => {
+              onCustom("");
+              onTip(o.amount);
+            }}
+            className={button(
+              !custom && chosen > 0 && Number(o.amount) === chosen,
+            )}
+          >
+            {o.percent}%
+            <span className="block text-xs font-normal opacity-80">
+              {money(o.amount)}
+            </span>
+          </button>
+        ))}
+        {tips.allow_custom && (
+          <input
+            inputMode="decimal"
+            aria-label="Custom tip"
+            placeholder="Other $"
+            value={custom}
+            onChange={(e) => {
+              const value = e.target.value.replace(/[^\d.]/g, "");
+              onCustom(value);
+              onTip(
+                value && Number(value) > 0 ? Number(value).toFixed(2) : "0",
+              );
+            }}
+            className={`h-12 w-28 rounded-xl border px-3 text-sm ${custom ? "border-accent" : "border-slate-200"}`}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 
