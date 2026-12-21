@@ -149,9 +149,9 @@ export default function StockPage() {
     <ShopShell
       shop={shop}
       active="/inventory"
-      title="Inventory"
+      title="Stock"
       subtitle="What you have on hand, what's running low and what it's worth."
-      breadcrumb={["Products", "Inventory"]}
+      breadcrumb={["Inventory", "Stock"]}
       actions={
         canAdjust && (
           <button

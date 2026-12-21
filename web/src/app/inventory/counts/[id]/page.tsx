@@ -189,7 +189,7 @@ function CountView() {
       active="/inventory/counts"
       title={count ? `${count.number} · ${count.name}` : "Stock count"}
       subtitle={count ? count.branch_name : undefined}
-      breadcrumb={["Products", "Stock counts", count?.number ?? "…"]}
+      breadcrumb={["Inventory", "Stock counts", count?.number ?? "…"]}
       actions={
         <Link href="/inventory/counts" className={SECONDARY}>
           All counts

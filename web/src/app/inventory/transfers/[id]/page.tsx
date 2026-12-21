@@ -218,7 +218,7 @@ function TransferView() {
           ? `${transfer.from_name} → ${transfer.to_name}`
           : "Pick where the stock leaves from and where it goes."
       }
-      breadcrumb={["Products", "Transfers", transfer?.number ?? "New"]}
+      breadcrumb={["Inventory", "Transfers", transfer?.number ?? "New"]}
       actions={
         <Link href="/inventory/transfers" className={SECONDARY}>
           All transfers
