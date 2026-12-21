@@ -256,7 +256,7 @@ function navFor(me: Me | null): NavSection[] {
         { label: "All products", icon: "box", href: "/items" },
         { label: "Categories", icon: "layers", href: "/items/categories" },
         { label: "Brands", icon: "sparkles", href: "/items/brands" },
-        { label: "Options", icon: "settings", href: "/items/options" },
+        { label: "Variations", icon: "settings", href: "/items/options" },
         { label: "Units", icon: "chart", href: "/items/units" },
         { label: "Price lists", icon: "card", href: "/items/price-lists" },
         { label: "Print labels", icon: "receipt", href: "/items/labels" },

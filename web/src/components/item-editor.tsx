@@ -631,7 +631,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
             </Card>
 
             <Card
-              title="Options"
+              title="Variations"
               subtitle="Flavor, nicotine strength, size, colour… Each combination becomes a variant with its own price, SKU and stock."
             >
               <OptionsEditor

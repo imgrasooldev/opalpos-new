@@ -9,10 +9,10 @@ export default function OptionsPage() {
     <CatalogList<ItemOption>
       path="item-options"
       active="/items/options"
-      title="Options"
-      subtitle="Ready-made option lists, e.g. Flavor or Nicotine strength. Pick them when you add an item with variants."
-      noun="option"
-      empty="No options yet. Add e.g. Flavor (Mango, Mint, Tobacco) or Nicotine (0mg, 3mg, 6mg)."
+      title="Variations"
+      subtitle="Ready-made variation lists, e.g. Flavor or Nicotine strength. Pick them when you add a product with variants."
+      noun="variation"
+      empty="No variations yet. Add e.g. Flavor (Mango, Mint, Tobacco) or Nicotine (0mg, 3mg, 6mg)."
       columns={[
         {
           label: "Values",
