@@ -33,6 +33,8 @@ def _account(owner: User, business: Business) -> list[str]:
         rows.append(f"- Store address: {store}")
     if business.trial_ends_at:
         rows.append(f"- Free trial ends: {business.trial_ends_at:%B %d, %Y}")
+    if business.approved_at is None:
+        rows.append("- Status: waiting for approval. We'll email you when your shop opens.")
     return rows
 
 
@@ -80,6 +82,21 @@ async def invite(session: AsyncSession, owner: User, business: Business, token: 
             "shop_name": business.name,
             "set_password_url": f"{settings.app_url}/set-password?token={token}",
             "link_days": settings.invite_days,
+            "account_details": "\n".join(_account(owner, business)),
+            "next_steps": "\n".join(NEXT_STEPS),
+        },
+    )
+
+
+async def approved(session: AsyncSession, owner: User, business: Business) -> tuple[str, str]:
+    """A super admin let the shop in: it opens now, and so does its free trial."""
+    return await render(
+        session,
+        "approved",
+        {
+            "owner_name": owner.name,
+            "shop_name": business.name,
+            "login_url": _login_url(business),
             "account_details": "\n".join(_account(owner, business)),
             "next_steps": "\n".join(NEXT_STEPS),
         },

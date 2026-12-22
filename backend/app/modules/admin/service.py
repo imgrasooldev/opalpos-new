@@ -41,6 +41,7 @@ from app.modules.business import stores
 from app.modules.business.models import Branch, Business
 from app.modules.notifications import shop_emails
 from app.modules.notifications.service import Outbox, notify_owners, owners_of
+from app.modules.platform.service import get_platform_settings
 
 
 async def create_admin(
@@ -59,6 +60,9 @@ async def stats(session: AsyncSession) -> PlatformStats:
     now = datetime.now(UTC)
     total = await session.scalar(select(func.count(Business.id))) or 0
     active = await session.scalar(select(func.count(Business.id)).where(Business.is_active)) or 0
+    pending = await session.scalar(
+        select(func.count(Business.id)).where(Business.is_active, Business.approved_at.is_(None))
+    )
     users = await session.scalar(select(func.count(User.id))) or 0
     new_7d = await session.scalar(
         select(func.count(Business.id)).where(Business.created_at >= now - timedelta(days=7))
@@ -109,8 +113,9 @@ async def stats(session: AsyncSession) -> PlatformStats:
         businesses_expired=expired or 0,
         mrr_cents=mrr or 0,
         businesses_total=total,
-        businesses_active=active,
+        businesses_active=active - (pending or 0),
         businesses_suspended=total - active,
+        businesses_pending=pending or 0,
         users_total=users,
         new_businesses_7d=new_7d or 0,
         new_businesses_30d=new_30d or 0,
@@ -151,7 +156,9 @@ async def list_businesses(
             )
         )
     if status == "active":
-        query = query.where(Business.is_active)
+        query = query.where(Business.is_active, Business.approved_at.is_not(None))
+    elif status == "pending":
+        query = query.where(Business.is_active, Business.approved_at.is_(None))
     elif status == "suspended":
         query = query.where(Business.is_active.is_(False))
     if plan_status:
@@ -278,6 +285,26 @@ async def update_business(
         setattr(business, key, value)
     await history.record(session, business, before)
     await session.commit()
+    return (await rows(session, [business]))[0]
+
+
+async def approve_business(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, outbox: Outbox
+) -> BusinessRow:
+    """Let a pending shop in. Its free trial starts now and its owner is emailed."""
+    business = await _get_business(session, business_id)
+    if business.approved_at is None:
+        before = await history.snapshot(session, business)
+        business.approved_at = datetime.now(UTC)
+        if business.subscription_status == SubscriptionStatus.Trialing and business.trial_ends_at is None:
+            platform = await get_platform_settings(session)
+            business.trial_ends_at = business.approved_at + timedelta(days=platform.trial_days)
+        _log(session, admin, business, "approved")
+        for owner in await owners_of(session, business.id):
+            if owner.email:
+                outbox.emails.append((owner.email, *await shop_emails.approved(session, owner, business)))
+        await history.record(session, business, before)
+        await session.commit()
     return (await rows(session, [business]))[0]
 
 
@@ -612,6 +639,7 @@ async def rows(session: AsyncSession, businesses: list[Business]) -> list[Busine
             users_count=users.get(b.id, 0),
             branches_count=branches.get(b.id, 0),
             is_active=b.is_active,
+            approved_at=as_utc(b.approved_at),
             created_at=b.created_at,
             plan_id=b.plan_id,
             plan_name=plans[b.plan_id].name if b.plan_id in plans else None,

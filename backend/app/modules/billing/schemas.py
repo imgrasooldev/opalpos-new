@@ -59,6 +59,8 @@ class SubscriptionBrief(BaseModel):
     trial_ends_at: datetime | None
     days_left: int | None
     blocked: bool
+    # Waiting for a super admin to approve the shop.
+    pending: bool = False
 
 
 class Usage(BaseModel):

@@ -31,6 +31,7 @@ import {
   openAsOwner,
   sendAdmin,
   timeAgo,
+  approveBusiness,
   toggleBusiness,
   useAdmin,
   type AdminAction,
@@ -273,6 +274,30 @@ function BusinessDetailView() {
         </div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
+          {!business.approved_at && business.is_active && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-amber-50 px-6 py-4 ring-1 ring-amber-200 lg:col-span-3">
+              <p className="min-w-0 flex-1 text-sm text-amber-900">
+                <span className="font-semibold">Waiting for approval.</span> The
+                shop can&apos;t be used yet and its free trial hasn&apos;t
+                started. You can still set it up and fill it.
+                {admin?.role !== "super_admin" &&
+                  " Only a super admin can approve it."}
+              </p>
+              {admin?.role === "super_admin" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    approveBusiness(business, feedback).then(
+                      (done) => done && reload(),
+                    )
+                  }
+                  className="h-10 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90"
+                >
+                  Approve business
+                </button>
+              )}
+            </div>
+          )}
           <fieldset
             disabled={!canManage}
             className="min-w-0 space-y-6 lg:col-span-2"
@@ -633,7 +658,10 @@ function SummaryCard({ business }: { business: BusinessDetail }) {
             {business.name}
           </p>
           <div className="mt-1.5">
-            <StatusPill active={business.is_active} />
+            <StatusPill
+              active={business.is_active}
+              pending={!business.approved_at}
+            />
           </div>
         </div>
       </div>

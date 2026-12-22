@@ -67,6 +67,7 @@ async def create_business_with_owner(
         slug=await unique_slug(session, business_name),
         email=email,
         phone=phone,
+        approved_at=None if get_settings().new_shops_need_approval else datetime.now(UTC),
     )
     session.add(business)
     await start_trial(session, business)
@@ -116,7 +117,11 @@ async def register(
         list(AdminRole),
         kind="new_shop",
         title=f"New shop: {business.name}",
-        body=f"{data.owner_name} signed up and started a free trial.{referred_by}",
+        body=(
+            f"{data.owner_name} signed up and is waiting for approval.{referred_by}"
+            if business.approved_at is None
+            else f"{data.owner_name} signed up and started a free trial.{referred_by}"
+        ),
         link=f"/admin/businesses/{business.id}",
         email=True,
         outbox=outbox,

@@ -1,70 +1,44 @@
-"""Manager approval on a register: pay outs and cash differences can need a manager's PIN."""
+"""A new shop stays pending until a super admin approves it."""
 
+import pytest
 from httpx import AsyncClient
 
-from app.modules.auth.models import Role
-from tests.test_auth import register
-from tests.test_business import add_user
-from tests.test_registers import _call
+from app.core.config import get_settings
+from tests.test_admin import admin_headers
+from tests.test_admin_setup import API, _body, _call
 
 
-async def test_manager_approves_with_their_pin(client: AsyncClient) -> None:
-    owner = await register(client)
-    main = (await _call(client, "GET", owner, "branches"))[0]
-    front = await _call(client, "POST", owner, "registers", {"name": "Front", "branch_id": main["id"]}, 201)
-    await add_user(client, owner, Role.Manager)  # PIN 4322, may approve
-    cashier = await add_user(client, owner, Role.Cashier)  # PIN 4321
-    device = (await _call(client, "POST", cashier, "registers/pair", {"code": front["pair_code"]}))[
-        "device_token"
-    ]
+async def test_new_shop_waits_for_approval(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "new_shops_need_approval", True)
+    headers = await admin_headers(client)
+    made = (await client.post(API, json=_body(), headers=headers)).json()
+    shop = f"{API}/{made['id']}"
+    assert made["approved_at"] is None and made["trial_ends_at"] is None
 
-    # Off by default: nothing asks.
-    settings = await _call(client, "GET", owner, "settings")
-    assert settings["approvals"] == {
-        "pay_out": False,
-        "pay_out_over": "0",
-        "cash_difference": False,
-        "cash_difference_over": "5",
-    }
-    await _call(client, "PUT", cashier, "settings/approvals", {"pay_out": True}, code=403)
-    await _call(
-        client,
-        "PUT",
-        owner,
-        "settings/approvals",
-        {"pay_out": True, "pay_out_over": "20", "cash_difference": True, "cash_difference_over": "5"},
+    # The owner can log in, but only to see that the shop is waiting.
+    login = await client.post(
+        "/api/v1/auth/login", json={"login": _body()["username"], "password": _body()["password"]}
     )
+    owner = login.json()
+    me = await _call(client, "GET", owner, "auth/me")
+    assert me["subscription"]["pending"] is True and me["subscription"]["blocked"] is True
+    bearer = {"Authorization": f"Bearer {owner['access_token']}"}
+    blocked = await client.get("/api/v1/products", headers=bearer)
+    assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "pending_approval"
 
-    await _call(client, "POST", cashier, "register/drawer/start", {"opening_cash": "100"}, device=device)
-    small = {"kind": "pay_out", "amount": "10", "note": "Ice"}
-    await _call(client, "POST", cashier, "register/drawer/move", small, device=device)
+    # SaaS admins can still fill it.
+    opened = (await client.post(f"{shop}/open-as-owner?setup_mode=true", headers=headers)).json()
+    await _call(client, "GET", opened, "products")
 
-    big = {"kind": "pay_out", "amount": "30", "note": "Supplies"}
-    asked = await client.post(
-        "/api/v1/register/drawer/move",
-        json=big,
-        headers={"Authorization": f"Bearer {cashier['access_token']}", "X-Register-Token": device},
-    )
-    assert asked.status_code == 403 and asked.json()["error"]["code"] == "approval_needed"
-    # Their own PIN doesn't count; a wrong PIN doesn't either.
-    await _call(client, "POST", cashier, "register/drawer/move", big | {"approver_pin": "4321"}, 400, device)
-    await _call(client, "POST", cashier, "register/drawer/move", big | {"approver_pin": "9999"}, 400, device)
-    await _call(
-        client, "POST", cashier, "register/drawer/move", big | {"approver_pin": "4322"}, device=device
-    )
+    assert (await client.get(f"{API}?status=pending", headers=headers)).json()["total"] == 1
+    assert (await client.get(f"{API}?status=active", headers=headers)).json()["total"] == 0
 
-    # Expected 60; counted 50 is $10 short: needs approval too.
-    end = {"counted_cash": "50"}
-    await _call(client, "POST", cashier, "register/drawer/end", end, 403, device)
-    ended = await _call(
-        client, "POST", cashier, "register/drawer/end", end | {"approver_pin": "4322"}, device=device
-    )
-    assert ended["close_approved_by"] == "Manager One"
-
-    detail = await _call(client, "GET", owner, f"drawers/{ended['id']}")
-    approved = [e["approved_by"] for e in detail["events"]]
-    assert approved == [None, "Manager One"]
-
-    # People who may approve never need a second PIN.
-    await _call(client, "POST", owner, "register/drawer/start", {"opening_cash": "100"}, device=device)
-    await _call(client, "POST", owner, "register/drawer/move", big, device=device)
+    approved = await client.post(f"{shop}/approve", headers=headers)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["approved_at"] and approved.json()["trial_ends_at"]
+    await _call(client, "GET", owner, "products")
+    me = await _call(client, "GET", owner, "auth/me")
+    assert me["subscription"]["pending"] is False and me["subscription"]["days_left"] == 14
+    # Approving again changes nothing.
+    again = (await client.post(f"{shop}/approve", headers=headers)).json()
+    assert again["trial_ends_at"] == approved.json()["trial_ends_at"]

@@ -116,6 +116,7 @@ class PlatformStats(BaseModel):
     businesses_total: int
     businesses_active: int
     businesses_suspended: int
+    businesses_pending: int = 0
     users_total: int
     businesses_trialing: int = 0
     trials_ending_3d: int = 0
@@ -140,6 +141,8 @@ class BusinessRow(BaseModel):
     users_count: int
     branches_count: int
     is_active: bool
+    # Empty: waiting for a super admin to approve it.
+    approved_at: datetime | None = None
     created_at: datetime
     plan_id: uuid.UUID | None = None
     plan_name: str | None = None

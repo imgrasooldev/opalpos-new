@@ -26,6 +26,7 @@ import {
   formatPhone,
   sendAdmin,
   timeAgo,
+  approveBusiness,
   toggleBusiness,
   useAdmin,
   type BusinessPage,
@@ -34,9 +35,15 @@ import {
 } from "../admin-kit";
 import { StoreFields, emptyStore, storeBody, type StoreDraft } from "./stores";
 
-type Status = "" | "active" | "suspended" | "trialing" | "expired";
+type Status = "" | "active" | "pending" | "suspended" | "trialing" | "expired";
 
-const STATUSES: Status[] = ["active", "suspended", "trialing", "expired"];
+const STATUSES: Status[] = [
+  "active",
+  "pending",
+  "suspended",
+  "trialing",
+  "expired",
+];
 
 export default function BusinessesPage() {
   return (
@@ -93,9 +100,12 @@ function BusinessesView() {
     return () => clearTimeout(timer);
   }, [getJson, search, status, pageNumber, pageSize, sort, joined]);
 
-  async function toggle(business: BusinessRow) {
+  async function change(
+    business: BusinessRow,
+    act: typeof toggleBusiness = toggleBusiness,
+  ) {
     setSavingId(business.id);
-    const updated = await toggleBusiness(business, feedback);
+    const updated = await act(business, feedback);
     setSavingId(null);
     if (!updated) {
       return;
@@ -120,6 +130,7 @@ function BusinessesView() {
   const tabs: { key: Status; label: string; count?: number }[] = [
     { key: "", label: "All", count: stats?.businesses_total },
     { key: "active", label: "Active", count: stats?.businesses_active },
+    { key: "pending", label: "Pending", count: stats?.businesses_pending },
     {
       key: "suspended",
       label: "Suspended",
@@ -310,14 +321,27 @@ function BusinessesView() {
                     {formatDate(b.created_at)}
                   </td>
                   <td className="whitespace-nowrap py-4 pr-4 sm:px-6">
-                    <StatusPill active={b.is_active} />
+                    <StatusPill active={b.is_active} pending={!b.approved_at} />
                   </td>
                   <td className="hidden px-6 py-4 text-right sm:table-cell">
-                    {canManageShops(admin) ? (
+                    {!b.approved_at &&
+                    b.is_active &&
+                    admin?.role === "super_admin" ? (
                       <button
                         onClick={(event) => {
                           event.stopPropagation();
-                          toggle(b);
+                          change(b, approveBusiness);
+                        }}
+                        disabled={savingId === b.id}
+                        className="rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
+                      >
+                        Approve
+                      </button>
+                    ) : canManageShops(admin) ? (
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          change(b);
                         }}
                         disabled={savingId === b.id}
                         className={`rounded-lg px-3 py-1.5 text-xs font-semibold ring-1 transition disabled:opacity-50 ${

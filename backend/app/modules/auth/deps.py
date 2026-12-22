@@ -74,6 +74,10 @@ async def _check_subscription(request: Request, session: AsyncSession, user: Use
     await refresh_status(session, business)
     path = request.url.path
     if is_blocked(business) and path not in OPEN_WHEN_BLOCKED and not path.startswith("/api/v1/support/"):
+        if business.approved_at is None:
+            raise AppError(
+                403, "pending_approval", "Your shop is waiting for approval. We'll email you when it opens."
+            )
         if business.subscription_status == SubscriptionStatus.Expired:
             raise AppError(
                 402, "trial_ended", "Your free trial has ended. Choose a plan to keep using OpalPOS."

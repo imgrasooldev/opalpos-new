@@ -110,6 +110,31 @@ TEMPLATES: dict[str, Template] = {
         },
         required=("set_password_url",),
     ),
+    "approved": Template(
+        label="Shop approved",
+        when="A super admin approves a new shop",
+        subject="Your OpalPOS shop {shop_name} is approved",
+        body=(
+            "Hi {owner_name},\n\n"
+            'Good news: your shop "{shop_name}" is approved and open. Log in and start selling.'
+            "\n\n  {login_url}\n\n{account_details}\n\n{next_steps}\n\n" + HELP + "\n\n" + SIGN_OFF
+        ),
+        placeholders={
+            "owner_name": "Owner's name",
+            "shop_name": "Shop name",
+            "login_url": "Log-in address",
+            "account_details": "Account card",
+            "next_steps": "The 3 setup steps",
+        },
+        samples={
+            "owner_name": "Maria Lopez",
+            "shop_name": "Cloud Nine Vapes",
+            "login_url": "https://cloudnine.opalpossystems.com",
+            "account_details": ACCOUNT_SAMPLE,
+            "next_steps": NEXT_STEPS,
+        },
+        required=("login_url",),
+    ),
     "paused": Template(
         label="Shop paused",
         when="An admin pauses a shop",

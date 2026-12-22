@@ -60,6 +60,8 @@ export type Subscription = {
   trial_ends_at: string | null;
   days_left: number | null;
   blocked: boolean;
+  /** Waiting for OpalPOS to approve the shop. */
+  pending: boolean;
 };
 
 const PLAN_PAGE = "/settings/plan";
@@ -517,17 +519,22 @@ export function ShopShell({
           {me?.admin_view ? (
             <AdminViewBanner view={me.admin_view} />
           ) : (
-            me?.subscription && (
+            me?.subscription &&
+            !me.subscription.pending && (
               <PlanBanner subscription={me.subscription} active={active} />
             )
           )}
         </>
       }
     >
-      {me?.subscription?.blocked &&
+      {me?.subscription?.pending &&
       !me.admin_view &&
-      active !== PLAN_PAGE &&
       !active.startsWith("/support") ? (
+        <PendingApproval />
+      ) : me?.subscription?.blocked &&
+        !me.admin_view &&
+        active !== PLAN_PAGE &&
+        !active.startsWith("/support") ? (
         <PlanEnded subscription={me.subscription} />
       ) : (
         children
@@ -738,6 +745,39 @@ function PlanBanner({
 }
 
 /** Instead of the page, when the trial or plan has ended. */
+function PendingApproval() {
+  return (
+    <div className="mx-auto max-w-lg rounded-2xl bg-white p-8 text-center shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70">
+      <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+        <Icon name="clock" className="h-7 w-7" />
+      </span>
+      <h2 className="mt-5 text-xl font-bold text-navy">
+        Your shop is waiting for approval
+      </h2>
+      <p className="mt-2 text-sm text-muted">
+        The OpalPOS team is checking your details. We&apos;ll email you as soon
+        as your shop opens, and your free trial starts then.
+      </p>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="mt-6 inline-flex h-11 items-center rounded-xl bg-accent px-6 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+      >
+        Check again
+      </button>
+      <p className="mt-4 text-sm text-muted">
+        Questions?{" "}
+        <Link
+          href="/support"
+          className="font-semibold text-accent hover:underline"
+        >
+          Contact support
+        </Link>
+      </p>
+    </div>
+  );
+}
+
 function PlanEnded({ subscription }: { subscription: Subscription }) {
   const trial = subscription.status === "expired";
   const unpaid = subscription.status === "unpaid";

@@ -21,6 +21,8 @@ class Business(IdMixin, TimestampMixin, Base):
     currency: Mapped[str] = mapped_column(String(3), default="USD")
     timezone: Mapped[str] = mapped_column(String(64), default="America/New_York")
     is_active: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # When a super admin let the shop in. Empty = pending: only SaaS admins can open it (to set it up).
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Business profile (Settings > Business). Printed on receipts and invoices.
     legal_name: Mapped[str | None] = mapped_column(String(150))

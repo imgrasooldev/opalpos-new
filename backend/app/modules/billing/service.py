@@ -81,14 +81,16 @@ async def trial_plan(session: AsyncSession, code: str | None = None) -> Plan | N
 
 
 async def start_trial(session: AsyncSession, business: Business) -> None:
-    """New sign-up: trial on the trial plan for the trial days (both set in SaaS admin > Settings)."""
+    """New sign-up: trial on the trial plan for the trial days (both set in SaaS admin > Settings).
+    A shop waiting for approval has no end date yet: its days start when it is approved."""
     from app.modules.platform.service import get_platform_settings
 
     platform = await get_platform_settings(session)
     plan = await trial_plan(session, platform.trial_plan_code)
     business.plan_id = plan.id if plan else None
     business.subscription_status = SubscriptionStatus.Trialing
-    business.trial_ends_at = datetime.now(UTC) + timedelta(days=platform.trial_days)
+    if business.approved_at is not None:
+        business.trial_ends_at = datetime.now(UTC) + timedelta(days=platform.trial_days)
     await history.record(session, business, None)
 
 
@@ -163,7 +165,7 @@ def shown_status(business: Business) -> SubscriptionStatus:
 
 
 def is_blocked(business: Business) -> bool:
-    return business.subscription_status in BLOCKED_STATUSES
+    return business.approved_at is None or business.subscription_status in BLOCKED_STATUSES
 
 
 async def expire_trials(session: AsyncSession) -> int:
@@ -272,6 +274,7 @@ async def brief(session: AsyncSession, business: Business) -> SubscriptionBrief:
         trial_ends_at=ends,
         days_left=days_left,
         blocked=is_blocked(business),
+        pending=business.approved_at is None,
     )
 
 

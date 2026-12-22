@@ -407,7 +407,7 @@ async def businesses(
     _: CurrentAdmin,
     session: SessionDep,
     search: Annotated[str | None, Query(max_length=100)] = None,
-    status: Literal["active", "suspended"] | None = None,
+    status: Literal["active", "suspended", "pending"] | None = None,
     plan_status: Literal["trialing", "active", "past_due", "expired", "canceled", "unpaid"] | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=1000)] = 20,
@@ -510,6 +510,17 @@ async def update_business(
     The owner is emailed when the shop is paused or turned back on."""
     outbox = Outbox()
     row = await service.update_business(session, admin, business_id, data, outbox)
+    background.add_task(outbox.send)
+    return row
+
+
+@router.post("/businesses/{business_id}/approve", response_model=BusinessRow)
+async def approve_business(
+    business_id: uuid.UUID, admin: SuperAdmin, session: SessionDep, background: BackgroundTasks
+) -> BusinessRow:
+    """Super admins only. Opens a pending shop, starts its free trial and emails its owner."""
+    outbox = Outbox()
+    row = await service.approve_business(session, admin, business_id, outbox)
     background.add_task(outbox.send)
     return row
 

@@ -422,7 +422,7 @@ export default function AdminDashboardPage() {
                 <span className="hidden text-xs text-muted sm:block">
                   {timeAgo(b.created_at)}
                 </span>
-                <StatusPill active={b.is_active} />
+                <StatusPill active={b.is_active} pending={!b.approved_at} />
               </li>
             ))}
             {recent && recent.items.length === 0 && (

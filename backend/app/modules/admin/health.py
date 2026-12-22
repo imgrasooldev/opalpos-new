@@ -124,7 +124,9 @@ async def shop_health(session: AsyncSession) -> list[ShopHealth]:
     shops = (
         await session.scalars(
             select(Business).where(
-                Business.is_active, Business.subscription_status.in_([s.value for s in WATCHED])
+                Business.is_active,
+                Business.approved_at.is_not(None),
+                Business.subscription_status.in_([s.value for s in WATCHED]),
             )
         )
     ).all()

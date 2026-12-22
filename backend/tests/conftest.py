@@ -4,6 +4,7 @@ import os
 from collections.abc import AsyncIterator
 
 os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("NEW_SHOPS_NEED_APPROVAL", "false")  # test_approval.py turns it on
 os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters-long")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test.sqlite3")
 

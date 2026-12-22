@@ -16,6 +16,7 @@ export type Stats = {
   businesses_total: number;
   businesses_active: number;
   businesses_suspended: number;
+  businesses_pending: number;
   users_total: number;
   businesses_trialing: number;
   trials_ending_3d: number;
@@ -39,6 +40,8 @@ export type BusinessRow = {
   users_count: number;
   branches_count: number;
   is_active: boolean;
+  /** Empty: waiting for a super admin to approve it. */
+  approved_at: string | null;
   created_at: string;
   plan_id: string | null;
   plan_name: string | null;
@@ -197,6 +200,7 @@ export async function openAsOwner(
 const ACTION_LABELS: Record<string, string> = {
   suspended: "Suspended the business",
   activated: "Activated the business",
+  approved: "Approved the business",
   edited_business: "Edited business details",
   edited_owner: "Edited owner details",
   reset_password: "Reset the owner's password",
@@ -579,6 +583,30 @@ export async function toggleBusiness(
   return data;
 }
 
+/** Super admins only: lets a pending shop in; its free trial starts now. */
+export async function approveBusiness(
+  business: BusinessRow,
+  feedback: Feedback,
+): Promise<BusinessRow | null> {
+  const ok = await feedback.confirm({
+    title: `Approve ${business.name}?`,
+    message:
+      "The shop opens now and its free trial starts today. The owner is emailed.",
+    confirmLabel: "Approve",
+  });
+  if (!ok) return null;
+  const { data, error } = await sendAdmin<BusinessRow>(
+    "POST",
+    `businesses/${business.id}/approve`,
+  );
+  if (!data) {
+    feedback.toast(error ?? "Could not save. Please try again.", "error");
+    return null;
+  }
+  feedback.toast(`${business.name} is approved and open`);
+  return data;
+}
+
 export function AdminShell({
   admin,
   onLogout,
@@ -777,7 +805,22 @@ export function SubscriptionPill({
   );
 }
 
-export function StatusPill({ active }: { active: boolean }) {
+export function StatusPill({
+  active,
+  pending = false,
+}: {
+  active: boolean;
+  /** Waiting for a super admin to approve it. */
+  pending?: boolean;
+}) {
+  if (active && pending) {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+        Pending
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${

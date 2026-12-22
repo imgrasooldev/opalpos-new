@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     admin_token_minutes: int = 120
+    # A new shop can't be used until a super admin approves it; its free trial starts then.
+    new_shops_need_approval: bool = True
     # "Open as owner": how long the SaaS admin's shop session lasts (no refresh), and how long
     # rows the admin creates inside the shop are kept before the clean-up job deletes them.
     impersonation_minutes: int = 30
