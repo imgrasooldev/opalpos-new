@@ -55,6 +55,8 @@ const ALLOWED = [
   /^referrals(\/settings)?$/,
   new RegExp(`^referrals/${ID}$`),
   /^changelog$/,
+  /^library(\/(filters|import|delete))?$/,
+  new RegExp(`^library/${ID}$`),
   new RegExp(`^changelog/${ID}$`),
   /^nps(\/settings)?$/,
   /^privacy(\/requests|\/retention)?$/,

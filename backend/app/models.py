@@ -28,6 +28,7 @@ from app.modules.inventory.models import (
     StockTransfer,
     StockTransferLine,
 )
+from app.modules.library.models import LibraryProduct, LibraryVariant
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
@@ -44,6 +45,8 @@ from app.modules.team.models import BusinessRole, UserAdmin
 from app.modules.terminals.models import CardPayment, CardTerminal
 
 __all__ = [
+    "LibraryProduct",
+    "LibraryVariant",
     "Addon",
     "BusinessAddon",
     "RewardEntry",

@@ -201,6 +201,10 @@ const ACTION_LABELS: Record<string, string> = {
   suspended: "Suspended the business",
   activated: "Activated the business",
   approved: "Approved the business",
+  library_added: "Added a library product",
+  library_edited: "Edited a library product",
+  library_imported: "Imported into the product library",
+  library_deleted: "Deleted from the product library",
   edited_business: "Edited business details",
   edited_owner: "Edited owner details",
   reset_password: "Reset the owner's password",
@@ -325,6 +329,7 @@ function navFor(admin: Admin | null): NavSection[] {
       title: "Platform",
       items: [
         { label: "Businesses", icon: "store", href: "/admin/businesses" },
+        { label: "Product library", icon: "box", href: "/admin/library" },
         { label: "Plans", icon: "layers", href: "/admin/plans" },
         { label: "Support tickets", icon: "mail", href: "/admin/tickets" },
         { label: "Announcements", icon: "bell", href: "/admin/announcements" },

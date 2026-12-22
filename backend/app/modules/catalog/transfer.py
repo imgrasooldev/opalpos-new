@@ -121,7 +121,7 @@ async def export_csv(session: AsyncSession, user: User, *, show_cost: bool) -> s
     return out.getvalue()
 
 
-def _money(value: str, field: str) -> Decimal | None:
+def read_money(value: str, field: str) -> Decimal | None:
     value = value.replace("$", "").replace(",", "").strip()
     if not value:
         return None
@@ -138,7 +138,7 @@ def _money(value: str, field: str) -> Decimal | None:
     return number
 
 
-def _flag(value: str, default: bool, field: str) -> bool:
+def read_flag(value: str, default: bool, field: str) -> bool:
     value = value.strip().lower()
     if not value:
         return default
@@ -149,7 +149,7 @@ def _flag(value: str, default: bool, field: str) -> bool:
     raise ValueError(f"{field} must be yes or no")
 
 
-class _Lookup:
+class NameLookup:
     """Category / brand / unit by name; missing ones are made."""
 
     def __init__(self, session: AsyncSession, user: User) -> None:
@@ -231,7 +231,7 @@ async def import_csv(
     if len(rows) > MAX_ROWS:
         raise AppError(422, "too_many_rows", f"Import up to {MAX_ROWS} rows at a time.")
 
-    lookup = _Lookup(session, user)
+    lookup = NameLookup(session, user)
     await lookup.load()
     by_code: dict[str, Variant] = {}
     for variant in await session.scalars(select(Variant).where(Variant.business_id == bid)):
@@ -252,7 +252,7 @@ async def import_csv(
 
     async def set_stock(variant: Variant, row: dict[str, str]) -> None:
         for column, where in stock_columns.items():
-            amount = _money(row.get(column, ""), column)
+            amount = read_money(row.get(column, ""), column)
             if amount is None:
                 continue
             level = await session.get(StockLevel, (variant.id, where))
@@ -286,7 +286,7 @@ async def import_csv(
             if match is None:
                 new_items.setdefault(name.lower(), []).append((number, row))
                 continue
-            price = _money(row.get("Price", ""), "Price")
+            price = read_money(row.get("Price", ""), "Price")
             if price is not None:
                 match.price = price
             for column, attr in (
@@ -295,7 +295,7 @@ async def import_csv(
                 ("E-liquid ml", "volume_ml"),
             ):
                 if column in row:
-                    setattr(match, attr, _money(row[column], column))
+                    setattr(match, attr, read_money(row[column], column))
             if row.get("Barcode"):
                 match.barcode = row["Barcode"][:40]
             product = await session.get(Product, match.product_id)
@@ -321,7 +321,7 @@ async def import_csv(
             variants = []
             for _, row in rows_of_item:
                 values = [row.get(f"Option {i} value", "") for i in range(1, len(option_names) + 1)]
-                price = _money(row.get("Price", ""), "Price")
+                price = read_money(row.get("Price", ""), "Price")
                 if price is None:
                     raise ValueError("Price is empty")
                 variants.append(
@@ -330,13 +330,13 @@ async def import_csv(
                         sku=row.get("SKU") or None,
                         barcode=row.get("Barcode") or None,
                         price=price,
-                        cost=_money(row.get("Cost", ""), "Cost"),
-                        reorder_point=_money(row.get("Reorder point", ""), "Reorder point"),
-                        volume_ml=_money(row.get("E-liquid ml", ""), "E-liquid ml"),
+                        cost=read_money(row.get("Cost", ""), "Cost"),
+                        reorder_point=read_money(row.get("Reorder point", ""), "Reorder point"),
+                        volume_ml=read_money(row.get("E-liquid ml", ""), "E-liquid ml"),
                         stock={
                             where: amount
                             for column, where in stock_columns.items()
-                            if (amount := _money(row.get(column, ""), column)) is not None
+                            if (amount := read_money(row.get(column, ""), column)) is not None
                         },
                     )
                 )
@@ -346,9 +346,9 @@ async def import_csv(
                 category_id=await lookup.get(Category, first.get("Category", "")),
                 brand_id=await lookup.get(Brand, first.get("Brand", "")),
                 unit_id=await lookup.get(Unit, first.get("Unit", "")),
-                age_restricted=_flag(first.get("Age restricted", ""), True, "Age restricted"),
-                track_stock=_flag(first.get("Track stock", ""), True, "Track stock"),
-                is_active=_flag(first.get("Active", ""), True, "Active"),
+                age_restricted=read_flag(first.get("Age restricted", ""), True, "Age restricted"),
+                track_stock=read_flag(first.get("Track stock", ""), True, "Track stock"),
+                is_active=read_flag(first.get("Active", ""), True, "Active"),
                 variants=variants,
             )
             await service.add_product(session, user, data)

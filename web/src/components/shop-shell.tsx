@@ -257,6 +257,15 @@ function navFor(me: Me | null): NavSection[] {
       icon: "box",
       children: [
         { label: "All products", icon: "box", href: "/items" },
+        ...(can(me, "products.add")
+          ? [
+              {
+                label: "Product library",
+                icon: "search" as const,
+                href: "/items/library",
+              },
+            ]
+          : []),
         { label: "Categories", icon: "layers", href: "/items/categories" },
         { label: "Brands", icon: "sparkles", href: "/items/brands" },
         { label: "Variations", icon: "settings", href: "/items/options" },

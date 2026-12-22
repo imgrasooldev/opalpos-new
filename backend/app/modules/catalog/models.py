@@ -98,6 +98,10 @@ class Product(IdMixin, TimestampMixin, AdminTempMixin, Base):
         ForeignKey("suppliers.id", ondelete="SET NULL"), index=True
     )
     is_active: Mapped[bool] = mapped_column(default=True)
+    # Copied from this OpalPOS library product (app.modules.library).
+    library_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("library_products.id", ondelete="SET NULL"), index=True
+    )
 
 
 class ProductBranch(Base):

@@ -213,6 +213,14 @@ export default function ItemsPage() {
             </button>
             {canAdd && (
               <Link
+                href="/items/library"
+                className="inline-flex h-10 items-center rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                Add from library
+              </Link>
+            )}
+            {canAdd && (
+              <Link
                 href="/items/new"
                 className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
               >
@@ -431,7 +439,7 @@ export default function ItemsPage() {
                       <p className="mt-1 text-sm text-muted">
                         {filtered
                           ? "Try another search or filter."
-                          : "Add your first item, or import your list from a CSV file."}
+                          : "Pick ready-made products from the library, import your list, or add your own."}
                       </p>
                     </td>
                   </tr>

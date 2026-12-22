@@ -23,6 +23,7 @@ const ALLOWED = [
   /^products\/(bulk|export|import)$/,
   /^products\/[0-9a-f-]{36}$/,
   /^variants$/,
+  /^library(\/(filters|add))?$/,
   /^customers$/,
   /^customers\/(bulk|export|import|signup-form|qr)$/,
   /^customers\/[0-9a-f-]{36}$/,
