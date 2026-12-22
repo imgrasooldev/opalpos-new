@@ -14,9 +14,10 @@ type OwnerSession = {
 /**
  * SaaS admin opens a shop as its owner. The short owner token goes into the shop cookie
  * (never to browser JavaScript). There is no refresh token, so the session simply ends.
+ * ?setup=1: to fill the shop for its owner; what is added stays.
  */
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: Context,
 ): Promise<Response> {
   const { id } = await params;
@@ -26,9 +27,11 @@ export async function POST(
       { status: 404 },
     );
   }
-  const response = await callAdminApi(`/businesses/${id}/open-as-owner`, {
-    method: "POST",
-  });
+  const setup = new URL(request.url).searchParams.get("setup") === "1";
+  const response = await callAdminApi(
+    `/businesses/${id}/open-as-owner${setup ? "?setup_mode=true" : ""}`,
+    { method: "POST" },
+  );
   if (!response.ok) {
     return new Response(response.body, {
       status: response.status,

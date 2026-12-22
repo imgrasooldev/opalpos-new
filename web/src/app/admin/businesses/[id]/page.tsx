@@ -287,6 +287,11 @@ function BusinessDetailView() {
               getJson={getJson}
               canManage={canManage}
               onChange={reload}
+              onFill={
+                business.is_active
+                  ? () => openAsOwner(business, feedback, true).then(reload)
+                  : undefined
+              }
             />
             <BusinessForm
               key={`b-${business.name}-${business.slug}-${business.email}-${business.phone}-${business.timezone}`}

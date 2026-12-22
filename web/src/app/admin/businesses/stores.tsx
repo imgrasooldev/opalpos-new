@@ -174,11 +174,14 @@ export function StoresCard({
   getJson,
   canManage,
   onChange,
+  onFill,
 }: {
   businessId: string;
   getJson: <T>(path: string) => Promise<T | null>;
   canManage: boolean;
   onChange: () => void;
+  /** Opens the shop in setup mode; missing while the shop is suspended. */
+  onFill?: () => void;
 }) {
   const feedback = useFeedback();
   const [shop, setShop] = useState<ShopSetup | null>(null);
@@ -294,6 +297,26 @@ export function StoresCard({
       )}
       {shop && (
         <div className="space-y-4">
+          {canManage && onFill && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-accent/5 p-4">
+              <p className="min-w-0 flex-1 text-sm text-navy">
+                <span className="font-semibold">
+                  Products, stock, taxes and staff
+                </span>
+                <span className="block text-xs text-muted">
+                  Opens the shop so you can fill it for the owner. What you add
+                  stays.
+                </span>
+              </p>
+              <button
+                type="button"
+                onClick={onFill}
+                className="h-9 rounded-xl bg-accent px-4 text-sm font-semibold text-white hover:bg-accent/90"
+              >
+                Fill the shop
+              </button>
+            </div>
+          )}
           {shop.stores.map((store) => (
             <section
               key={store.id}

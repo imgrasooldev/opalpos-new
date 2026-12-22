@@ -116,6 +116,8 @@ class AdminView(BaseModel):
     admin_name: str
     ends_at: datetime
     temp_data_hours: int
+    # Filling the shop for its owner: rows added stay.
+    setup: bool = False
 
 
 class UserOut(BaseModel):

@@ -156,20 +156,31 @@ export async function sendAdmin<T>(
 export async function openAsOwner(
   business: BusinessRow,
   feedback: Feedback,
+  setup = false,
 ): Promise<void> {
-  const ok = await feedback.confirm({
-    title: `Open ${business.name} as owner?`,
-    message:
-      "You'll see the shop exactly as the owner does, for 30 minutes. Anything you add there is removed automatically after 24 hours. This replaces any shop login in this browser.",
-    confirmLabel: "Open as owner",
-  });
+  const ok = await feedback.confirm(
+    setup
+      ? {
+          title: `Fill ${business.name} for the owner?`,
+          message:
+            "The shop opens for 2 hours so you can add its products, stock, taxes and staff. Everything you add or change there stays and is the shop's own. Sales and cash drawers are off. This replaces any shop login in this browser.",
+          confirmLabel: "Open setup",
+        }
+      : {
+          title: `Open ${business.name} as owner?`,
+          message:
+            "You'll see the shop exactly as the owner does, for 30 minutes. Anything you add there is removed automatically after 2 hours. This replaces any shop login in this browser.",
+          confirmLabel: "Open as owner",
+        },
+  );
   if (!ok) {
     return;
   }
   const tab = window.open("", "_blank");
-  const response = await fetch(`/api/admin/open-as-owner/${business.id}`, {
-    method: "POST",
-  });
+  const response = await fetch(
+    `/api/admin/open-as-owner/${business.id}${setup ? "?setup=1" : ""}`,
+    { method: "POST" },
+  );
   if (!response.ok) {
     tab?.close();
     const json = await response.json().catch(() => null);
@@ -192,6 +203,7 @@ const ACTION_LABELS: Record<string, string> = {
   signed_out_everyone: "Signed everyone out",
   changed_subscription: "Changed the plan",
   opened_as_owner: "Opened the shop as owner",
+  opened_for_setup: "Opened the shop to set it up",
   deleted_test_data: "Deleted admin test data",
   created_business: "Added the business",
   added_store: "Added a store",

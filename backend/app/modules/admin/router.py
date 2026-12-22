@@ -667,9 +667,12 @@ async def sign_out_everyone(business_id: uuid.UUID, admin: SupportAdmin, session
 
 
 @router.post("/businesses/{business_id}/open-as-owner", response_model=OwnerSession)
-async def open_as_owner(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> OwnerSession:
-    """Short shop session as the owner. Rows created in it are deleted after admin_temp_data_hours."""
-    return await service.open_as_owner(session, admin, business_id)
+async def open_as_owner(
+    business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep, setup_mode: bool = False
+) -> OwnerSession:
+    """Short shop session as the owner. Rows created in it are deleted after admin_temp_data_hours,
+    unless setup_mode: then they stay (products, stock, taxes, staff...) and sales are off."""
+    return await service.open_as_owner(session, admin, business_id, setup_mode)
 
 
 @router.get("/businesses/{business_id}/test-data", response_model=TestData)

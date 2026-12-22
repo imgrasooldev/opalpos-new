@@ -347,18 +347,22 @@ async def sign_out_everyone(session: AsyncSession, admin: PlatformAdmin, busines
     return count
 
 
-async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID) -> OwnerSession:
+async def open_as_owner(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, setup_mode: bool = False
+) -> OwnerSession:
     business = await _get_business(session, business_id)
     if not business.is_active:
         raise AppError(409, "business_suspended", "Activate this business before opening it.")
     owner = await _get_owner(session, business.id)
     settings = get_settings()
+    minutes = settings.setup_session_minutes if setup_mode else settings.impersonation_minutes
+    kept = "new data stays" if setup_mode else f"new data kept {settings.admin_temp_data_hours} h"
     _log(
         session,
         admin,
         business,
-        "opened_as_owner",
-        f"{settings.impersonation_minutes} min session; new data kept {settings.admin_temp_data_hours} h",
+        "opened_for_setup" if setup_mode else "opened_as_owner",
+        f"{minutes} min session; {kept}",
     )
     await session.commit()
     return OwnerSession(
@@ -367,11 +371,12 @@ async def open_as_owner(session: AsyncSession, admin: PlatformAdmin, business_id
             business.id,
             owner.role.value,
             impersonator_id=admin.id,
-            minutes=settings.impersonation_minutes,
+            minutes=minutes,
             version=owner.token_version,
             admin_version=admin.token_version,
+            setup=setup_mode,
         ),
-        expires_in=settings.impersonation_minutes * 60,
+        expires_in=minutes * 60,
         temp_data_hours=settings.admin_temp_data_hours,
     )
 

@@ -46,6 +46,7 @@ export type Me = {
     admin_name: string;
     ends_at: string;
     temp_data_hours: number;
+    setup: boolean;
   } | null;
   subscription: Subscription | null;
 };
@@ -607,6 +608,14 @@ function MaintenanceBanner() {
   );
 }
 
+const SETUP_LINKS = [
+  ["Business", "/settings/business"],
+  ["Taxes", "/settings/taxes"],
+  ["Products", "/items"],
+  ["Stock", "/inventory"],
+  ["Staff", "/users"],
+];
+
 /** Shown while a SaaS admin has this shop open as its owner. */
 function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
   const router = useRouter();
@@ -634,13 +643,30 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
         <Icon name="eye" className="h-4 w-4" />
       </span>
       <p className="min-w-0 flex-1">
-        <span className="font-semibold">{view.admin_name}</span> is viewing this
-        shop as the owner.{" "}
+        <span className="font-semibold">{view.admin_name}</span>{" "}
+        {view.setup
+          ? "is setting this shop up."
+          : "is viewing this shop as the owner."}{" "}
         <span className="text-white/70">
-          Anything added now is removed after {view.temp_data_hours} hours. Ends
-          in {minutesLeft} min.
+          {view.setup
+            ? "Everything added now stays. Sales are off."
+            : `Anything added now is removed after ${view.temp_data_hours} hours.`}{" "}
+          Ends in {minutesLeft} min.
         </span>
       </p>
+      {view.setup && (
+        <nav aria-label="Setup" className="flex flex-wrap gap-x-4 gap-y-1">
+          {SETUP_LINKS.map(([label, href]) => (
+            <Link
+              key={href}
+              href={href}
+              className="font-semibold underline-offset-4 hover:underline"
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
       <button
         onClick={end}
         className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"

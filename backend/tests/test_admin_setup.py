@@ -119,3 +119,40 @@ async def test_add_stores_and_registers_later(client: AsyncClient) -> None:
         f"{API}/{other.json()['id']}/setup/stores/{main['id']}/registers", json={"count": 1}, headers=headers
     )
     assert wrong.status_code == 404
+
+
+async def test_setup_mode_keeps_what_the_admin_adds(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    made = await client.post(API, json=_body(stores=STORES[:2]), headers=headers)
+    shop_id = made.json()["id"]
+    opened = await client.post(f"{API}/{shop_id}/open-as-owner?setup_mode=true", headers=headers)
+    assert opened.status_code == 200 and opened.json()["expires_in"] == 7200, opened.text
+    admin = opened.json()
+    me = await _call(client, "GET", admin, "auth/me")
+    assert me["admin_view"]["setup"] is True
+
+    csv = (
+        "Item name,Option 1 name,Option 1 value,SKU,Price,Age restricted,Stock: Store 1,Stock: Store 2\n"
+        "Geek Bar,Flavor,Mango,GB-M,19.99,yes,12,5\n"
+        "Geek Bar,Flavor,Mint,GB-T,19.99,yes,8,3\n"
+    )
+    done = await _call(client, "POST", admin, "products/import", {"csv": csv})
+    assert done["created"] == 1 and done["errors"] == []
+    await _call(client, "POST", admin, "taxes", {"name": "Texas sales tax", "rate": "8.25"}, 201)
+    left = (await client.get(f"{API}/{shop_id}/test-data", headers=headers)).json()
+    assert left["rows"] == 0  # nothing waits to be removed
+
+    # No sales or drawers while setting up; looking is fine.
+    blocked = await client.post(
+        "/api/v1/register/drawer/start",
+        json={"opening_cash": "100"},
+        headers={"Authorization": f"Bearer {admin['access_token']}"},
+    )
+    assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "setup_mode"
+
+    # The plain "Open as owner" still adds test data only.
+    plain = (await client.post(f"{API}/{shop_id}/open-as-owner", headers=headers)).json()
+    assert (await _call(client, "GET", plain, "auth/me"))["admin_view"]["setup"] is False
+    await _call(client, "POST", plain, "customers", {"first_name": "Try", "phone": "2125550111"}, 201)
+    left = (await client.get(f"{API}/{shop_id}/test-data", headers=headers)).json()
+    assert left["rows"] == 1

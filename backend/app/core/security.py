@@ -69,8 +69,10 @@ def create_access_token(
     minutes: int | None = None,
     version: int = 0,
     admin_version: int | None = None,
+    setup: bool = False,
 ) -> str:
-    """Shop access token. impersonator_id marks a SaaS admin who opened the shop as this user."""
+    """Shop access token. impersonator_id marks a SaaS admin who opened the shop as this user;
+    setup: to fill the shop for its owner, so what they add stays."""
     settings = get_settings()
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
@@ -85,6 +87,8 @@ def create_access_token(
     if impersonator_id is not None:
         payload["imp"] = str(impersonator_id)
         payload["aver"] = admin_version or 0  # the admin's own sign-out / password change ends it too
+        if setup:
+            payload["setup"] = True
     if via_user_id is not None:
         payload["via"] = str(via_user_id)  # PIN switch on a device this user opened
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)

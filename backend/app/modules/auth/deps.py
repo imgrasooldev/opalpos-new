@@ -90,7 +90,8 @@ async def _check_subscription(request: Request, session: AsyncSession, user: Use
 
 
 async def _start_admin_view(request: Request, session: AsyncSession, payload: dict[str, object]) -> None:
-    """A SaaS admin opened this shop as its owner: check the admin, and make new rows temporary."""
+    """A SaaS admin opened this shop as its owner: check the admin, and make new rows temporary.
+    In setup mode the rows stay, so nothing may be rung up: a trial sale would be a real one."""
     try:
         admin = await session.get(PlatformAdmin, uuid.UUID(str(payload["imp"])))
     except ValueError as exc:
@@ -98,11 +99,21 @@ async def _start_admin_view(request: Request, session: AsyncSession, payload: di
     if admin is None or not admin.is_active or int(str(payload.get("aver", 0))) != admin.token_version:
         raise AppError(401, "invalid_token", "Please log in.")
     hours = get_settings().admin_temp_data_hours
-    session.info[ADMIN_TEMP_KEY] = datetime.now(UTC) + timedelta(hours=hours)
+    setup = payload.get("setup") is True
+    if not setup:
+        session.info[ADMIN_TEMP_KEY] = datetime.now(UTC) + timedelta(hours=hours)
+    elif request.method != "GET" and request.url.path.startswith("/api/v1/register/"):
+        raise AppError(
+            403,
+            "setup_mode",
+            "You are setting this shop up, so sales, drawers and the time clock are off. "
+            'To try the register, use "Open as owner".',
+        )
     request.state.admin_view = {
         "admin_name": admin.name,
         "ends_at": datetime.fromtimestamp(int(str(payload["exp"])), UTC),
         "temp_data_hours": hours,
+        "setup": setup,
     }
 
 

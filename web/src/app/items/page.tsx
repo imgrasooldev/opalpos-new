@@ -22,6 +22,7 @@ import {
   type Page,
   type ProductRow,
 } from "@/lib/catalog";
+import { readAsCsv } from "@/lib/spreadsheet";
 
 const PAGE_SIZE = 50;
 const FILTER =
@@ -631,7 +632,28 @@ function ImportDialog({
   }, [onClose]);
 
   function template() {
-    const url = URL.createObjectURL(new Blob([TEMPLATE], { type: "text/csv" }));
+    // With several locations: a stock column for each, instead of one "Stock".
+    const cell = (text: string) => `"${text.replaceAll('"', '""')}"`;
+    const lines = TEMPLATE.trimEnd().split("\n");
+    const csv =
+      locations.length < 2
+        ? TEMPLATE
+        : lines
+            .map((line, i) => {
+              const cut = line.lastIndexOf(",");
+              const cells = locations.map((l, at) =>
+                i === 0
+                  ? cell(`Stock: ${l.name}`)
+                  : at === 0
+                    ? line.slice(cut + 1)
+                    : "0",
+              );
+              return `${line.slice(0, cut)},${cells.join(",")}`;
+            })
+            .join("\n");
+    const url = URL.createObjectURL(
+      new Blob(["\ufeff", csv], { type: "text/csv" }),
+    );
     const link = document.createElement("a");
     link.href = url;
     link.download = "opalpos-items-template.csv";
@@ -649,8 +671,18 @@ function ImportDialog({
     }
     setBusy(true);
     setError(null);
+    let csv: string;
+    try {
+      csv = await readAsCsv(file);
+    } catch (problem) {
+      setBusy(false);
+      setError(
+        problem instanceof Error ? problem.message : "Could not read the file.",
+      );
+      return;
+    }
     const { data, error: problem } = await send({
-      csv: await file.text(),
+      csv,
       branch_id: branch || null,
     });
     setBusy(false);
@@ -673,7 +705,7 @@ function ImportDialog({
         onClick={onClose}
       />
       <div className="dialog-in relative max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-        <h2 className="text-lg font-bold text-navy">Import items</h2>
+        <h2 className="text-lg font-bold text-navy">Import products</h2>
         {result ? (
           <>
             <div className="grid grid-cols-2 gap-3">
@@ -708,10 +740,10 @@ function ImportDialog({
         ) : (
           <>
             <p className="text-sm text-muted">
-              A CSV file with one row per variant. Rows whose SKU or barcode is
-              already in OpalPOS update that item&apos;s price, cost and stock;
-              the rest become new items. Rows with the same item name become one
-              item with variants.{" "}
+              An Excel or CSV file with one row per variant. Rows whose SKU or
+              barcode is already in OpalPOS update that item&apos;s price, cost
+              and stock; the rest become new items. Rows with the same item name
+              become one item with variants.{" "}
               <button
                 onClick={template}
                 className="font-semibold text-accent hover:underline"
@@ -727,15 +759,15 @@ function ImportDialog({
             <label className="block rounded-xl border-2 border-dashed border-slate-200 p-5 text-center hover:border-accent">
               <input
                 type="file"
-                accept=".csv,text/csv"
+                accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 className="sr-only"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
               />
               <span className="text-sm font-semibold text-navy">
-                {file ? file.name : "Choose a CSV file"}
+                {file ? file.name : "Choose an Excel or CSV file"}
               </span>
               <span className="mt-1 block text-xs text-muted">
-                Up to 5,000 rows. Excel: Save as CSV UTF-8.
+                Up to 5,000 rows. In Excel, the first sheet is used.
               </span>
             </label>
             {locations.length > 1 && (

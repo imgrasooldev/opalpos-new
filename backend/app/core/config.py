@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # "Open as owner": how long the SaaS admin's shop session lasts (no refresh), and how long
     # rows the admin creates inside the shop are kept before the clean-up job deletes them.
     impersonation_minutes: int = 30
+    # The same in setup mode (filling a new client's shop; what is added stays).
+    setup_session_minutes: int = 120
     admin_temp_data_hours: int = 2
 
     # The nightly server backups (infra/backup.sh), mounted read-only, for Admin → Backups.
