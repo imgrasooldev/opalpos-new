@@ -60,6 +60,9 @@ const ALLOWED = [
   /^privacy(\/requests|\/retention)?$/,
   new RegExp(`^privacy/requests/${ID}$`),
   new RegExp(`^businesses/${ID}/onboarding(/remind)?$`),
+  new RegExp(
+    `^businesses/${ID}/setup(/codes|/stores|/stores/${ID}/(registers|shipped))?$`,
+  ),
   /^auth\/(sessions|logins)$/,
   new RegExp(`^auth/sessions/${ID}$`),
   /^auth\/sessions\/sign-out-others$/,

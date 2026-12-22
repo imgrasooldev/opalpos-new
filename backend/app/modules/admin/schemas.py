@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from app.core.phones import Phone
 from app.modules.auth.models import Role
 from app.modules.auth.schemas import USERNAME_PATTERN
+from app.modules.business.schemas import BranchFields
 
 
 class AdminLoginRequest(BaseModel):
@@ -154,6 +155,21 @@ class BusinessPage(BaseModel):
     page_size: int
 
 
+class StoreSetup(BranchFields):
+    """One location of a shop we set up, and how many registers stand in it."""
+
+    name: str = Field(min_length=2, max_length=150)
+    registers: int = Field(default=1, ge=0, le=20)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) < 2:
+            raise ValueError("Give the store a name.")
+        return value
+
+
 class BusinessCreate(BaseModel):
     """A shop added by a SaaS admin: starts on the free trial like a sign-up."""
 
@@ -171,6 +187,9 @@ class BusinessCreate(BaseModel):
     timezone: str = Field(default="America/New_York", min_length=3, max_length=64)
     slug: str | None = Field(
         default=None, max_length=40, description="Store web address; made from the name if empty"
+    )
+    stores: list[StoreSetup] = Field(
+        default_factory=list, max_length=20, description="Its locations; empty = one main branch"
     )
 
     @field_validator("username", mode="before")

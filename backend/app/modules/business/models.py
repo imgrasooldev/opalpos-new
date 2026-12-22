@@ -73,5 +73,7 @@ class Branch(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # Prices here come from this price list (e.g. a shop in a pricier area); items not on it sell at their price.
     price_list_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("price_lists.id", ondelete="SET NULL"))
     is_active: Mapped[bool] = mapped_column(default=True)
+    # When OpalPOS sent this location its devices (admin > business > Stores & registers).
+    devices_shipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     business: Mapped[Business] = relationship(back_populates="branches")

@@ -45,6 +45,7 @@ import { ShopAddonsCard } from "../../billing/addons";
 import { ShopSavingsCard } from "../../billing/extras";
 import { ShopLoginHistory } from "../../login-history";
 import { ShopSetupProgress } from "../../onboarding-kit";
+import { StoresCard } from "../stores";
 
 const TIMEZONES = [
   ["America/New_York", "Eastern"],
@@ -281,6 +282,12 @@ function BusinessDetailView() {
                 Your admin role can view this business but not change it.
               </p>
             )}
+            <StoresCard
+              businessId={business.id}
+              getJson={getJson}
+              canManage={canManage}
+              onChange={reload}
+            />
             <BusinessForm
               key={`b-${business.name}-${business.slug}-${business.email}-${business.phone}-${business.timezone}`}
               business={business}

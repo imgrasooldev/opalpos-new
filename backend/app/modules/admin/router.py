@@ -25,6 +25,7 @@ from app.modules.admin import (
     security,
     server_backups,
     service,
+    setup,
     team,
     trends,
 )
@@ -56,6 +57,7 @@ from app.modules.admin.schemas import (
     PlatformStats,
     RecoveryCodesOut,
     SignedOut,
+    StoreSetup,
     TestData,
     TotpDisable,
     TotpSetupOut,
@@ -437,6 +439,58 @@ async def create_business(
     row = await service.create_business(session, admin, data, outbox)
     background.add_task(outbox.send)
     return row
+
+
+@router.get("/businesses/{business_id}/setup", response_model=setup.ShopSetup)
+async def shop_setup(business_id: uuid.UUID, _: CurrentAdmin, session: SessionDep) -> setup.ShopSetup:
+    """The shop's locations and registers, and how far each location is: setup, shipped, paired, live."""
+    return await setup.shop_setup(session, business_id)
+
+
+@router.post(
+    "/businesses/{business_id}/setup/stores",
+    response_model=setup.ShopSetup,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_store(
+    business_id: uuid.UUID, data: StoreSetup, admin: SupportAdmin, session: SessionDep
+) -> setup.ShopSetup:
+    """A new location with its registers. It stays (unlike what is added while opened as owner)."""
+    return await setup.add_store(session, admin, business_id, data)
+
+
+@router.post(
+    "/businesses/{business_id}/setup/stores/{branch_id}/registers",
+    response_model=setup.ShopSetup,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_registers(
+    business_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    data: setup.AddRegisters,
+    admin: SupportAdmin,
+    session: SessionDep,
+) -> setup.ShopSetup:
+    return await setup.add_registers(session, admin, business_id, branch_id, data.count)
+
+
+@router.put("/businesses/{business_id}/setup/stores/{branch_id}/shipped", response_model=setup.ShopSetup)
+async def store_shipped(
+    business_id: uuid.UUID,
+    branch_id: uuid.UUID,
+    data: setup.Shipped,
+    admin: SupportAdmin,
+    session: SessionDep,
+) -> setup.ShopSetup:
+    return await setup.set_shipped(session, admin, business_id, branch_id, data.shipped)
+
+
+@router.post("/businesses/{business_id}/setup/codes", response_model=setup.CodeSheet)
+async def pairing_codes(
+    business_id: uuid.UUID, data: setup.CodesFor, admin: SupportAdmin, session: SessionDep
+) -> setup.CodeSheet:
+    """New 14-day pairing codes for every register without a device, to print. Older codes stop working."""
+    return await setup.pairing_codes(session, admin, business_id, data.branch_id)
 
 
 @router.get("/businesses/{business_id}", response_model=BusinessDetail)

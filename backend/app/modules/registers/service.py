@@ -47,6 +47,8 @@ from app.modules.team.permissions import can
 
 MAX_REGISTERS = 50
 PAIR_CODE_HOURS = 24
+# Codes printed by OpalPOS for devices that are shipped to the shop.
+SHIPPED_CODE_HOURS = 14 * 24
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
 MAX_SHIFT = timedelta(hours=24)
 CENT = Decimal("0.01")
@@ -67,10 +69,10 @@ def _clean_code(code: str) -> str:
     return "".join(ch for ch in code.upper() if ch.isalnum())
 
 
-def _new_code(register: Register) -> str:
+def issue_code(register: Register, hours: int = PAIR_CODE_HOURS) -> str:
     raw = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
     register.pair_code_hash = _sha(raw)
-    register.pair_code_expires_at = datetime.now(UTC) + timedelta(hours=PAIR_CODE_HOURS)
+    register.pair_code_expires_at = datetime.now(UTC) + timedelta(hours=hours)
     return f"{raw[:4]}-{raw[4:]}"
 
 
@@ -309,7 +311,7 @@ async def create_register(session: AsyncSession, actor: User, data: RegisterIn) 
         business_id=actor.business_id, branch_id=branch.id, name=name, department_id=data.department_id
     )
     session.add(register)
-    code = _new_code(register)
+    code = issue_code(register)
     await session.commit()
     return await _with_code(session, register, code)
 
@@ -368,7 +370,7 @@ async def new_code(session: AsyncSession, actor: User, register_id: uuid.UUID) -
     register = await _register(session, actor, register_id)
     if not register.is_active:
         raise AppError(422, "register_off", "Turn this register on first.")
-    code = _new_code(register)
+    code = issue_code(register)
     await session.commit()
     return await _with_code(session, register, code)
 

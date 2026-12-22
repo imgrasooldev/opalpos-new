@@ -15,6 +15,7 @@ from app.core.errors import AppError
 from app.core.periods import day_bounds
 from app.core.security import create_access_token, hash_password
 from app.core.sorting import apply_sort
+from app.modules.admin import setup
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.admin.schemas import (
@@ -227,6 +228,7 @@ async def create_business(
     if data.slug:
         business.slug = await stores.check_new_slug(session, data.slug, business)
     await session.flush()
+    await setup.first_stores(session, business, data.stores)
     _log(session, admin, business, "created_business", None if data.password else "invite emailed")
     if owner.email and outbox is not None:
         if data.password:

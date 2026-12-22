@@ -32,6 +32,7 @@ import {
   type BusinessRow,
   type Stats,
 } from "../admin-kit";
+import { StoreFields, emptyStore, storeBody, type StoreDraft } from "./stores";
 
 type Status = "" | "active" | "suspended" | "trialing" | "expired";
 
@@ -143,7 +144,7 @@ function BusinessesView() {
             className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
           >
             <Icon name="plus" className="h-4 w-4" />
-            Add business
+            Set up business
           </button>
         )
       }
@@ -407,6 +408,7 @@ function AddBusinessDialog({
   const [password, setPassword] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [slug, setSlug] = useState("");
+  const [stores, setStores] = useState<StoreDraft[]>([emptyStore(1)]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -432,6 +434,7 @@ function AddBusinessDialog({
         timezone: text("timezone"),
         slug: text("slug").toLowerCase() || null,
         password: password || null,
+        stores: stores.map(storeBody),
       },
     );
     setBusy(false);
@@ -457,9 +460,10 @@ function AddBusinessDialog({
         className="dialog-in relative max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
       >
         <div>
-          <h2 className="text-lg font-bold text-navy">Add business</h2>
+          <h2 className="text-lg font-bold text-navy">Set up business</h2>
           <p className="mt-1 text-sm text-muted">
-            The shop starts on the free trial, with a main branch and its owner.
+            The shop starts on the free trial, with its owner, stores and
+            registers. Next you print the pairing codes for its devices.
           </p>
         </div>
         {error && (
@@ -521,6 +525,47 @@ function AddBusinessDialog({
             maxLength={30}
           />
         </div>
+        <div className="space-y-3">
+          <h3 className="text-sm font-bold text-navy">Stores</h3>
+          {stores.map((store, i) => (
+            <div key={i} className="space-y-2 rounded-xl bg-slate-50 p-4">
+              <StoreFields
+                store={store}
+                onChange={(next) =>
+                  setStores((all) => all.map((s, at) => (at === i ? next : s)))
+                }
+              />
+              {stores.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStores((all) => all.filter((_, at) => at !== i))
+                  }
+                  className="text-xs font-semibold text-rose-600 hover:underline"
+                >
+                  Remove store
+                </button>
+              )}
+            </div>
+          ))}
+          {stores.length < 20 && (
+            <button
+              type="button"
+              onClick={() =>
+                setStores((all) => [
+                  ...all,
+                  {
+                    ...emptyStore(all.length + 1),
+                    registers: all[all.length - 1].registers,
+                  },
+                ])
+              }
+              className="text-sm font-semibold text-accent hover:underline"
+            >
+              + Add another store
+            </button>
+          )}
+        </div>
         <label className="block">
           <span className="text-xs font-semibold text-muted">Time zone</span>
           <select
@@ -571,7 +616,7 @@ function AddBusinessDialog({
           >
             Cancel
           </button>
-          <SaveButton busy={busy}>Add business</SaveButton>
+          <SaveButton busy={busy}>Set up business</SaveButton>
         </div>
       </form>
     </div>
