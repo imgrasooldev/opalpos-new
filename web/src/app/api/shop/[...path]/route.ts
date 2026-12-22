@@ -64,7 +64,7 @@ const ALLOWED = [
   /^reports\/sales$/,
   /^sales\/[0-9a-f-]{36}(\/email)?$/,
   /^drawers$/,
-  /^drawers\/[0-9a-f-]{36}$/,
+  /^drawers\/[0-9a-f-]{36}(\/count)?$/,
   /^timecards$/,
   /^timecards\/[0-9a-f-]{36}$/,
   /^subscription$/,

@@ -38,6 +38,14 @@ export type ClockState = {
 };
 
 export type Here = {
+  /** The last drawer here, ended by itself overnight and not counted yet. */
+  uncounted: {
+    id: string;
+    opened_at: string;
+    expected_cash: string | null;
+  } | null;
+  /** The shop's usual starting cash; null = ask. */
+  starting_cash: string | null;
   device: Register;
   allowed_here: boolean;
   can_use_drawer: boolean;
@@ -77,6 +85,8 @@ export type Drawer = {
   closed_at: string | null;
   closed_by: string | null;
   close_approved_by: string | null;
+  /** Ended by itself overnight; counted_cash is null until someone counts it. */
+  auto_closed: boolean;
   counted_cash: string | null;
   difference: string | null;
   note: string | null;

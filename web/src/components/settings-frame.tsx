@@ -140,7 +140,18 @@ export const SECTIONS: {
     label: "Cash drawer",
     icon: "card",
     hint: "Blind count, safe drops",
-    keywords: ["drawer", "cash", "blind", "count", "safe", "drop", "till"],
+    keywords: [
+      "drawer",
+      "cash",
+      "blind",
+      "count",
+      "midnight",
+      "close",
+      "starting",
+      "safe",
+      "drop",
+      "till",
+    ],
   },
   {
     href: "/settings/approvals",
@@ -317,6 +328,10 @@ export type ShopSettings = {
   drawer: {
     blind_count: boolean;
     drop_over: string;
+    auto_close: boolean;
+    /** "HH:MM", 24-hour, in the shop's time zone. */
+    auto_close_at: string;
+    starting_cash: string | null;
   };
   rewards: {
     points_per_dollar: number;

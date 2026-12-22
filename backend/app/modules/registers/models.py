@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Numeric, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -65,6 +65,8 @@ class DrawerSession(IdMixin, TimestampMixin, AdminTempMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     note: Mapped[str | None] = mapped_column(String(500))
+    # Ended by the nightly job, not by a person: counted_cash stays empty until someone counts it.
+    auto_closed: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class DrawerEvent(IdMixin, TimestampMixin, Base):

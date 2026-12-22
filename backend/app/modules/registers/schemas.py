@@ -77,8 +77,21 @@ class JobPick(BaseModel):
     name: str
 
 
+class Uncounted(BaseModel):
+    """The register's last drawer, ended by the nightly job and not counted yet."""
+
+    id: uuid.UUID
+    opened_at: datetime
+    # None with a blind count, for people who can't see it.
+    expected_cash: Decimal | None
+
+
 class Here(BaseModel):
     """What a paired device shows: its register, the drawer, and the person using it."""
+
+    uncounted: Uncounted | None = None
+    # The shop's usual starting cash: the first PIN of the day starts the drawer with it.
+    starting_cash: Decimal | None = None
 
     device: RegisterOut
     allowed_here: bool
@@ -90,6 +103,9 @@ class Here(BaseModel):
 
 class DrawerStart(BaseModel):
     opening_cash: Cash
+    # The count of the last drawer, when the nightly job ended it (Here.uncounted).
+    last_counted: Cash | None = None
+    approver_pin: str | None = Field(default=None, pattern=r"^\d{4}$")
 
 
 class DrawerMove(BaseModel):
@@ -153,6 +169,7 @@ class DrawerOut(BaseModel):
     difference: Decimal | None
     note: str | None
     close_approved_by: str | None = None
+    auto_closed: bool = False
     events: list[DrawerEventOut] = []
 
 

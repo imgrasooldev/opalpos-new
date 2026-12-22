@@ -8,6 +8,7 @@ import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { DRAWER_STARTED, StartDrawer } from "@/components/start-drawer";
 import { money } from "@/lib/catalog";
 import {
   dateTime,
@@ -87,6 +88,11 @@ export default function RegisterPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    window.addEventListener(DRAWER_STARTED, load);
+    return () => window.removeEventListener(DRAWER_STARTED, load);
+  }, [load]);
 
   const [jobId, setJobId] = useState("");
 
@@ -234,7 +240,7 @@ export default function RegisterPage() {
                   <p className="text-xs text-muted">
                     Started {dateTime(drawer.opened_at)}
                     {drawer.opened_by && ` by ${drawer.opened_by}`}. Cash sales
-                    are added here once checkout is on.
+                    are added by themselves.
                   </p>
                   {drawerOk && (
                     <div className="flex flex-wrap gap-2">
@@ -361,7 +367,18 @@ export default function RegisterPage() {
         </div>
       )}
 
-      {dialog && device && (
+      {dialog === "start" && here && (
+        <StartDrawer
+          here={here}
+          onClose={() => setDialog(null)}
+          onStarted={() => {
+            setDialog(null);
+            feedback.toast("Saved");
+            void load();
+          }}
+        />
+      )}
+      {dialog && dialog !== "start" && device && (
         <DrawerDialog
           kind={dialog}
           expected={drawer?.expected_cash ?? null}
@@ -468,7 +485,7 @@ function DrawerDialog({
   onClose,
   onDone,
 }: {
-  kind: Exclude<Dialog, null>;
+  kind: Exclude<Dialog, null | "start">;
   expected: string | null;
   onClose: () => void;
   onDone: (result: Drawer | CountResult | null) => Promise<void>;
@@ -485,7 +502,6 @@ function DrawerDialog({
   }, [onClose]);
 
   const titles = {
-    start: "Start cash drawer",
     pay_in: "Pay in",
     pay_out: "Pay out",
     drop: "Safe drop",
@@ -502,28 +518,23 @@ function DrawerDialog({
     setBusy(true);
     setError(null);
     const result =
-      kind === "start"
-        ? await call("POST", "/api/shop/register/drawer/start", {
-            opening_cash: amount,
+      kind === "end"
+        ? await call<Drawer>("POST", "/api/shop/register/drawer/end", {
+            counted_cash: amount,
+            note: note || null,
+            approver_pin: approverPin,
           })
-        : kind === "end"
-          ? await call<Drawer>("POST", "/api/shop/register/drawer/end", {
+        : kind === "count"
+          ? await call<CountResult>("POST", "/api/shop/register/drawer/count", {
               counted_cash: amount,
               note: note || null,
-              approver_pin: approverPin,
             })
-          : kind === "count"
-            ? await call<CountResult>(
-                "POST",
-                "/api/shop/register/drawer/count",
-                { counted_cash: amount, note: note || null },
-              )
-            : await call("POST", "/api/shop/register/drawer/move", {
-                kind,
-                amount,
-                note: note || null,
-                approver_pin: approverPin,
-              });
+          : await call("POST", "/api/shop/register/drawer/move", {
+              kind,
+              amount,
+              note: note || null,
+              approver_pin: approverPin,
+            });
     setBusy(false);
     if (result.code === "approval_needed") {
       setApproval(result.error);
@@ -565,20 +576,16 @@ function DrawerDialog({
         )}
         <TextInput
           label={
-            kind === "start"
-              ? "Starting cash ($)"
-              : kind === "end" || kind === "count"
-                ? "Cash counted in the drawer ($)"
-                : kind === "drop"
-                  ? "Cash moved to the safe ($)"
-                  : "Amount ($)"
+            kind === "end" || kind === "count"
+              ? "Cash counted in the drawer ($)"
+              : kind === "drop"
+                ? "Cash moved to the safe ($)"
+                : "Amount ($)"
           }
           name="amount"
           max={1000000}
           type="number"
-          min={
-            kind === "start" || kind === "end" || kind === "count" ? 0 : 0.01
-          }
+          min={kind === "end" || kind === "count" ? 0 : 0.01}
           step="0.01"
           required
           autoFocus
@@ -593,25 +600,23 @@ function DrawerDialog({
                   : undefined
           }
         />
-        {kind !== "start" && (
-          <TextInput
-            label={
-              kind === "pay_in" || kind === "pay_out"
-                ? "Reason"
-                : "Note (optional)"
-            }
-            name="note"
-            required={kind === "pay_in" || kind === "pay_out"}
-            maxLength={kind === "end" ? 500 : 200}
-            placeholder={
-              kind === "pay_out"
-                ? "e.g. Ice for the cooler"
-                : kind === "pay_in"
-                  ? "e.g. Change from the bank"
-                  : undefined
-            }
-          />
-        )}
+        <TextInput
+          label={
+            kind === "pay_in" || kind === "pay_out"
+              ? "Reason"
+              : "Note (optional)"
+          }
+          name="note"
+          required={kind === "pay_in" || kind === "pay_out"}
+          maxLength={kind === "end" ? 500 : 200}
+          placeholder={
+            kind === "pay_out"
+              ? "e.g. Ice for the cooler"
+              : kind === "pay_in"
+                ? "e.g. Change from the bank"
+                : undefined
+          }
+        />
         {approval && (
           <div className="space-y-3 rounded-xl bg-amber-50 p-4">
             <p className="flex items-center gap-2 text-sm font-semibold text-amber-800">

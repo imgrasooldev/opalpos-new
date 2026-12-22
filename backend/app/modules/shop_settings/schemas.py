@@ -198,6 +198,12 @@ class DrawerSettings(BaseModel):
     blind_count: bool = False
     # Remind to move cash to the safe (a safe drop) once the drawer holds more than this; 0 = off.
     drop_over: Decimal = Field(default=Decimal(0), ge=0, le=100000, decimal_places=2)
+    # Drawers still open at this time (the shop's time zone) end by themselves, every day.
+    auto_close: bool = True
+    auto_close_at: str = Field(default="00:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    # Cash every drawer starts the day with. Set: the first PIN of the day starts the drawer with it.
+    # None: the register asks for the amount.
+    starting_cash: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=2)
 
 
 # ---------- Reward points (an add-on) ----------

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon } from "@/components/icons";
+import { rememberPinSwitch } from "@/components/start-drawer";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"];
 
@@ -43,6 +44,7 @@ function PinPad({ onClose }: { onClose: () => void }) {
         body: JSON.stringify({ pin: code }),
       });
       if (response.ok) {
+        rememberPinSwitch();
         window.location.reload();
         return;
       }

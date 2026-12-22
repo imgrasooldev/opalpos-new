@@ -16,6 +16,7 @@ import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { Receipt, ReceiptPrintStyle } from "@/components/receipt";
+import { ASK_DRAWER, DRAWER_STARTED } from "@/components/start-drawer";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
 import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
@@ -130,6 +131,11 @@ export default function SellPage() {
       active = false;
     };
   }, [me, canSell, request]);
+
+  useEffect(() => {
+    window.addEventListener(DRAWER_STARTED, loadHere);
+    return () => window.removeEventListener(DRAWER_STARTED, loadHere);
+  }, [loadHere]);
 
   const loadHeld = useCallback(async () => {
     const result = await request<HeldSale[]>("GET", "register/held");
@@ -369,9 +375,13 @@ export default function SellPage() {
               <Icon name="card" className="h-4 w-4 shrink-0" />
               The cash drawer isn&apos;t started, so this register can take card
               only.{" "}
-              <Link href="/registers" className="font-semibold underline">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event(ASK_DRAWER))}
+                className="font-semibold underline"
+              >
                 Start it
-              </Link>
+              </button>
             </p>
           )}
           <ItemSearch branchId={branchId} onPick={add} request={request} />
@@ -1419,6 +1429,9 @@ function PayDialog({
       return;
     }
     setPaid(payments);
+    // Ended overnight while this page stayed open: ask to start today's.
+    if (result.code === "drawer_closed")
+      window.dispatchEvent(new Event(ASK_DRAWER));
     if (
       result.code === "approval_needed" ||
       result.code === "invalid_approval"

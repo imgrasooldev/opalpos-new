@@ -19,6 +19,7 @@ import { Icon } from "@/components/icons";
 import { NotificationBell } from "@/components/notification-bell";
 import { NpsSurvey } from "@/components/nps-survey";
 import { PinSwitch } from "@/components/pin-switch";
+import { DrawerPrompt } from "@/components/start-drawer";
 import { WhatsNewButton } from "@/components/whats-new";
 
 /** The release this tab loaded (git commit); "dev" locally. */
@@ -547,6 +548,9 @@ export function ShopShell({
         <PlanEnded subscription={me.subscription} />
       ) : (
         children
+      )}
+      {me && !me.admin_view && !me.subscription?.blocked && (
+        <DrawerPrompt me={me} active={active} />
       )}
       {me &&
         !me.admin_view &&

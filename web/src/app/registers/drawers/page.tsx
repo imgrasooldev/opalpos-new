@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { SaveButton, TextInput } from "@/components/form-bits";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
@@ -111,6 +112,7 @@ export default function DrawersPage() {
               <option value="">Open and ended</option>
               <option value="open">Open now</option>
               <option value="closed">Ended</option>
+              <option value="uncounted">Not counted</option>
             </select>
             <label className="flex items-center gap-2 text-xs text-muted">
               From
@@ -185,7 +187,9 @@ export default function DrawersPage() {
                         <>
                           <p>{dateTime(d.closed_at)}</p>
                           <p className="text-xs text-muted">
-                            {d.closed_by ?? "—"}
+                            {d.auto_closed
+                              ? "Ended by itself"
+                              : (d.closed_by ?? "—")}
                           </p>
                         </>
                       ) : (
@@ -201,7 +205,13 @@ export default function DrawersPage() {
                       {money(d.expected_cash)}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {money(d.counted_cash)}
+                      {d.closed_at && d.counted_cash === null ? (
+                        <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                          Not counted
+                        </span>
+                      ) : (
+                        money(d.counted_cash)
+                      )}
                     </td>
                     <td
                       className={`px-6 py-3 text-right font-semibold tabular-nums ${d.difference === null ? "text-muted" : differenceTone(d.difference)}`}
@@ -239,7 +249,36 @@ export default function DrawersPage() {
           )}
         </Card>
       )}
-      {open && <DrawerDetail drawer={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <DrawerDetail
+          drawer={open}
+          onClose={() => setOpen(null)}
+          onCount={
+            can(me, "drawer.use")
+              ? async (body) => {
+                  const result = await request<Drawer>(
+                    "POST",
+                    `drawers/${open.id}/count`,
+                    body,
+                  );
+                  if (!result.data) return result.error ?? "Couldn't save.";
+                  const saved = result.data;
+                  setOpen(saved);
+                  setPage(
+                    (now) =>
+                      now && {
+                        ...now,
+                        items: now.items.map((d) =>
+                          d.id === saved.id ? saved : d,
+                        ),
+                      },
+                  );
+                  return null;
+                }
+              : undefined
+          }
+        />
+      )}
     </ShopShell>
   );
 }
@@ -247,10 +286,33 @@ export default function DrawersPage() {
 function DrawerDetail({
   drawer,
   onClose,
+  onCount,
 }: {
   drawer: Drawer;
   onClose: () => void;
+  /** Adds the count to a drawer that ended by itself; returns what went wrong. */
+  onCount?: (body: {
+    counted_cash: string;
+    approver_pin: string | null;
+  }) => Promise<string | null>;
 }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function count(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    if (!onCount) return;
+    setBusy(true);
+    setError(
+      await onCount({
+        counted_cash: String(form.get("counted") ?? ""),
+        approver_pin: String(form.get("approver_pin") ?? "") || null,
+      }),
+    );
+    setBusy(false);
+  }
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
@@ -284,7 +346,9 @@ function DrawerDetail({
           <p className="text-xs text-muted">
             {dateTime(drawer.opened_at)} by {drawer.opened_by ?? "—"}
             {drawer.closed_at
-              ? ` → ${dateTime(drawer.closed_at)} by ${drawer.closed_by ?? "—"}`
+              ? drawer.auto_closed
+                ? ` → ${dateTime(drawer.closed_at)}, ended by itself${drawer.closed_by ? ` · counted by ${drawer.closed_by}` : ""}`
+                : ` → ${dateTime(drawer.closed_at)} by ${drawer.closed_by ?? "—"}`
               : " · still open"}
             {drawer.close_approved_by &&
               ` · difference approved by ${drawer.close_approved_by}`}
@@ -308,6 +372,40 @@ function DrawerDetail({
             </div>
           )}
         </dl>
+        {onCount && drawer.closed_at && drawer.counted_cash === null && (
+          <form
+            onSubmit={count}
+            className="space-y-3 rounded-xl bg-amber-50 p-4"
+          >
+            <p className="text-sm font-semibold text-amber-800">
+              This drawer wasn&apos;t counted.
+            </p>
+            {error && <p className="text-sm text-rose-600">{error}</p>}
+            <TextInput
+              label="Cash counted ($)"
+              name="counted"
+              type="number"
+              min={0}
+              max={1000000}
+              step="0.01"
+              required
+              inputMode="decimal"
+            />
+            {error?.includes("approval") && (
+              <TextInput
+                label="Manager PIN"
+                name="approver_pin"
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]{4}"
+                maxLength={4}
+                required
+                autoComplete="off"
+              />
+            )}
+            <SaveButton busy={busy}>Save count</SaveButton>
+          </form>
+        )}
         {drawer.note && (
           <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-navy">
             {drawer.note}

@@ -42,6 +42,45 @@ export default function CashDrawerSettingsPage() {
         </div>
       </Card>
 
+      <Card title="Every day">
+        {!d ? (
+          <div className="h-24 animate-pulse rounded-xl bg-slate-100" />
+        ) : (
+          <div className="space-y-4 py-2">
+            <Toggle
+              label="End drawers by themselves every night"
+              description="A drawer nobody ended is ended for you. Its cash is counted the next day, or by a manager in Cash drawers."
+              checked={d.auto_close}
+              disabled={locked}
+              onChange={(auto_close) => set({ auto_close })}
+            />
+            <div className="grid max-w-xl gap-4 sm:grid-cols-2">
+              <TextInput
+                label="End them at"
+                type="time"
+                value={d.auto_close_at}
+                disabled={locked || !d.auto_close}
+                onChange={(e) =>
+                  e.target.value && set({ auto_close_at: e.target.value })
+                }
+                hint="In your shop's time zone. Open past midnight? Pick a time after you close, e.g. 3:00 AM."
+              />
+              <TextInput
+                label="Starting cash ($)"
+                type="number"
+                min={0}
+                step="0.01"
+                placeholder="Ask every time"
+                value={d.starting_cash ?? ""}
+                disabled={locked}
+                onChange={(e) => set({ starting_cash: e.target.value || null })}
+                hint="The first PIN of the day starts the drawer with this amount. Empty = the cashier types it."
+              />
+            </div>
+          </div>
+        )}
+      </Card>
+
       <Card title="Counting">
         {!d ? (
           <div className="h-24 animate-pulse rounded-xl bg-slate-100" />

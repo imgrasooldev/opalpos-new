@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
+from app.core.periods import zone as shop_zone
 from app.modules.auth.logins import device_of
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
@@ -40,6 +41,7 @@ from app.modules.registers.schemas import (
     TimeEntryOut,
     TimeEntryPage,
     TimeEntryUpdate,
+    Uncounted,
 )
 from app.modules.shop_settings.schemas import DrawerSettings
 from app.modules.staff.jobs import choices_for
@@ -459,7 +461,10 @@ async def here(
     if user_agent:
         register.browser = device_of(user_agent)[:60]
     await session.commit()
+    rules = await drawer_rules(session, user.business_id)
     return Here(
+        uncounted=await _uncounted_out(session, user, register),
+        starting_cash=rules.starting_cash,
         device=(await _register_rows(session, [register], user))[0],
         allowed_here=await works_at(session, user, register.branch_id),
         can_use_drawer=await can(session, user, "drawer.use"),
@@ -481,6 +486,8 @@ async def start_drawer(session: AsyncSession, user: User, token: str | None, dat
     register = await _for_drawer(session, user, token)
     if await _open_session(session, register.id):
         raise AppError(409, "drawer_open", "This register's drawer is already started.")
+    if data.last_counted is not None and (last := await _uncounted(session, register.id)):
+        await _finish_count(session, user, register, last, data.last_counted, data.approver_pin)
     session.add(
         DrawerSession(
             business_id=user.business_id,
@@ -571,11 +578,38 @@ def money_text(value: Decimal) -> str:
     return f"{sign}${abs(value):,.2f}"
 
 
-async def end_drawer(session: AsyncSession, user: User, token: str | None, data: DrawerEnd) -> DrawerOut:
-    register = await _for_drawer(session, user, token)
-    drawer = await _open_session(session, register.id)
-    if drawer is None:
-        raise AppError(409, "drawer_closed", "This register's drawer isn't started.")
+async def _uncounted(session: AsyncSession, register_id: uuid.UUID) -> DrawerSession | None:
+    last: DrawerSession | None = await session.scalar(
+        select(DrawerSession)
+        .where(DrawerSession.register_id == register_id)
+        .order_by(DrawerSession.opened_at.desc())
+        .limit(1)
+    )
+    if last is None or last.closed_at is None or last.counted_cash is not None:
+        return None
+    return last
+
+
+async def _uncounted_out(session: AsyncSession, user: User, register: Register) -> Uncounted | None:
+    last = await _uncounted(session, register.id)
+    if last is None:
+        return None
+    return Uncounted(
+        id=last.id,
+        opened_at=_as_utc(last.opened_at),
+        expected_cash=None if await _blind(session, user) else last.expected_cash,
+    )
+
+
+async def _finish_count(
+    session: AsyncSession,
+    user: User,
+    register: Register,
+    drawer: DrawerSession,
+    counted: Decimal,
+    pin: str | None,
+) -> None:
+    """Close the books on a drawer: what it should hold, what was counted, who counted it."""
     expected = _expected(drawer, (await _moves(session, [drawer.id])).get(drawer.id, ZERO))
     rules = await approval.settings_of(session, user.business_id)
     blind = await _blind(session, user)
@@ -583,20 +617,102 @@ async def end_drawer(session: AsyncSession, user: User, token: str | None, data:
         session,
         user,
         register,
-        needed=rules.cash_difference and abs(data.counted_cash - expected) > rules.cash_difference_over,
-        pin=data.approver_pin,
+        needed=rules.cash_difference and abs(counted - expected) > rules.cash_difference_over,
+        pin=pin,
         # A blind count doesn't tell the cashier how far off they are.
-        what="This count" if blind else f"A cash difference of {money_text(data.counted_cash - expected)}",
+        what="This count" if blind else f"A cash difference of {money_text(counted - expected)}",
     )
     drawer.expected_cash = expected
-    drawer.counted_cash = data.counted_cash
-    drawer.closed_at = datetime.now(UTC)
+    drawer.counted_cash = counted
     drawer.closed_by_id = user.id
+
+
+async def count_closed(
+    session: AsyncSession, actor: User, drawer_id: uuid.UUID, data: DrawerEnd
+) -> DrawerOut:
+    """Back office: add the count to a drawer the nightly job ended."""
+    drawer = await session.get(DrawerSession, drawer_id)
+    if drawer is None or drawer.business_id != actor.business_id:
+        raise AppError(404, "not_found", "Cash drawer not found.")
+    if not await can(session, actor, "drawer.use"):
+        raise AppError(403, "forbidden", "You don't have permission to use the cash drawer.")
+    if not await works_at(session, actor, drawer.branch_id):
+        raise AppError(403, "not_this_location", "You aren't set up to work at this location.")
+    if drawer.closed_at is None:
+        raise AppError(409, "drawer_open", "This drawer is still open. End it on its register.")
+    if drawer.counted_cash is not None:
+        raise AppError(409, "already_counted", "This drawer is already counted.")
+    register = await _register(session, actor, drawer.register_id)
+    await _finish_count(session, actor, register, drawer, data.counted_cash, data.approver_pin)
+    drawer.note = (data.note or "").strip() or drawer.note
+    await session.commit()
+    return await drawer_detail(session, actor, drawer.id)
+
+
+def _last_cutoff(now: datetime, timezone: str, at: str) -> datetime:
+    """The latest time drawers had to end, in UTC. `at` is "HH:MM" in the shop's time zone."""
+    zone = shop_zone(timezone)
+    local = now.astimezone(zone)
+    cutoff = datetime.combine(local.date(), time.fromisoformat(at), zone)
+    if cutoff > local:
+        cutoff = datetime.combine(local.date() - timedelta(days=1), time.fromisoformat(at), zone)
+    return cutoff.astimezone(UTC)
+
+
+async def close_overnight(session: AsyncSession, now: datetime | None = None) -> str:
+    """End drawers left open past the shop's closing time (midnight unless they changed it).
+
+    Runs every few minutes, so each time zone gets its own midnight and a missed run catches up.
+    The cash isn't counted: that is done at the next start, or by a manager in Cash drawers."""
+    now = now or datetime.now(UTC)
+    shops = (
+        await session.execute(
+            select(Business.id, Business.timezone).where(
+                Business.id.in_(
+                    select(DrawerSession.business_id).where(DrawerSession.open_register_id.is_not(None))
+                )
+            )
+        )
+    ).all()
+    closed = 0
+    for business_id, timezone in shops:
+        rules = await drawer_rules(session, business_id)
+        if not rules.auto_close:
+            continue
+        drawers = list(
+            await session.scalars(
+                select(DrawerSession)
+                .where(
+                    DrawerSession.business_id == business_id,
+                    DrawerSession.open_register_id.is_not(None),
+                    DrawerSession.opened_at < _last_cutoff(now, timezone, rules.auto_close_at),
+                )
+                .with_for_update(skip_locked=True)
+            )
+        )
+        moves = await _moves(session, [d.id for d in drawers])
+        for drawer in drawers:
+            drawer.expected_cash = _expected(drawer, moves.get(drawer.id, ZERO))
+            drawer.closed_at = now
+            drawer.open_register_id = None
+            drawer.auto_closed = True
+        closed += len(drawers)
+        await session.commit()
+    return f"Ended {closed} drawers"
+
+
+async def end_drawer(session: AsyncSession, user: User, token: str | None, data: DrawerEnd) -> DrawerOut:
+    register = await _for_drawer(session, user, token)
+    drawer = await _open_session(session, register.id)
+    if drawer is None:
+        raise AppError(409, "drawer_closed", "This register's drawer isn't started.")
+    await _finish_count(session, user, register, drawer, data.counted_cash, data.approver_pin)
+    drawer.closed_at = datetime.now(UTC)
     drawer.open_register_id = None
     drawer.note = (data.note or "").strip() or None
     await session.commit()
     out = await drawer_detail(session, user, drawer.id)
-    if blind:
+    if await _blind(session, user):
         out.expected_cash = None
         out.difference = None
         for event in out.events:
@@ -700,6 +816,7 @@ def _drawer_out(
         difference=(d.counted_cash - expected).quantize(CENT) if d.counted_cash is not None else None,
         note=d.note,
         close_approved_by=names.get(d.close_approved_by_id) if d.close_approved_by_id else None,
+        auto_closed=d.auto_closed,
     )
 
 
@@ -747,6 +864,8 @@ async def list_drawers(
         query = query.where(DrawerSession.closed_at.is_(None))
     elif status == "closed":
         query = query.where(DrawerSession.closed_at.is_not(None))
+    elif status == "uncounted":
+        query = query.where(DrawerSession.closed_at.is_not(None), DrawerSession.counted_cash.is_(None))
     if date_from:
         query = query.where(
             DrawerSession.opened_at >= await _day_bounds(session, actor.business_id, date_from, False)

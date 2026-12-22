@@ -106,3 +106,9 @@ def staff_transfers() -> str:
 def stock_alerts() -> str:
     """Bells for items that ran out; the morning stock summary (low, out, expiring) per location."""
     return asyncio.run(jobs.run_recorded("stock_alerts", jobs.stock_alerts))
+
+
+@celery_app.task
+def close_drawers() -> str:
+    """Cash drawers still open past the shop's closing time (midnight by default) end by themselves."""
+    return asyncio.run(jobs.run_recorded("close_drawers", jobs.close_drawers))

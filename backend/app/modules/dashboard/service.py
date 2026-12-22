@@ -187,7 +187,8 @@ async def shop_dashboard(
         for closed_at, expected, counted in sessions:
             if closed_at is None:
                 continue
-            gap = (counted or Decimal(0)) - (expected or Decimal(0))
+            # Ended overnight and not counted yet: no difference to show.
+            gap = Decimal(0) if counted is None else counted - (expected or Decimal(0))
             d = day(closed_at)
             if (i := period.bucket(d)) is not None:
                 diff[i] = diff.get(i, Decimal(0)) + gap

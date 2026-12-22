@@ -25,6 +25,7 @@ JOBS: dict[str, tuple[str, int]] = {
     "privacy_tasks": ("Privacy: old survey answers and requests, due-date reminders", 86400),
     "staff_transfers": ("Make staff transfers whose date has come", 3600),
     "stock_alerts": ("Stock alerts: ran out, low, expiring (morning summary)", 3600),
+    "close_drawers": ("End cash drawers left open overnight", 300),
 }
 ERROR_KEEP_DAYS = 30
 
@@ -168,3 +169,9 @@ async def stock_alerts(session: AsyncSession) -> str:
     from app.modules.inventory.alerts import run
 
     return await run(session)
+
+
+async def close_drawers(session: AsyncSession) -> str:
+    from app.modules.registers.service import close_overnight
+
+    return await close_overnight(session)

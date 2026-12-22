@@ -141,7 +141,7 @@ async def list_drawers(
     session: SessionDep,
     branch_id: uuid.UUID | None = None,
     register_id: uuid.UUID | None = None,
-    status: Literal["open", "closed"] | None = None,
+    status: Literal["open", "closed", "uncounted"] | None = None,
     date_from: SafeDate = None,
     date_to: SafeDate = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
@@ -163,6 +163,12 @@ async def list_drawers(
 @router.get("/drawers/{drawer_id}", response_model=DrawerOut)
 async def drawer_detail(drawer_id: uuid.UUID, user: View, session: SessionDep) -> DrawerOut:
     return await service.drawer_detail(session, user, drawer_id)
+
+
+@router.post("/drawers/{drawer_id}/count", response_model=DrawerOut)
+async def count_closed(drawer_id: uuid.UUID, data: DrawerEnd, user: View, session: SessionDep) -> DrawerOut:
+    """Add the count to a drawer that ended by itself overnight."""
+    return await service.count_closed(session, user, drawer_id, data)
 
 
 @router.get("/timecards", response_model=TimeEntryPage)
