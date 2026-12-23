@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { count } from "@/components/catalog-list";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { qty, REASONS, type Location, type Page } from "@/lib/catalog";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
 type Movement = {
   id: string;
@@ -25,7 +26,18 @@ type Movement = {
   user: string | null;
 };
 
-const PAGE_SIZE = 50;
+const COLUMNS: ExportColumn<Movement>[] = [
+  ["When", (r) => stamp(r.created_at)],
+  ["Product", (r) => r.product_name],
+  ["Variant", (r) => r.variant_name],
+  ["SKU", (r) => r.sku],
+  ["Location", (r) => r.location],
+  ["Reason", (r) => REASONS[r.reason] ?? r.reason],
+  ["Change", (r) => num(r.change)],
+  ["After", (r) => num(r.quantity_after)],
+  ["Note", (r) => r.note],
+  ["By", (r) => r.user],
+];
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
 const WHEN = new Intl.DateTimeFormat("en-US", {
@@ -49,6 +61,9 @@ function History() {
   const [branch, setBranch] = useState("");
   const [reason, setReason] = useState("");
   const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("stock-history", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [page, setPage] = useState<Page<Movement> | null>(null);
   const canView = can(me, "inventory.view");
 
@@ -64,26 +79,22 @@ function History() {
     let live = true;
     const p = new URLSearchParams({
       page: String(pageNo),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (branch) p.set("branch_id", branch);
     if (reason) p.set("reason", reason);
     if (variantId) p.set("variant_id", variantId);
-    request<Page<Movement>>("GET", `inventory/history?${p}`).then(
-      ({ data }) => {
-        if (live)
-          setPage(
-            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
-          );
-      },
-    );
+    source.current = `inventory/history?${p}`;
+    request<Page<Movement>>("GET", source.current).then(({ data }) => {
+      if (live)
+        setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+    });
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, reason, pageNo, variantId]);
+  }, [me, canView, request, branch, reason, pageNo, pageSize, variantId]);
 
   const rows = page?.items ?? [];
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
 
   return (
     <ShopShell
@@ -228,30 +239,18 @@ function History() {
             </table>
           </div>
           {page && (
-            <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-              <p className="text-muted">{count(page.total, "change")}</p>
-              {pages > 1 && (
-                <div className="flex items-center gap-2">
-                  <span className="text-muted">
-                    Page {pageNo} of {pages}
-                  </span>
-                  <button
-                    disabled={pageNo <= 1}
-                    onClick={() => setPageNo(pageNo - 1)}
-                    className="h-9 rounded-xl px-3 font-semibold text-navy ring-1 ring-slate-200 disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    disabled={pageNo >= pages}
-                    onClick={() => setPageNo(pageNo + 1)}
-                    className="h-9 rounded-xl px-3 font-semibold text-navy ring-1 ring-slate-200 disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </div>
+            <TablePager
+              page={pageNo}
+              pageSize={pageSize}
+              total={page.total}
+              onPage={setPageNo}
+              onPageSize={setPageSize}
+              exportAs={{
+                name: "stock-history",
+                columns: COLUMNS,
+                rows: () => allShopRows<Movement>(request, source.current),
+              }}
+            />
           )}
         </Card>
       )}

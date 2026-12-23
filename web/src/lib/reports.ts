@@ -77,27 +77,3 @@ export function hourLabel(hour: number) {
   const h = hour % 12 || 12;
   return `${h} ${hour < 12 ? "AM" : "PM"}`;
 }
-
-/** Download rows as a CSV file (Excel opens it). */
-export function downloadCsv(name: string, rows: (string | number)[][]) {
-  const text = rows
-    .map((row) =>
-      row
-        .map((cell) => {
-          const value = String(cell ?? "");
-          return /[",\n]/.test(value)
-            ? `"${value.replace(/"/g, '""')}"`
-            : value;
-        })
-        .join(","),
-    )
-    .join("\r\n");
-  const url = URL.createObjectURL(
-    new Blob([`\uFEFF${text}`], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}

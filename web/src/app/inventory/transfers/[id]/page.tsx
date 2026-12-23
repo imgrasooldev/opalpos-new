@@ -5,6 +5,12 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  ALL_ROWS,
+  exportOf,
+  TablePager,
+  useLocalPages,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SelectInput, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -23,6 +29,7 @@ import {
 } from "@/components/stock-docs";
 import { itemName, qty, type Location } from "@/lib/catalog";
 import { TRANSFER_STATUS, when, type Transfer } from "@/lib/stock-docs";
+import { num } from "@/lib/export";
 
 type Line = {
   variant_id: string;
@@ -71,6 +78,7 @@ function TransferView() {
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
+  const list = useLocalPages("transfer-lines", lines, "", ALL_ROWS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canView = can(me, "inventory.view");
@@ -382,7 +390,7 @@ function TransferView() {
                       </td>
                     </tr>
                   )}
-                  {lines.map((l) => {
+                  {list.rows?.map((l) => {
                     const over =
                       editing && Number(l.quantity || 0) > l.available;
                     const short =
@@ -478,6 +486,19 @@ function TransferView() {
                 {qty(editing ? totalUnits : transfer?.units)} units
               </div>
             )}
+            <TablePager
+              {...list.pager}
+              exportAs={exportOf<Line>(
+                `transfer-${transfer?.number ?? "new"}`,
+                [
+                  ["Item", (l) => l.name],
+                  ["SKU", (l) => l.sku],
+                  ["Sent", (l) => num(editing ? l.quantity : l.sent)],
+                  ["Received", (l) => num(l.got)],
+                ],
+                () => lines,
+              )}
+            />
           </Card>
 
           {canEdit && (

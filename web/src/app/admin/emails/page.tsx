@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import { SortTh, TablePager } from "@/components/data-table";
+import {
+  allRows,
+  SortTh,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 
 import { AdminShell, sendAdmin, timeAgo, useAdmin } from "../admin-kit";
 import { SmsPanel, TemplatesPanel } from "../email-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Status = "sent" | "failed" | "not_sent";
 
@@ -45,6 +51,14 @@ const STATUS: Record<Status, [string, string]> = {
 const selectClass =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
 
+const COLUMNS: ExportColumn<EmailRow>[] = [
+  ["When", (e) => stamp(e.created_at)],
+  ["To", (e) => e.to],
+  ["Subject", (e) => e.subject],
+  ["Status", (e) => STATUS[e.status][0]],
+  ["Error", (e) => e.error],
+];
+
 export default function EmailsPage() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
@@ -52,6 +66,9 @@ export default function EmailsPage() {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("emails", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [sort, setSort] = useState("-when");
   const [data, setData] = useState<EmailPage | null>(null);
   const [version, setVersion] = useState(0);
@@ -68,16 +85,21 @@ export default function EmailsPage() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page), sort });
+    const query = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+      sort,
+    });
     if (status) query.set("status", status);
     if (q.trim()) query.set("q", q.trim());
-    getJson<EmailPage>(`emails?${query}`).then((result) => {
+    source.current = `emails?${query}`;
+    getJson<EmailPage>(source.current).then((result) => {
       if (active) setData(result);
     });
     return () => {
       active = false;
     };
-  }, [status, q, page, sort, version, getJson]);
+  }, [status, q, page, pageSize, sort, version, getJson]);
 
   function sortBy(next: string) {
     setSort(next);
@@ -342,9 +364,15 @@ export default function EmailsPage() {
             {data && (
               <TablePager
                 page={page}
-                pageSize={50}
+                pageSize={pageSize}
                 total={data.total}
                 onPage={setPage}
+                onPageSize={setPageSize}
+                exportAs={{
+                  name: "emails",
+                  columns: COLUMNS,
+                  rows: () => allRows<EmailRow>(getJson, source.current),
+                }}
               />
             )}
           </Card>

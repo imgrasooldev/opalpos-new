@@ -250,13 +250,12 @@ async def shop_features(session: AsyncSession, business_id: uuid.UUID) -> list[s
 
 # Audit log
 
-PAGE_SIZE = 50
-
 
 async def audit_log(
     session: AsyncSession,
     *,
     page: int = 1,
+    page_size: int = 50,
     admin_id: uuid.UUID | None = None,
     action: str | None = None,
     business_id: uuid.UUID | None = None,
@@ -304,8 +303,8 @@ async def audit_log(
             "-when",
             AdminAction.id,
         )
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     )
     actions = await session.scalars(select(AdminAction.action).distinct().order_by(AdminAction.action))
     admins = await session.execute(select(PlatformAdmin.id, PlatformAdmin.name).order_by(PlatformAdmin.name))
@@ -313,7 +312,7 @@ async def audit_log(
         items=[AuditEntry.model_validate(item) for item in items],
         total=total,
         page=page,
-        pages=max(1, math.ceil(total / PAGE_SIZE)),
+        pages=max(1, math.ceil(total / page_size)),
         actions=list(actions),
         admins=[ShopRef(id=admin_id_, name=name) for admin_id_, name in admins],
     )

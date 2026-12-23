@@ -298,10 +298,11 @@ async def shop_health(
     level: Literal["high", "medium", "healthy"] | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     page: Annotated[int, Query(ge=1)] = 1,
+    page_size: PageSizeParam = 50,
     sort: SortParam = None,
 ) -> health.HealthPage:
     """Trialing and paying shops by health score (0-100), worst first, with the reasons."""
-    return await health.health_page(session, level=level, q=q, page=page, sort=sort)
+    return await health.health_page(session, level=level, q=q, page=page, page_size=page_size, sort=sort)
 
 
 @router.get("/auth/me", response_model=AdminOut)

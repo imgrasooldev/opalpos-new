@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
 import {
+  exportOf,
   SearchBox,
   SortSelect,
   TablePager,
@@ -21,6 +22,7 @@ import {
   useAdmin,
   type AdminRole,
 } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Member = {
   id: string;
@@ -38,6 +40,16 @@ const ROLE_HELP: Record<AdminRole, string> = {
   support: "Edit shops, reset passwords, open as owner",
   billing: "Plans, trials and subscriptions; view only for shops",
 };
+
+const COLUMNS: ExportColumn<Member>[] = [
+  ["Name", (m) => m.name],
+  ["Email", (m) => m.email],
+  ["Role", (m) => ROLE_LABELS[m.role]],
+  ["Active", (m) => m.is_active],
+  ["2-step login", (m) => m.totp_enabled],
+  ["Last login", (m) => stamp(m.last_login_at)],
+  ["Added", (m) => stamp(m.created_at)],
+];
 
 export default function AdminTeamPage() {
   const { admin, getJson, logout } = useAdmin();
@@ -291,6 +303,7 @@ export default function AdminTeamPage() {
               onPageSize={list.setPageSize}
               total={list.data.total}
               onPage={list.setPage}
+              exportAs={exportOf("admin-team", COLUMNS, list.all)}
             />
           )}
         </Card>

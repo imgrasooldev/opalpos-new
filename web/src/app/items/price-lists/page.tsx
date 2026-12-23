@@ -25,6 +25,7 @@ export default function PriceListsPage() {
           label: "Items priced",
           className: "text-right tabular-nums",
           render: (row) => count(row.items, "variant"),
+          value: (row) => row.items,
         },
         {
           label: "Used at",

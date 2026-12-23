@@ -21,6 +21,7 @@ export default function GroupsPage() {
           label: "Customers",
           className: "text-right tabular-nums",
           render: (row) => count(row.members, "customer"),
+          value: (row) => row.members,
         },
       ]}
       deleteMessage={(row) =>

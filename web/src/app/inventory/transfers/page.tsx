@@ -1,17 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
-import { Badge, FILTER, HEAD, Pager, PRIMARY } from "@/components/stock-docs";
+import { Badge, FILTER, HEAD, PRIMARY } from "@/components/stock-docs";
 import { qty, type Location, type Page } from "@/lib/catalog";
 import { TRANSFER_STATUS, when, type Transfer } from "@/lib/stock-docs";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
+const COLUMNS: ExportColumn<Transfer>[] = [
+  ["Transfer", (t) => t.number],
+  ["From", (t) => t.from_name],
+  ["To", (t) => t.to_name],
+  ["Units", (t) => num(t.units)],
+  ["Received", (t) => num(t.received_units)],
+  ["Status", (t) => TRANSFER_STATUS[t.status][0]],
+  ["Created", (t) => stamp(t.created_at)],
+  ["Created by", (t) => t.created_by],
+  ["Sent", (t) => stamp(t.sent_at)],
+  ["Received on", (t) => stamp(t.received_at)],
+  ["Note", (t) => t.note],
+];
 
 export default function TransfersPage() {
   const shop = useShop();
@@ -20,6 +34,9 @@ export default function TransfersPage() {
   const [branch, setBranch] = useState("");
   const [status, setStatus] = useState("");
   const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("transfers", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [page, setPage] = useState<Page<Transfer> | null>(null);
   const canView = can(me, "inventory.view");
   const canEdit = can(me, "inventory.transfer");
@@ -36,22 +53,19 @@ export default function TransfersPage() {
     let live = true;
     const p = new URLSearchParams({
       page: String(pageNo),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (branch) p.set("branch_id", branch);
     if (status) p.set("status", status);
-    request<Page<Transfer>>("GET", `inventory/transfers?${p}`).then(
-      ({ data }) => {
-        if (live)
-          setPage(
-            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
-          );
-      },
-    );
+    source.current = `inventory/transfers?${p}`;
+    request<Page<Transfer>>("GET", source.current).then(({ data }) => {
+      if (live)
+        setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+    });
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, status, pageNo]);
+  }, [me, canView, request, branch, status, pageNo, pageSize]);
 
   const rows = page?.items ?? [];
   const tooFew = locations.filter((l) => l.is_active).length < 2;
@@ -190,12 +204,17 @@ export default function TransfersPage() {
             </table>
           </div>
           {page && (
-            <Pager
+            <TablePager
+              page={pageNo}
+              pageSize={pageSize}
               total={page.total}
-              pageNo={pageNo}
-              pageSize={PAGE_SIZE}
-              noun="transfer"
               onPage={setPageNo}
+              onPageSize={setPageSize}
+              exportAs={{
+                name: "transfers",
+                columns: COLUMNS,
+                rows: () => allShopRows<Transfer>(request, source.current),
+              }}
             />
           )}
         </Card>

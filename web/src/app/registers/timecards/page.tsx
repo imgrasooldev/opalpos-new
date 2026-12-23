@@ -6,10 +6,12 @@ import { createPortal } from "react-dom";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
 import { dateTime, localInput, type TimeEntry } from "@/lib/registers";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
 type Option = { id: string; name: string };
 type Page = {
@@ -74,6 +76,13 @@ export default function TimecardsPage() {
       active = false;
     };
   }, [request, me, allowed, userId, branchId, from, to, version]);
+
+  const list = useLocalPages(
+    "timecards",
+    page?.items,
+    [userId, branchId, from, to].join("|"),
+    50,
+  );
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -202,7 +211,7 @@ export default function TimecardsPage() {
                     </td>
                   </tr>
                 )}
-                {page?.items.map((e) => (
+                {list.rows?.map((e) => (
                   <tr key={e.id}>
                     <td className="px-6 py-3 font-semibold text-navy">
                       {e.user_name}
@@ -267,6 +276,28 @@ export default function TimecardsPage() {
               </tbody>
             </table>
           </div>
+          <TablePager
+            {...list.pager}
+            exportAs={exportOf(
+              "timecards",
+              [
+                ["Person", (e: TimeEntry) => e.user_name],
+                ["Location", (e) => e.branch_name],
+                ["Clock in", (e) => stamp(e.clock_in)],
+                ["Clock out", (e) => stamp(e.clock_out)],
+                ["Job", (e) => e.job_name],
+                ["Hours", (e) => num(e.hours)],
+                ...(showPay
+                  ? ([
+                      ["Hourly rate", (e) => num(e.hourly_rate)],
+                      ["Pay", (e) => num(e.pay)],
+                    ] as ExportColumn<TimeEntry>[])
+                  : []),
+                ["Note", (e) => e.note],
+              ],
+              () => page?.items ?? null,
+            )}
+          />
         </Card>
       )}
       {editing && (

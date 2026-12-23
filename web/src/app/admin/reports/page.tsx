@@ -19,8 +19,10 @@ import {
   type DateRange,
 } from "@/components/date-range-picker";
 import { Icon } from "@/components/icons";
+import { dollarsOf } from "@/lib/export";
 
 import { AdminShell, canBill, formatMoney, useAdmin } from "../admin-kit";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 
 type Month = {
   month: string;
@@ -99,6 +101,8 @@ export default function ReportsPage() {
     };
   }, [getJson, rangeQuery]);
 
+  const months = report ? [...report.months].reverse() : null;
+  const list = useLocalPages("report-months", months);
   const s = report?.summary;
   const lastMonth = s?.last_month ? monthName(s.last_month) : "last month";
 
@@ -347,7 +351,7 @@ export default function ReportsPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {[...(report?.months ?? [])].reverse().map((m) => (
+                    {list.rows?.map((m) => (
                       <tr key={m.month} className="text-navy">
                         <td className="px-6 py-3 font-semibold">
                           {monthName(m.month, true)}
@@ -390,6 +394,28 @@ export default function ReportsPage() {
                   </tbody>
                 </table>
               </div>
+              <TablePager
+                {...list.pager}
+                exportAs={exportOf<Month>(
+                  "monthly-report",
+                  [
+                    ["Month", (m) => m.month],
+                    ["Start", (m) => dollarsOf(m.mrr_start_cents)],
+                    [
+                      "New",
+                      (m) => dollarsOf(m.new_cents + m.reactivation_cents),
+                    ],
+                    ["Upgrades", (m) => dollarsOf(m.expansion_cents)],
+                    ["Downgrades", (m) => dollarsOf(-m.contraction_cents)],
+                    ["Churned", (m) => dollarsOf(-m.churned_cents)],
+                    ["End", (m) => dollarsOf(m.mrr_end_cents)],
+                    ["Sign-ups", (m) => m.signups],
+                    ["Conversion", (m) => percent(m.conversion_rate)],
+                    ["Churn", (m) => percent(m.churn_rate)],
+                  ],
+                  () => months,
+                )}
+              />
             </Card>
 
             <Card title="MRR by plan" subtitle="Paying shops only">

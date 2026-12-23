@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Query, status
 
 from app.core.errors import AppError
-from app.core.sorting import SortParam
+from app.core.sorting import PageSizeParam, SortParam
 from app.modules.admin.deps import BillingAdmin, SuperAdmin
 from app.modules.auth.deps import SessionDep
 from app.modules.billing import discounts, invoices
@@ -37,13 +37,14 @@ async def list_invoices(
     _: BillingAdmin,
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
+    page_size: PageSizeParam = 50,
     status: Literal["open", "overdue", "paid", "void"] | None = None,
     business_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     sort: SortParam = None,
 ) -> InvoicePage:
     return await invoices.list_invoices(
-        session, page=page, status=status, business_id=business_id, q=q, sort=sort
+        session, page=page, page_size=page_size, status=status, business_id=business_id, q=q, sort=sort
     )
 
 
@@ -69,11 +70,14 @@ async def list_payments(
     _: BillingAdmin,
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
+    page_size: PageSizeParam = 50,
     business_id: uuid.UUID | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     sort: SortParam = None,
 ) -> PaymentPage:
-    return await invoices.list_payments(session, page=page, business_id=business_id, q=q, sort=sort)
+    return await invoices.list_payments(
+        session, page=page, page_size=page_size, business_id=business_id, q=q, sort=sort
+    )
 
 
 @router.post("/payments", response_model=PaymentOut, status_code=status.HTTP_201_CREATED)

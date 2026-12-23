@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 
 import { timeAgo } from "./admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 export type LoginRow = {
   id: string;
@@ -36,7 +37,7 @@ const METHOD: Record<string, string> = {
   code: "2-step code",
 };
 
-function stamp(iso: string) {
+function moment(iso: string) {
   return new Date(iso).toLocaleString("en-US", {
     month: "short",
     day: "numeric",
@@ -78,7 +79,7 @@ export function LoginTable({ rows }: { rows: LoginRow[] | null }) {
             <tr key={row.id} className="align-top">
               <td className="whitespace-nowrap px-6 py-3 text-muted">
                 <span title={new Date(row.created_at).toLocaleString()}>
-                  {stamp(row.created_at)}
+                  {moment(row.created_at)}
                 </span>
                 <p className="text-xs text-slate-400">
                   {timeAgo(row.created_at)}
@@ -120,6 +121,17 @@ export function LoginTable({ rows }: { rows: LoginRow[] | null }) {
   );
 }
 
+const COLUMNS: ExportColumn<LoginRow>[] = [
+  ["When", (r) => stamp(r.created_at)],
+  ["Who", (r) => r.user_name ?? r.login],
+  ["Login", (r) => r.login],
+  ["Method", (r) => METHOD[r.method] ?? r.method],
+  ["Result", (r) => (r.success ? "Logged in" : "Failed")],
+  ["Reason", (r) => r.reason_text],
+  ["Device", (r) => r.device],
+  ["Address", (r) => r.ip],
+];
+
 /** Business page: every try to log in to this shop, kept 180 days. */
 export function ShopLoginHistory({
   businessId,
@@ -130,6 +142,8 @@ export function ShopLoginHistory({
 }) {
   const [result, setResult] = useState<"" | "failed">("");
   const [page, setPage] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("shop-logins", 10);
   const [data, setData] = useState<LoginPage | null>(null);
 
@@ -140,9 +154,8 @@ export function ShopLoginHistory({
       page_size: String(pageSize),
     });
     if (result) query.set("result", result);
-    getJson<LoginPage>(`businesses/${businessId}/logins?${query}`).then(
-      (p) => active && setData(p),
-    );
+    source.current = `businesses/${businessId}/logins?${query}`;
+    getJson<LoginPage>(source.current).then((p) => active && setData(p));
     return () => {
       active = false;
     };
@@ -191,6 +204,11 @@ export function ShopLoginHistory({
           total={data.total}
           onPage={setPage}
           onPageSize={setPageSize}
+          exportAs={{
+            name: "login-history",
+            columns: COLUMNS,
+            rows: () => allRows<LoginRow>(getJson, source.current),
+          }}
         />
       )}
     </Card>

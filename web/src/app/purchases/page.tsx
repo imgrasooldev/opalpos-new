@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SelectInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -14,7 +15,6 @@ import {
   Badge,
   FILTER,
   HEAD,
-  Pager,
   PRIMARY,
   SECONDARY,
 } from "@/components/stock-docs";
@@ -26,8 +26,21 @@ import {
   type ReorderResult,
   type Supplier,
 } from "@/lib/stock-docs";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
+const COLUMNS: ExportColumn<PurchaseOrder>[] = [
+  ["Order", (o) => o.number],
+  ["Supplier", (o) => o.supplier_name],
+  ["Deliver to", (o) => o.branch_name],
+  ["Created", (o) => stamp(o.created_at)],
+  ["Expected", (o) => o.expected_on],
+  ["Units", (o) => num(o.units)],
+  ["Received", (o) => num(o.received_units)],
+  ["Shipping", (o) => num(o.shipping)],
+  ["Total", (o) => num(o.total)],
+  ["Status", (o) => ORDER_STATUS[o.status][0]],
+  ["Reference", (o) => o.reference],
+];
 const DAY = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeZone: "UTC",
@@ -42,6 +55,9 @@ export default function PurchaseOrdersPage() {
   const [supplier, setSupplier] = useState("");
   const [status, setStatus] = useState("open");
   const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("purchase-orders", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [page, setPage] = useState<Page<PurchaseOrder> | null>(null);
   const [reordering, setReordering] = useState(false);
   const [reload, setReload] = useState(0);
@@ -64,23 +80,30 @@ export default function PurchaseOrdersPage() {
     let live = true;
     const p = new URLSearchParams({
       page: String(pageNo),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (branch) p.set("branch_id", branch);
     if (supplier) p.set("supplier_id", supplier);
     if (status) p.set("status", status);
-    request<Page<PurchaseOrder>>("GET", `purchase-orders?${p}`).then(
-      ({ data }) => {
-        if (live)
-          setPage(
-            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
-          );
-      },
-    );
+    source.current = `purchase-orders?${p}`;
+    request<Page<PurchaseOrder>>("GET", source.current).then(({ data }) => {
+      if (live)
+        setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+    });
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, supplier, status, pageNo, reload]);
+  }, [
+    me,
+    canView,
+    request,
+    branch,
+    supplier,
+    status,
+    pageNo,
+    pageSize,
+    reload,
+  ]);
 
   const rows = page?.items ?? [];
 
@@ -236,12 +259,17 @@ export default function PurchaseOrdersPage() {
             </table>
           </div>
           {page && (
-            <Pager
+            <TablePager
+              page={pageNo}
+              pageSize={pageSize}
               total={page.total}
-              pageNo={pageNo}
-              pageSize={PAGE_SIZE}
-              noun="order"
               onPage={setPageNo}
+              onPageSize={setPageSize}
+              exportAs={{
+                name: "purchase-orders",
+                columns: COLUMNS,
+                rows: () => allShopRows<PurchaseOrder>(request, source.current),
+              }}
             />
           )}
         </Card>

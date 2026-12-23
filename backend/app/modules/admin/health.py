@@ -22,7 +22,6 @@ from app.modules.support.models import Ticket, TicketStatus
 Level = Literal["high", "medium", "healthy"]
 WATCHED = (SubscriptionStatus.Trialing, SubscriptionStatus.Active, SubscriptionStatus.PastDue)
 WINDOW_DAYS = 14
-PAGE_SIZE = 50
 
 
 class ShopHealth(BaseModel):
@@ -235,6 +234,7 @@ async def health_page(
     level: Level | None = None,
     q: str | None = None,
     page: int = 1,
+    page_size: int = 50,
     sort: str | None = None,
 ) -> HealthPage:
     everything = await shop_health(session)
@@ -244,11 +244,11 @@ async def health_page(
         rows = [h for h in rows if q.strip().lower() in h.name.lower()]
     if sort and sort.lstrip("-") in HEALTH_SORTS:
         rows.sort(key=HEALTH_SORTS[sort.lstrip("-")], reverse=sort.startswith("-"))
-    start = (page - 1) * PAGE_SIZE
+    start = (page - 1) * page_size
     return HealthPage(
-        items=rows[start : start + PAGE_SIZE],
+        items=rows[start : start + page_size],
         total=len(rows),
         page=page,
-        pages=max(1, math.ceil(len(rows) / PAGE_SIZE)),
+        pages=max(1, math.ceil(len(rows) / page_size)),
         counts=counts,
     )

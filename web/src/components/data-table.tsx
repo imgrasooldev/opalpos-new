@@ -2,13 +2,16 @@
 
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
   type ThHTMLAttributes,
 } from "react";
 
+import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
+import { saveTable, type ExportColumn, type ExportFormat } from "@/lib/export";
 
 /**
  * Pieces every list table uses, so they all look and work the same: a header you click to sort
@@ -116,9 +119,8 @@ export function SearchBox({
   );
 }
 
-/** "Showing 21–40 of 132" and page buttons; hidden when everything fits on one page and nothing is shown. */
 /** Rows per page people can pick. "All" asks for ALL_ROWS (the API's most per page). */
-export const PAGE_SIZES = [10, 20, 30, 50, 100];
+export const PAGE_SIZES = [10, 20, 25, 50, 100];
 export const ALL_ROWS = 1000;
 
 const sizeListeners = new Set<() => void>();
@@ -147,20 +149,144 @@ export function usePageSize(
   return [size, setSize];
 }
 
-export function TablePager({
+/** What "Export" saves: a file name and every row that matches, not only the page on screen. */
+export type ExportSource<T> = {
+  name: string;
+  columns: ExportColumn<T>[];
+  /** Null when the rows couldn't be loaded. */
+  rows: () => Promise<T[] | null> | T[] | null;
+};
+
+/** The same, for columns written in place (it gives them their row type). */
+export function exportOf<T>(
+  name: string,
+  columns: ExportColumn<T>[],
+  rows: ExportSource<T>["rows"],
+): ExportSource<T> {
+  return { name, columns, rows };
+}
+
+/** Every row of a server list: the same path the table shows, without its paging. */
+export async function allRows<T>(
+  get: (path: string) => Promise<{ items: T[]; total: number } | null>,
+  path: string,
+): Promise<T[] | null> {
+  const [base, query] = path.split("?");
+  const params = new URLSearchParams(query);
+  params.set("page_size", String(ALL_ROWS));
+  const rows: T[] = [];
+  for (let page = 1; ; page++) {
+    params.set("page", String(page));
+    const data = await get(`${base}?${params}`);
+    if (!data) return null;
+    rows.push(...data.items);
+    if (data.items.length === 0 || rows.length >= data.total) return rows;
+  }
+}
+
+type ShopRequest = <R>(
+  method: "GET",
+  path: string,
+) => Promise<{ data: R | null }>;
+
+/** allRows for the shop's side of the app. */
+export function allShopRows<T>(
+  request: ShopRequest,
+  path: string,
+): Promise<T[] | null> {
+  return allRows<T>(
+    (p) => request<{ items: T[]; total: number }>("GET", p).then((r) => r.data),
+    path,
+  );
+}
+
+const SMALL_SELECT =
+  "h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-navy outline-none transition hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10 disabled:opacity-50";
+
+/** "Export": Excel, CSV or JSON. */
+function ExportSelect<T>({ source }: { source: ExportSource<T> }) {
+  const feedback = useFeedback();
+  const [busy, setBusy] = useState(false);
+
+  async function run(format: ExportFormat) {
+    setBusy(true);
+    const rows = await Promise.resolve()
+      .then(source.rows)
+      .catch(() => null);
+    setBusy(false);
+    if (rows)
+      saveTable(
+        source.name,
+        format,
+        source.columns.map(([label]) => label),
+        rows.map((row) => source.columns.map(([, value]) => value(row))),
+      );
+    else feedback.toast("Couldn't export this list. Try again.", "error");
+  }
+
+  return (
+    <select
+      aria-label="Export"
+      value=""
+      disabled={busy}
+      onChange={(event) => run(event.target.value as ExportFormat)}
+      className={`${SMALL_SELECT} print:hidden`}
+    >
+      <option value="" disabled hidden>
+        {busy ? "Exporting…" : "Export"}
+      </option>
+      <option value="xlsx">Excel (.xlsx)</option>
+      <option value="csv">CSV</option>
+      <option value="json">JSON</option>
+    </select>
+  );
+}
+
+/** Paging for a list the browser already has in full. Pass `pager` to TablePager. */
+export function useLocalPages<T>(
+  key: string,
+  rows: T[] | null | undefined,
+  /** Changes when the search or a filter does, which goes back to page 1. */
+  filter = "",
+  fallback = 25,
+) {
+  const [pageSize, onPageSize] = usePageSize(key, fallback);
+  const [at, setAt] = useState({ page: 1, filter });
+  const total = rows?.length ?? 0;
+  const page =
+    at.filter === filter
+      ? Math.min(at.page, Math.max(1, Math.ceil(total / pageSize)))
+      : 1;
+  return {
+    rows: rows?.slice((page - 1) * pageSize, page * pageSize) ?? null,
+    pager: {
+      page,
+      pageSize,
+      total,
+      onPage: (next: number) => setAt({ page: next, filter }),
+      onPageSize,
+    },
+  };
+}
+
+/** "Rows per page", "Export", "Showing 21–40 of 132" and page buttons. Hidden when the list is empty. */
+export function TablePager<T>({
   page,
   pageSize,
   total,
   onPage,
   onPageSize,
+  exportAs,
   className = "",
 }: {
   page: number;
   pageSize: number;
   total: number;
   onPage: (page: number) => void;
-  /** Shows "Rows per page" (10, 20, 30, 50, 100, All); the list goes back to page 1. */
-  onPageSize?: (size: number) => void;
+  /** "Rows per page"; the list goes back to page 1. */
+  onPageSize: (size: number) => void;
+  /** Null when this person may not export the list. */
+  exportAs: ExportSource<T> | null;
   className?: string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -176,29 +302,28 @@ export function TablePager({
     "flex h-9 min-w-9 items-center justify-center rounded-lg px-2 text-sm font-medium transition";
   return (
     <div
-      className={`flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-6 py-4 text-sm text-muted sm:flex-row ${className}`}
+      className={`flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-6 py-4 text-sm text-muted sm:flex-row print:hidden ${className}`}
     >
       <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-        {onPageSize && (
-          <label className="flex items-center gap-2">
-            Rows per page
-            <select
-              value={pageSize}
-              onChange={(event) => {
-                onPageSize(Number(event.target.value));
-                onPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-200 bg-white px-2 text-sm font-medium text-navy outline-none transition hover:border-slate-300 focus:border-accent focus:ring-4 focus:ring-accent/10"
-            >
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size}
-                </option>
-              ))}
-              <option value={ALL_ROWS}>All</option>
-            </select>
-          </label>
-        )}
+        <label className="flex items-center gap-2">
+          Rows per page
+          <select
+            value={pageSize}
+            onChange={(event) => {
+              onPageSize(Number(event.target.value));
+              onPage(1);
+            }}
+            className={SMALL_SELECT}
+          >
+            {PAGE_SIZES.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+            <option value={ALL_ROWS}>All</option>
+          </select>
+        </label>
+        {exportAs && <ExportSelect source={exportAs} />}
         <p>
           Showing{" "}
           <span className="font-semibold text-navy">
@@ -285,6 +410,7 @@ export function useServerList<T>(
   const [pageSize, setPageSize] = usePageSize(path, initialPageSize);
   const [data, setData] = useState<ListPage<T> | null>(null);
   const filterKey = JSON.stringify(filters);
+  const shown = useRef("");
 
   useEffect(() => {
     const timer = setTimeout(() => setQ(search.trim()), 300);
@@ -300,7 +426,8 @@ export function useServerList<T>(
     });
     if (q) query.set("q", q);
     if (sort) query.set("sort", sort);
-    getJson<ListPage<T>>(`${path}?${query}`).then((result) => {
+    shown.current = `${path}?${query}`;
+    getJson<ListPage<T>>(shown.current).then((result) => {
       if (active) setData(result);
     });
     return () => {
@@ -328,6 +455,8 @@ export function useServerList<T>(
       setPageSize(size);
       setPage(1);
     },
+    /** Every row that matches, for the export. */
+    all: () => allRows<T>(getJson, shown.current),
     /** Use when a filter changes, so the list starts on page 1. */
     firstPage: () => setPage(1),
   };

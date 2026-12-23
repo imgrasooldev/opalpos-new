@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
 import {
+  exportOf,
   SearchBox,
   SortSelect,
   TablePager,
@@ -16,12 +17,14 @@ import { Thumb } from "@/components/item-bits";
 import {
   priceRange,
   type LibraryFilters,
+  LIBRARY_EXPORT,
   type LibraryRow,
 } from "@/lib/library";
 import { readAsCsv } from "@/lib/spreadsheet";
 
 import { AdminShell, canManageShops, sendAdmin, useAdmin } from "../admin-kit";
 import { LibraryEditor } from "./editor";
+import { type ExportColumn } from "@/lib/export";
 
 const SELECT =
   "h-10 max-w-[11rem] rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent";
@@ -33,6 +36,12 @@ const TEMPLATE =
   "Sample rolling papers 1 1/4,,,,,2.49,Rolling papers,Sample brand,Each,,yes,yes,\n";
 
 type ImportResult = { created: number; updated: number; errors: string[] };
+
+const LIBRARY_EXPORT_ADMIN: ExportColumn<LibraryRow>[] = [
+  ...LIBRARY_EXPORT,
+  ["Shown to shops", (r) => r.is_active],
+  ["Shops", (r) => r.shops],
+];
 
 export default function LibraryPage() {
   const { admin, getJson, logout } = useAdmin();
@@ -289,6 +298,11 @@ export default function LibraryPage() {
             onPageSize={list.setPageSize}
             total={list.data.total}
             onPage={list.setPage}
+            exportAs={exportOf(
+              "product-library",
+              LIBRARY_EXPORT_ADMIN,
+              list.all,
+            )}
           />
         )}
       </Card>

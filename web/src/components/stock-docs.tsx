@@ -27,52 +27,6 @@ export function Badge({ status }: { status: [string, keyof typeof TONE] }) {
   );
 }
 
-export function Pager({
-  total,
-  pageNo,
-  pageSize,
-  noun,
-  onPage,
-}: {
-  total: number;
-  pageNo: number;
-  pageSize: number;
-  noun: string;
-  onPage: (page: number) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  const button =
-    "h-9 rounded-xl bg-white px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40";
-  return (
-    <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-      <p className="text-muted">
-        {total.toLocaleString("en-US")} {total === 1 ? noun : `${noun}s`}
-      </p>
-      {pages > 1 && (
-        <div className="flex items-center gap-2">
-          <span className="text-muted">
-            Page {pageNo} of {pages}
-          </span>
-          <button
-            disabled={pageNo <= 1}
-            onClick={() => onPage(pageNo - 1)}
-            className={button}
-          >
-            Previous
-          </button>
-          <button
-            disabled={pageNo >= pages}
-            onClick={() => onPage(pageNo + 1)}
-            className={button}
-          >
-            Next
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** One label / value pair in a document's header. */
 export function Fact({
   label,

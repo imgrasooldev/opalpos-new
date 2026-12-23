@@ -1,4 +1,5 @@
 import { money } from "@/lib/catalog";
+import { num, type ExportColumn } from "@/lib/export";
 
 /** The OpalPOS product library: ready-made products shops copy from. */
 export type LibraryRow = {
@@ -49,6 +50,17 @@ export type LibraryProduct = {
 };
 
 /** "$19.99", "$19.99 – $24.99", or "" without a suggested price. */
+export const LIBRARY_EXPORT: ExportColumn<LibraryRow>[] = [
+  ["Product", (r) => r.name],
+  ["Brand", (r) => r.brand],
+  ["Category", (r) => r.category],
+  ["Variants", (r) => r.variants],
+  ["Details", (r) => r.detail],
+  ["Suggested price from", (r) => num(r.price_min)],
+  ["Suggested price to", (r) => num(r.price_max)],
+  ["21+", (r) => r.age_restricted],
+];
+
 export function priceRange(row: LibraryRow): string {
   if (row.price_min === null) return "";
   return row.price_min === row.price_max

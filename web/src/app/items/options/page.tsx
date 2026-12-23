@@ -16,6 +16,7 @@ export default function OptionsPage() {
       columns={[
         {
           label: "Values",
+          value: (row) => row.values.join(", "),
           render: (row) => (
             <div className="flex max-w-xl flex-wrap gap-1.5">
               {row.values.slice(0, 12).map((v) => (

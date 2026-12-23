@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Response, status
 
 from app.core.errors import AppError
+from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
 from app.modules.catalog import service, transfer
@@ -161,7 +162,7 @@ async def list_products(
     stock: service.StockStatus = "all",
     sort: service.ProductSort = "name",
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+    page_size: PageSizeParam = 50,
 ) -> ProductPage:
     return await service.list_products(
         session,

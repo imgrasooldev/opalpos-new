@@ -1,21 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { TextInput, Toggle } from "@/components/form-bits";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
-import {
-  FILTER,
-  HEAD,
-  Pager,
-  PRIMARY,
-  SECONDARY,
-} from "@/components/stock-docs";
+import { FILTER, HEAD, PRIMARY, SECONDARY } from "@/components/stock-docs";
 import { itemName, money, qty, type Location } from "@/lib/catalog";
 import {
   day,
@@ -24,8 +19,19 @@ import {
   type ExpiryPage,
   type ExpiryRow,
 } from "@/lib/stock-docs";
+import { num, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
+const COLUMNS: ExportColumn<ExpiryRow>[] = [
+  ["Product", (r) => r.product_name],
+  ["Variant", (r) => r.variant_name],
+  ["SKU", (r) => r.sku],
+  ["Location", (r) => r.branch_name],
+  ["Batch", (r) => r.lot_code],
+  ["Expires", (r) => r.expires_on],
+  ["Days left", (r) => r.days_left],
+  ["Quantity", (r) => num(r.quantity)],
+  ["Value", (r) => num(r.value)],
+];
 const TABS: [string, string][] = [
   ["soon", "Expiring soon"],
   ["expired", "Expired"],
@@ -42,6 +48,9 @@ export default function ExpiryScreen() {
   const [search, setSearch] = useState("");
   const [typed, setTyped] = useState("");
   const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("expiry", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [page, setPage] = useState<ExpiryPage | null>(null);
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState<ExpiryRow | null>(null);
@@ -79,17 +88,18 @@ export default function ExpiryScreen() {
     const p = new URLSearchParams({
       status,
       page: String(pageNo),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (branch) p.set("branch_id", branch);
     if (search) p.set("search", search);
-    request<ExpiryPage>("GET", `inventory/expiry?${p}`).then(({ data }) => {
+    source.current = `inventory/expiry?${p}`;
+    request<ExpiryPage>("GET", source.current).then(({ data }) => {
       if (live && data) setPage(data);
     });
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, status, search, pageNo, reload]);
+  }, [me, canView, request, branch, status, search, pageNo, pageSize, reload]);
 
   async function writeOff(row: ExpiryRow) {
     const ok = await feedback.confirm({
@@ -294,12 +304,17 @@ export default function ExpiryScreen() {
               </table>
             </div>
             {page && (
-              <Pager
+              <TablePager
+                page={pageNo}
+                pageSize={pageSize}
                 total={page.total}
-                pageNo={pageNo}
-                pageSize={PAGE_SIZE}
-                noun="batch"
                 onPage={setPageNo}
+                onPageSize={setPageSize}
+                exportAs={{
+                  name: "expiry-dates",
+                  columns: COLUMNS,
+                  rows: () => allShopRows<ExpiryRow>(request, source.current),
+                }}
               />
             )}
           </Card>

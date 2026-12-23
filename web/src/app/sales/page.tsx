@@ -2,20 +2,33 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { money, qty } from "@/lib/catalog";
-import { when, type SalePage } from "@/lib/sales";
+import { when, type SalePage, type SaleRow } from "@/lib/sales";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
-const SIZE = 25;
 const INPUT =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-accent";
 
 type Branch = { id: string; name: string; is_active: boolean };
+
+const COLUMNS: ExportColumn<SaleRow>[] = [
+  ["Receipt", (r) => r.code],
+  ["Type", (r) => (r.kind === "return" ? "Return" : "Sale")],
+  ["When", (r) => stamp(r.created_at)],
+  ["Location", (r) => r.branch_name],
+  ["Cashier", (r) => r.cashier],
+  ["Customer", (r) => r.customer_name],
+  ["Items", (r) => num(r.items)],
+  ["Paid by", (r) => r.methods.join(", ")],
+  ["Total", (r) => (r.kind === "return" ? -Number(r.total) : Number(r.total))],
+];
 
 export default function SalesPage() {
   const shop = useShop();
@@ -29,6 +42,9 @@ export default function SalesPage() {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("sales", 25);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
 
   const allowed = can(me, "sales.sell") || can(me, "sales.view");
 
@@ -44,13 +60,14 @@ export default function SalesPage() {
     let active = true;
     const params = new URLSearchParams({
       page: String(page),
-      size: String(SIZE),
+      page_size: String(pageSize),
     });
     if (search.trim()) params.set("search", search.trim());
     if (kind) params.set("kind", kind);
     if (branch) params.set("branch_id", branch);
     if (start) params.set("start", start);
     if (end) params.set("end", end);
+    source.current = `sales?${params}`;
     const timer = setTimeout(async () => {
       const result = await request<SalePage>("GET", `sales?${params}`);
       if (active) setData(result.data);
@@ -59,9 +76,8 @@ export default function SalesPage() {
       active = false;
       clearTimeout(timer);
     };
-  }, [me, allowed, request, search, kind, branch, start, end, page]);
+  }, [me, allowed, request, search, kind, branch, start, end, page, pageSize]);
 
-  const pages = data ? Math.max(1, Math.ceil(data.total / SIZE)) : 1;
   const everyone = can(me, "sales.view");
 
   return (
@@ -240,28 +256,19 @@ export default function SalesPage() {
                 </tbody>
               </table>
             </div>
-            {data && pages > 1 && (
-              <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-                <span className="text-muted">
-                  Page {page} of {pages}
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    disabled={page <= 1}
-                    onClick={() => setPage(page - 1)}
-                    className="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-200 disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    disabled={page >= pages}
-                    onClick={() => setPage(page + 1)}
-                    className="rounded-lg px-3 py-1.5 font-semibold ring-1 ring-slate-200 disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
+            {data && (
+              <TablePager
+                page={page}
+                pageSize={pageSize}
+                total={data.total}
+                onPage={setPage}
+                onPageSize={setPageSize}
+                exportAs={{
+                  name: "sales",
+                  columns: COLUMNS,
+                  rows: () => allShopRows<SaleRow>(request, source.current),
+                }}
+              />
             )}
           </Card>
         </div>

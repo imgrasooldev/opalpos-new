@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
 import {
+  exportOf,
   SearchBox,
   SortSelect,
   TablePager,
@@ -20,6 +21,7 @@ import {
   timeAgo,
   useAdmin,
 } from "../../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Reply = {
   id: string;
@@ -28,6 +30,13 @@ type Reply = {
   updated_by: string | null;
   updated_at: string;
 };
+
+const COLUMNS: ExportColumn<Reply>[] = [
+  ["Title", (r) => r.title],
+  ["Reply", (r) => r.body],
+  ["Changed by", (r) => r.updated_by],
+  ["Changed", (r) => stamp(r.updated_at)],
+];
 
 export default function ReadyRepliesPage() {
   const { admin, getJson, logout } = useAdmin();
@@ -181,6 +190,7 @@ export default function ReadyRepliesPage() {
               onPageSize={list.setPageSize}
               total={list.data.total}
               onPage={list.setPage}
+              exportAs={exportOf("ready-replies", COLUMNS, list.all)}
             />
           )}
         </Card>

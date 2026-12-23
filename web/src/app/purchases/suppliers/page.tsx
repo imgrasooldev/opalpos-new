@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { TextArea, TextInput, Toggle } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -18,6 +19,7 @@ export default function SuppliersPage() {
   const { me, request } = shop;
   const feedback = useFeedback();
   const [rows, setRows] = useState<Supplier[] | null>(null);
+  const list = useLocalPages("suppliers", rows);
   const [editing, setEditing] = useState<Supplier | "new" | null>(null);
   const canView = can(me, "purchases.view");
   const canEdit = can(me, "purchases.suppliers");
@@ -94,7 +96,7 @@ export default function SuppliersPage() {
                     </td>
                   </tr>
                 )}
-                {rows?.map((s) => (
+                {list.rows?.map((s) => (
                   <tr key={s.id} className={s.is_active ? "" : "opacity-60"}>
                     <td className="px-6 py-3">
                       <p className="font-semibold text-navy">
@@ -147,6 +149,24 @@ export default function SuppliersPage() {
               </tbody>
             </table>
           </div>
+          <TablePager
+            {...list.pager}
+            exportAs={exportOf<Supplier>(
+              "suppliers",
+              [
+                ["Supplier", (s) => s.name],
+                ["Contact", (s) => s.contact_name],
+                ["Phone", (s) => s.phone],
+                ["Email", (s) => s.email],
+                ["Address", (s) => s.address],
+                ["Account no.", (s) => s.account_number],
+                ["Open orders", (s) => s.open_orders],
+                ["Notes", (s) => s.notes],
+                ["Active", (s) => s.is_active],
+              ],
+              () => rows,
+            )}
+          />
         </Card>
       )}
       {editing && (

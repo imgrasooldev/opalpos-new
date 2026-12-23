@@ -259,7 +259,7 @@ class ProductPage(BaseModel):
 
 
 class BulkAction(BaseModel):
-    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
     action: Literal["archive", "activate", "delete", "set_category", "set_brand", "age_on", "age_off"]
     # For set_category / set_brand; null clears it.
     value: uuid.UUID | None = None

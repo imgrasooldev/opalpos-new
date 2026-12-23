@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 
-from app.core.sorting import SortParam
+from app.core.sorting import PageSizeParam, SortParam
 from app.modules.admin.deps import CurrentAdmin, SuperAdmin
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.platform import service
@@ -82,6 +82,7 @@ async def audit_log(
     _: SuperAdmin,
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
+    page_size: PageSizeParam = 50,
     admin_id: uuid.UUID | None = None,
     action: Annotated[str | None, Query(max_length=40)] = None,
     business_id: uuid.UUID | None = None,
@@ -91,10 +92,11 @@ async def audit_log(
     until: datetime | None = None,
     sort: SortParam = None,
 ) -> AuditPage:
-    """Everything every admin did, newest first, 50 a page."""
+    """Everything every admin did, newest first."""
     return await service.audit_log(
         session,
         page=page,
+        page_size=page_size,
         admin_id=admin_id,
         action=action,
         business_id=business_id,

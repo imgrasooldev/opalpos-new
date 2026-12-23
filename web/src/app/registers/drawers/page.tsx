@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
@@ -14,11 +15,28 @@ import {
   EVENT_LABEL,
   type Drawer,
 } from "@/lib/registers";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
 type Place = { id: string; name: string };
 type Page = { items: Drawer[]; total: number };
 
-const PAGE = 50;
+const COLUMNS: ExportColumn<Drawer>[] = [
+  ["Register", (d) => d.register_name],
+  ["Location", (d) => d.branch_name],
+  ["Started", (d) => stamp(d.opened_at)],
+  ["Started by", (d) => d.opened_by],
+  ["Ended", (d) => stamp(d.closed_at)],
+  ["Ended by", (d) => (d.auto_closed ? "Ended by itself" : d.closed_by)],
+  ["Starting cash", (d) => num(d.opening_cash)],
+  ["Cash sales", (d) => num(d.cash_sales)],
+  ["Pay in", (d) => num(d.pay_in)],
+  ["Pay out", (d) => num(d.pay_out)],
+  ["Safe drops", (d) => num(d.drops)],
+  ["Expected", (d) => num(d.expected_cash)],
+  ["Counted", (d) => num(d.counted_cash)],
+  ["Difference", (d) => num(d.difference)],
+  ["Note", (d) => d.note],
+];
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
 
@@ -30,7 +48,10 @@ export default function DrawersPage() {
   const [status, setStatus] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [offset, setOffset] = useState(0);
+  const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("drawers", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [page, setPage] = useState<Page | null>(null);
   const [open, setOpen] = useState<Drawer | null>(null);
   const allowed = can(me, "registers.view");
@@ -50,20 +71,21 @@ export default function DrawersPage() {
     if (!me || !allowed) return;
     let active = true;
     const query = new URLSearchParams({
-      limit: String(PAGE),
-      offset: String(offset),
+      page: String(pageNo),
+      page_size: String(pageSize),
     });
     if (branchId) query.set("branch_id", branchId);
     if (status) query.set("status", status);
     if (from) query.set("date_from", from);
     if (to) query.set("date_to", to);
-    request<Page>("GET", `drawers?${query}`).then(
+    source.current = `drawers?${query}`;
+    request<Page>("GET", source.current).then(
       ({ data }) => active && setPage(data ?? { items: [], total: 0 }),
     );
     return () => {
       active = false;
     };
-  }, [request, me, allowed, branchId, status, from, to, offset]);
+  }, [request, me, allowed, branchId, status, from, to, pageNo, pageSize]);
 
   async function show(drawer: Drawer) {
     const { data } = await request<Drawer>("GET", `drawers/${drawer.id}`);
@@ -73,7 +95,7 @@ export default function DrawersPage() {
   function filter(set: (value: string) => void) {
     return (value: string) => {
       set(value);
-      setOffset(0);
+      setPageNo(1);
     };
   }
 
@@ -223,29 +245,15 @@ export default function DrawersPage() {
               </tbody>
             </table>
           </div>
-          {page && page.total > PAGE && (
-            <div className="flex items-center justify-between px-6 py-4 text-sm">
-              <span className="text-muted">
-                {offset + 1}–{Math.min(offset + PAGE, page.total)} of{" "}
-                {page.total}
-              </span>
-              <div className="flex gap-2">
-                <button
-                  disabled={offset === 0}
-                  onClick={() => setOffset(Math.max(0, offset - PAGE))}
-                  className="h-9 rounded-xl px-3 font-semibold text-navy ring-1 ring-slate-200 disabled:opacity-40"
-                >
-                  Previous
-                </button>
-                <button
-                  disabled={offset + PAGE >= page.total}
-                  onClick={() => setOffset(offset + PAGE)}
-                  className="h-9 rounded-xl px-3 font-semibold text-navy ring-1 ring-slate-200 disabled:opacity-40"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+          {page && (
+            <TablePager
+              page={pageNo}
+              pageSize={pageSize}
+              total={page.total}
+              onPage={setPageNo}
+              onPageSize={setPageSize}
+              exportAs={{ name: "cash-drawers", columns: COLUMNS, rows: () => allShopRows<Drawer>(request, source.current) }}
+            />
           )}
         </Card>
       )}

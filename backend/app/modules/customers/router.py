@@ -6,6 +6,7 @@ import segno
 from fastapi import APIRouter, Query, Response, status
 
 from app.core.errors import AppError
+from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
 from app.modules.customers import service, transfer
@@ -68,7 +69,7 @@ async def list_customers(
     birthday_month: Annotated[int | None, Query(ge=1, le=12)] = None,
     sort: service.Sort = "name",
     page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 50,
+    page_size: PageSizeParam = 50,
 ) -> CustomerPage:
     """Search by name, phone (any part of the number), email or company."""
     return await service.list_customers(

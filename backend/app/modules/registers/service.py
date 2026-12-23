@@ -882,8 +882,8 @@ async def list_drawers(
     status: str | None,
     date_from: date | None,
     date_to: date | None,
-    limit: int,
-    offset: int,
+    page: int,
+    page_size: int,
 ) -> DrawerPage:
     query: Select[DrawerSession] = select(DrawerSession).where(DrawerSession.business_id == actor.business_id)
     if branch_id:
@@ -906,7 +906,11 @@ async def list_drawers(
         )
     total = await session.scalar(select(func.count()).select_from(query.subquery()))
     drawers = list(
-        await session.scalars(query.order_by(DrawerSession.opened_at.desc()).limit(limit).offset(offset))
+        await session.scalars(
+            query.order_by(DrawerSession.opened_at.desc(), DrawerSession.id)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
     )
     return DrawerPage(items=await _drawer_rows(session, drawers), total=total or 0)
 
@@ -965,7 +969,7 @@ async def list_time_entries(
         )
     if date_to:
         query = query.where(TimeEntry.clock_in < await _day_bounds(session, actor.business_id, date_to, True))
-    entries = list(await session.scalars(query.order_by(TimeEntry.clock_in.desc()).limit(1000)))
+    entries = list(await session.scalars(query.order_by(TimeEntry.clock_in.desc()).limit(5000)))
     names = await _names(session, {e.user_id for e in entries})
     branches = {
         i: n

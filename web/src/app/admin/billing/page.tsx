@@ -6,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from "react";
@@ -14,7 +15,13 @@ import { Card, StatTile } from "@/components/app-shell";
 import { BarChart, BLUE, HBars, Legend, ROSE, SOFT } from "@/components/charts";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
-import { SearchBox, SortTh, TablePager } from "@/components/data-table";
+import {
+  allRows,
+  SearchBox,
+  SortTh,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
 import { Icon } from "@/components/icons";
 
 import {
@@ -26,6 +33,7 @@ import {
 } from "../admin-kit";
 import { ShopPicker, type ShopRef } from "../shop-picker";
 import { CouponsPanel, RefundDialog } from "./extras";
+import { dollarsOf, stamp, type ExportColumn } from "@/lib/export";
 
 type Invoice = {
   id: string;
@@ -66,9 +74,6 @@ type Payment = {
 };
 
 type Method = "card" | "ach" | "check" | "cash" | "credit" | "other";
-
-/** Rows per page, as the API sends them. */
-const PAGE_SIZE = 50;
 
 type Paged<T> = { items: T[]; total: number; page: number; pages: number };
 
@@ -138,6 +143,32 @@ type Dialog =
   | { kind: "payment"; invoice: Invoice | null }
   | { kind: "run" };
 
+const INVOICES: ExportColumn<Invoice>[] = [
+  ["Invoice", (i) => i.number],
+  ["Shop", (i) => i.business_name],
+  ["Plan", (i) => i.plan_name],
+  ["Description", (i) => i.description],
+  ["Amount", (i) => dollarsOf(i.amount_cents)],
+  ["Discount", (i) => dollarsOf(i.discount_cents)],
+  ["Paid", (i) => dollarsOf(i.paid_cents)],
+  ["Status", (i) => (i.overdue ? "overdue" : i.status)],
+  ["Due", (i) => i.due_on],
+  ["Paid on", (i) => stamp(i.paid_at)],
+  ["Created", (i) => stamp(i.created_at)],
+  ["Notes", (i) => i.notes],
+];
+const PAYMENTS: ExportColumn<Payment>[] = [
+  ["Received", (p) => p.received_on],
+  ["Shop", (p) => p.business_name],
+  ["Amount", (p) => dollarsOf(p.amount_cents)],
+  ["Refunded", (p) => dollarsOf(p.refunded_cents)],
+  ["Method", (p) => p.method],
+  ["Reference", (p) => p.reference],
+  ["For", (p) => p.invoice_number ?? "Account credit"],
+  ["Recorded by", (p) => p.recorded_by],
+  ["Notes", (p) => p.notes],
+];
+
 export default function BillingPage() {
   return (
     <Suspense>
@@ -160,6 +191,9 @@ function BillingView() {
     return id ? { id, name: params.get("name") ?? "This shop" } : null;
   });
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("billing", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("");
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -175,7 +209,10 @@ function BillingView() {
     if (!allowed) return;
     let active = true;
     getJson<Overview>("billing").then((o) => active && setOverview(o));
-    const query = new URLSearchParams({ page: String(page) });
+    const query = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+    });
     if (shop) query.set("business_id", shop.id);
     if (search.trim()) query.set("q", search.trim());
     if (sort) query.set("sort", sort);
@@ -183,18 +220,31 @@ function BillingView() {
       // The coupons tab loads its own list.
     } else if (tab === "invoices") {
       if (filter) query.set("status", filter);
-      getJson<Paged<Invoice>>(`billing/invoices?${query}`).then(
+      source.current = `billing/invoices?${query}`;
+      getJson<Paged<Invoice>>(source.current).then(
         (p) => active && setInvoices(p),
       );
     } else {
-      getJson<Paged<Payment>>(`billing/payments?${query}`).then(
+      source.current = `billing/payments?${query}`;
+      getJson<Paged<Payment>>(source.current).then(
         (p) => active && setPayments(p),
       );
     }
     return () => {
       active = false;
     };
-  }, [allowed, getJson, tab, filter, shop, page, version, search, sort]);
+  }, [
+    allowed,
+    getJson,
+    tab,
+    filter,
+    shop,
+    page,
+    pageSize,
+    version,
+    search,
+    sort,
+  ]);
 
   function sortBy(next: string) {
     setSort(next);
@@ -498,15 +548,34 @@ function BillingView() {
               />
             )}
 
-            {tab !== "coupons" &&
-              (tab === "invoices" ? invoices : payments) && (
-                <TablePager
-                  page={page}
-                  pageSize={PAGE_SIZE}
-                  total={(tab === "invoices" ? invoices : payments)?.total ?? 0}
-                  onPage={setPage}
-                />
-              )}
+            {tab === "invoices" && invoices && (
+              <TablePager
+                page={page}
+                pageSize={pageSize}
+                total={invoices.total}
+                onPage={setPage}
+                onPageSize={setPageSize}
+                exportAs={{
+                  name: "invoices",
+                  columns: INVOICES,
+                  rows: () => allRows<Invoice>(getJson, source.current),
+                }}
+              />
+            )}
+            {tab === "payments" && payments && (
+              <TablePager
+                page={page}
+                pageSize={pageSize}
+                total={payments.total}
+                onPage={setPage}
+                onPageSize={setPageSize}
+                exportAs={{
+                  name: "payments",
+                  columns: PAYMENTS,
+                  rows: () => allRows<Payment>(getJson, source.current),
+                }}
+              />
+            )}
           </Card>
         </>
       )}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import {
   SaveButton,
@@ -67,6 +68,8 @@ export default function TaxesPage() {
       live = false;
     };
   }, [request]);
+
+  const list = useLocalPages("taxes", taxes);
 
   async function remove(tax: Tax) {
     const ok = await feedback.confirm({
@@ -152,7 +155,7 @@ export default function TaxesPage() {
                   </td>
                 </tr>
               )}
-              {taxes?.map((tax) => (
+              {list.rows?.map((tax) => (
                 <tr key={tax.id} className={tax.is_active ? "" : "text-muted"}>
                   <td className="px-6 py-3">
                     <p className="font-semibold text-navy">{tax.name}</p>
@@ -207,6 +210,21 @@ export default function TaxesPage() {
             </tbody>
           </table>
         </div>
+        <TablePager
+          {...list.pager}
+          exportAs={exportOf<Tax>(
+            "taxes",
+            [
+              ["Name", (t) => t.name],
+              ["Type", (t) => (t.kind === "excise" ? "Excise" : "Sales tax")],
+              ["Rate", rateText],
+              ["Included in prices", (t) => t.included_in_price],
+              ["Locations", where],
+              ["Active", (t) => t.is_active],
+            ],
+            () => taxes,
+          )}
+        />
       </Card>
 
       <Card

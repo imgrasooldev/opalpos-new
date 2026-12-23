@@ -4,12 +4,18 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { SearchBox, TablePager, useServerList } from "@/components/data-table";
+import {
+  exportOf,
+  SearchBox,
+  TablePager,
+  useServerList,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { Thumb } from "@/components/item-bits";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
+  LIBRARY_EXPORT,
   priceRange,
   type LibraryFilters,
   type LibraryRow,
@@ -318,6 +324,8 @@ function Picker({
             pageSize={list.pageSize}
             total={list.data.total}
             onPage={list.setPage}
+            onPageSize={list.setPageSize}
+            exportAs={exportOf("product-library", LIBRARY_EXPORT, list.all)}
           />
         )}
       </Card>

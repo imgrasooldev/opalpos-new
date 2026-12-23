@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 import { APP_VERSION } from "@/components/shop-shell";
 
 import { AdminShell, formatDate, timeAgo, useAdmin } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Show = "all" | "online" | "offline" | "quiet" | "unpaired" | "outdated";
 type Device = {
@@ -65,12 +66,28 @@ function Status({ d }: { d: Device }) {
   );
 }
 
+const COLUMNS: ExportColumn<Device>[] = [
+  ["Register", (d) => d.name],
+  ["Branch", (d) => d.branch],
+  ["Shop", (d) => d.shop],
+  ["Paired", (d) => d.paired],
+  ["Online", (d) => d.online],
+  ["Drawer open", (d) => d.drawer_open],
+  ["Last used", (d) => stamp(d.last_seen_at)],
+  ["Device", (d) => d.device_name],
+  ["Browser", (d) => d.browser],
+  ["Version", (d) => d.app_version],
+  ["Needs reload", (d) => d.outdated],
+];
+
 export default function RegistersAdminPage() {
   const { admin, getJson, logout } = useAdmin();
   const [show, setShow] = useState<Show>("all");
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("registers", 25);
   const [data, setData] = useState<DevicesPage | null>(null);
 
@@ -91,10 +108,9 @@ export default function RegistersAdminPage() {
       current: APP_VERSION,
     });
     if (q.trim()) query.set("q", q.trim());
+    source.current = `devices?${query}`;
     const load = () =>
-      getJson<DevicesPage>(`devices?${query}`).then(
-        (r) => active && setData(r),
-      );
+      getJson<DevicesPage>(source.current).then((r) => active && setData(r));
     load();
     const timer = setInterval(load, 60_000);
     return () => {
@@ -321,6 +337,11 @@ export default function RegistersAdminPage() {
               total={data.total}
               onPage={setPage}
               onPageSize={setPageSize}
+              exportAs={{
+                name: "registers",
+                columns: COLUMNS,
+                rows: () => allRows<Device>(getJson, source.current),
+              }}
             />
           )}
         </Card>

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query, status
 
+from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.sales import held, service
 from app.modules.sales.schemas import (
@@ -85,7 +86,7 @@ async def list_sales(
     end: date | None = None,
     customer_id: uuid.UUID | None = None,
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
-    size: Annotated[int, Query(ge=1, le=100)] = 25,
+    page_size: PageSizeParam = 25,
 ) -> SalePage:
     """Everyone's sales with sales.view; otherwise your own."""
     return await service.list_sales(
@@ -98,7 +99,7 @@ async def list_sales(
         end=end,
         customer_id=customer_id,
         page=page,
-        size=size,
+        page_size=page_size,
     )
 
 

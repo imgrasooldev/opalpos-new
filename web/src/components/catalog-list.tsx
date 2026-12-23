@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  isValidElement,
   useCallback,
   useEffect,
   useState,
@@ -10,17 +11,30 @@ import {
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { type ExportColumn, type ExportValue } from "@/lib/export";
 
 type Row = { id: string; name: string };
+
+/** The words a cell shows. */
+function textOf(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return `${node}`;
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (isValidElement<{ children?: ReactNode }>(node))
+    return textOf(node.props.children);
+  return "";
+}
 
 export type Column<T> = {
   label: string;
   render: (row: T, rows: T[]) => ReactNode;
+  /** For the export, when the words on screen aren't the value ("12 items" is 12). */
+  value?: (row: T) => ExportValue;
   className?: string;
 };
 
@@ -103,6 +117,7 @@ export function CatalogList<T extends Row>({
     r.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const span = columns.length + 2;
+  const list = useLocalPages(path, rows && shown, search);
 
   return (
     <ShopShell
@@ -182,7 +197,7 @@ export function CatalogList<T extends Row>({
                       </td>
                     </tr>
                   )}
-                  {shown.map((row) => (
+                  {(list.rows ?? []).map((row) => (
                     <tr key={row.id}>
                       <td className="px-6 py-3 font-semibold text-navy">
                         {row.name}
@@ -220,6 +235,23 @@ export function CatalogList<T extends Row>({
                 </tbody>
               </table>
             </div>
+            <TablePager
+              {...list.pager}
+              exportAs={exportOf<T>(
+                title.toLowerCase().replace(/\W+/g, "-"),
+                [
+                  ["Name", (row) => row.name],
+                  ...columns.map((c): ExportColumn<T> => [
+                    c.label,
+                    (row) =>
+                      c.value
+                        ? c.value(row)
+                        : textOf(c.render(row, rows ?? [])),
+                  ]),
+                ],
+                () => rows && shown,
+              )}
+            />
           </Card>
           {extra}
         </div>

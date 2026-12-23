@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { SortTh, TablePager } from "@/components/data-table";
-import { useEffect, useState } from "react";
+import {
+  allRows,
+  SortTh,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
@@ -16,7 +21,9 @@ import {
   useAdmin,
   type HealthLevel,
   type HealthPage,
+  type ShopHealth,
 } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 const TABS: ["" | HealthLevel, string][] = [
   ["", "All"],
@@ -25,12 +32,28 @@ const TABS: ["" | HealthLevel, string][] = [
   ["healthy", "Healthy"],
 ];
 
+const COLUMNS: ExportColumn<ShopHealth>[] = [
+  ["Shop", (h) => h.name],
+  ["Subscription", (h) => h.status],
+  ["Health", (h) => HEALTH_LEVELS[h.level].label],
+  ["Score", (h) => h.score],
+  ["Why", (h) => h.reasons.join("; ")],
+  ["Last used", (h) => stamp(h.last_seen_at)],
+  ["Days used (14)", (h) => h.active_days],
+  ["People active (7d)", (h) => h.users_active],
+  ["People", (h) => h.users_total],
+  ["Open tickets", (h) => h.open_tickets],
+];
+
 export default function ShopHealthPage() {
   const { admin, getJson, logout } = useAdmin();
   const [level, setLevel] = useState<"" | HealthLevel>("high");
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("shop-health", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [sort, setSort] = useState("score");
   const [data, setData] = useState<HealthPage | null>(null);
 
@@ -44,16 +67,21 @@ export default function ShopHealthPage() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page), sort });
+    const query = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+      sort,
+    });
     if (level) query.set("level", level);
     if (q.trim()) query.set("q", q.trim());
-    getJson<HealthPage>(`shop-health?${query}`).then((result) => {
+    source.current = `shop-health?${query}`;
+    getJson<HealthPage>(source.current).then((result) => {
       if (active) setData(result);
     });
     return () => {
       active = false;
     };
-  }, [level, q, page, sort, getJson]);
+  }, [level, q, page, pageSize, sort, getJson]);
 
   function sortBy(next: string) {
     setSort(next);
@@ -228,9 +256,15 @@ export default function ShopHealthPage() {
         {data && (
           <TablePager
             page={page}
-            pageSize={50}
+            pageSize={pageSize}
             total={data.total}
             onPage={setPage}
+            onPageSize={setPageSize}
+            exportAs={{
+              name: "shop-health",
+              columns: COLUMNS,
+              rows: () => allRows<ShopHealth>(getJson, source.current),
+            }}
           />
         )}
       </Card>

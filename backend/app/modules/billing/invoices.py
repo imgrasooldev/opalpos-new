@@ -41,7 +41,6 @@ from app.modules.billing.schemas import (
 from app.modules.business.models import Business
 from app.modules.notifications.service import Outbox, notify_admins, notify_owners
 
-PAGE_SIZE = 50
 METHOD_LABELS = {
     "card": "card",
     "ach": "ACH",
@@ -268,6 +267,7 @@ async def list_invoices(
     session: AsyncSession,
     *,
     page: int = 1,
+    page_size: int = 50,
     status: str | None = None,
     business_id: uuid.UUID | None = None,
     q: str | None = None,
@@ -299,14 +299,14 @@ async def list_invoices(
             "-created",
             Invoice.number.desc(),
         )
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     )
     return InvoicePage(
         items=[invoice_out(invoice) for invoice in rows],
         total=total,
         page=page,
-        pages=max(1, math.ceil(total / PAGE_SIZE)),
+        pages=max(1, math.ceil(total / page_size)),
     )
 
 
@@ -438,6 +438,7 @@ async def list_payments(
     session: AsyncSession,
     *,
     page: int = 1,
+    page_size: int = 50,
     business_id: uuid.UUID | None = None,
     q: str | None = None,
     sort: str | None = None,
@@ -463,15 +464,15 @@ async def list_payments(
                 "-received",
                 Payment.created_at.desc(),
             )
-            .offset((page - 1) * PAGE_SIZE)
-            .limit(PAGE_SIZE)
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
     )
     return PaymentPage(
         items=await _payments_out(session, rows),
         total=total,
         page=page,
-        pages=max(1, math.ceil(total / PAGE_SIZE)),
+        pages=max(1, math.ceil(total / page_size)),
     )
 
 

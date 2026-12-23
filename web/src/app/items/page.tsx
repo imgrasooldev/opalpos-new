@@ -6,6 +6,12 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import {
+  allShopRows,
+  exportOf,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
 import { count } from "@/components/catalog-list";
 import { useFeedback } from "@/components/feedback";
 import { SelectInput } from "@/components/form-bits";
@@ -23,10 +29,24 @@ import {
   type ProductRow,
 } from "@/lib/catalog";
 import { readAsCsv } from "@/lib/spreadsheet";
+import { num, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
+
+const COLUMNS: ExportColumn<ProductRow>[] = [
+  ["Product", (r) => r.name],
+  ["Brand", (r) => r.brand],
+  ["Category", (r) => r.category],
+  ["SKU", (r) => r.sku],
+  ["Variants", (r) => r.variants],
+  ["Price from", (r) => num(r.price_min)],
+  ["Price to", (r) => num(r.price_max)],
+  ["In stock", (r) => num(r.stock)],
+  ["Low stock", (r) => r.low_stock],
+  ["21+", (r) => r.age_restricted],
+  ["Active", (r) => r.is_active],
+];
 
 type Filters = {
   search: string;
@@ -50,12 +70,12 @@ const START: Filters = {
   page: 1,
 };
 
-function query(filters: Filters): string {
+function query(filters: Filters, pageSize: number): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value !== "" && value !== null) params.set(key, String(value));
   }
-  params.set("page_size", String(PAGE_SIZE));
+  params.set("page_size", String(pageSize));
   return params.toString();
 }
 
@@ -65,6 +85,7 @@ export default function ItemsPage() {
   const router = useRouter();
   const feedback = useFeedback();
   const [filters, setFilters] = useState<Filters>(START);
+  const [pageSize, setPageSize] = usePageSize("products", 50);
   const [typed, setTyped] = useState("");
   const [page, setPage] = useState<Page<ProductRow> | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -93,26 +114,25 @@ export default function ItemsPage() {
   const load = useCallback(async () => {
     const { data } = await request<Page<ProductRow>>(
       "GET",
-      `products?${query(filters)}`,
+      `products?${query(filters, pageSize)}`,
     );
-    setPage(data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE });
-  }, [request, filters]);
+    setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+  }, [request, filters, pageSize]);
 
   useEffect(() => {
     if (!me || !canView) return;
     let live = true;
-    request<Page<ProductRow>>("GET", `products?${query(filters)}`).then(
-      ({ data }) => {
-        if (live)
-          setPage(
-            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
-          );
-      },
-    );
+    request<Page<ProductRow>>(
+      "GET",
+      `products?${query(filters, pageSize)}`,
+    ).then(({ data }) => {
+      if (live)
+        setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+    });
     return () => {
       live = false;
     };
-  }, [me, canView, request, filters]);
+  }, [me, canView, request, filters, pageSize]);
 
   // Search as you type, a moment after the last key.
   useEffect(() => {
@@ -180,7 +200,6 @@ export default function ItemsPage() {
 
   const rows = page?.items ?? [];
   const allPicked = rows.length > 0 && rows.every((r) => picked.includes(r.id));
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
   const filtered =
     filters.search ||
     filters.category_id ||
@@ -209,7 +228,7 @@ export default function ItemsPage() {
               onClick={exportCsv}
               className="h-10 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
             >
-              Export
+              Export for import
             </button>
             {canAdd && (
               <Link
@@ -533,28 +552,20 @@ export default function ItemsPage() {
             </table>
           </div>
 
-          {page && pages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-              <p className="text-muted">
-                Page {filters.page} of {pages}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  disabled={filters.page <= 1}
-                  onClick={() => set("page", filters.page - 1)}
-                  className={BULK}
-                >
-                  Previous
-                </button>
-                <button
-                  disabled={filters.page >= pages}
-                  onClick={() => set("page", filters.page + 1)}
-                  className={BULK}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+          {page && (
+            <TablePager
+              page={filters.page}
+              pageSize={pageSize}
+              total={page.total}
+              onPage={(next) => set("page", next)}
+              onPageSize={setPageSize}
+              exportAs={exportOf("products", COLUMNS, () =>
+                allShopRows<ProductRow>(
+                  request,
+                  `products?${query(filters, pageSize)}`,
+                ),
+              )}
+            />
           )}
         </Card>
       )}

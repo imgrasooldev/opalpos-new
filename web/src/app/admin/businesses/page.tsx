@@ -1,12 +1,17 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput, US_TIMEZONES } from "@/components/form-bits";
-import { SortTh, TablePager, usePageSize } from "@/components/data-table";
+import {
+  allRows,
+  SortTh,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
 import {
   ALL_TIME,
   DateRangePicker,
@@ -34,6 +39,7 @@ import {
   type Stats,
 } from "../admin-kit";
 import { StoreFields, emptyStore, storeBody, type StoreDraft } from "./stores";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Status = "" | "active" | "pending" | "suspended" | "trialing" | "expired";
 
@@ -43,6 +49,29 @@ const STATUSES: Status[] = [
   "suspended",
   "trialing",
   "expired",
+];
+
+const COLUMNS: ExportColumn<BusinessRow>[] = [
+  ["Business", (b) => b.name],
+  ["Owner", (b) => b.owner_name],
+  ["Username", (b) => b.owner_username],
+  ["Email", (b) => b.email],
+  ["Phone", (b) => b.phone],
+  ["Users", (b) => b.users_count],
+  ["Branches", (b) => b.branches_count],
+  ["Plan", (b) => b.plan_name],
+  ["Subscription", (b) => b.subscription_status],
+  ["Trial ends", (b) => stamp(b.trial_ends_at)],
+  ["Joined", (b) => stamp(b.created_at)],
+  [
+    "Status",
+    (b) =>
+      !b.is_active
+        ? "Suspended"
+        : b.approved_at
+          ? "Active"
+          : "Waiting for approval",
+  ],
 ];
 
 export default function BusinessesPage() {
@@ -66,6 +95,8 @@ function BusinessesView() {
     return STATUSES.includes(value as Status) ? (value as Status) : "";
   });
   const [pageNumber, setPageNumber] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("businesses", 20);
   const [sort, setSort] = useState("-created");
   const [joined, setJoined] = useState<DateRange>(ALL_TIME);
@@ -94,8 +125,9 @@ function BusinessesView() {
     } else if (status) {
       query.set("status", status);
     }
+    source.current = `businesses?${query}`;
     const timer = setTimeout(() => {
-      getJson<BusinessPage>(`businesses?${query}`).then(setPage);
+      getJson<BusinessPage>(source.current).then(setPage);
     }, 250);
     return () => clearTimeout(timer);
   }, [getJson, search, status, pageNumber, pageSize, sort, joined]);
@@ -392,6 +424,11 @@ function BusinessesView() {
             total={page.total}
             onPage={setPageNumber}
             onPageSize={setPageSize}
+            exportAs={{
+              name: "businesses",
+              columns: COLUMNS,
+              rows: () => allRows<BusinessRow>(getJson, source.current),
+            }}
           />
         )}
       </Card>

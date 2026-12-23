@@ -5,6 +5,12 @@ import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  ALL_ROWS,
+  exportOf,
+  TablePager,
+  useLocalPages,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SelectInput, TextInput, Toggle } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -29,6 +35,7 @@ import {
   type Suggestion,
   type Supplier,
 } from "@/lib/stock-docs";
+import { num } from "@/lib/export";
 
 type Line = {
   variant_id: string;
@@ -93,6 +100,7 @@ function PurchaseOrderView() {
   const [shipping, setShipping] = useState("0.00");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
+  const list = useLocalPages("order-lines", lines, "", ALL_ROWS);
   const [updateCost, setUpdateCost] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -498,7 +506,7 @@ function PurchaseOrderView() {
                       </td>
                     </tr>
                   )}
-                  {lines.map((l) => {
+                  {list.rows?.map((l) => {
                     const lineTotal =
                       Number(l.quantity || 0) * Number(l.unit_cost || 0);
                     const done = l.received >= Number(l.quantity);
@@ -633,6 +641,25 @@ function PurchaseOrderView() {
                 </tbody>
               </table>
             </div>
+            <TablePager
+              {...list.pager}
+              exportAs={exportOf<Line>(
+                `order-${order?.number ?? "new"}`,
+                [
+                  ["Item", (l) => l.name],
+                  ["SKU", (l) => l.sku],
+                  ["Supplier code", (l) => l.code],
+                  ["Ordered", (l) => num(l.quantity)],
+                  ["Unit cost", (l) => num(l.unit_cost)],
+                  [
+                    "Total",
+                    (l) => Number(l.quantity || 0) * Number(l.unit_cost || 0),
+                  ],
+                  ["Received", (l) => l.received],
+                ],
+                () => lines,
+              )}
+            />
             {lines.length > 0 && (
               <div className="space-y-1 border-t border-slate-100 px-6 py-4 text-right text-sm">
                 <p className="text-muted">

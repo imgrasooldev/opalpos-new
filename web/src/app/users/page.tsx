@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -14,6 +15,7 @@ import { TransferDialog } from "@/components/transfer-dialog";
 import { money } from "@/lib/catalog";
 import type { Department, Job, PersonJob } from "@/lib/staff";
 import type { Role } from "@/lib/team";
+import { num, stamp } from "@/lib/export";
 
 type Person = { id: string; name: string };
 type User = {
@@ -188,6 +190,7 @@ export default function UsersPage() {
           value.toLowerCase().includes(needle),
         )),
   );
+  const list = useLocalPages("users", shown, `${status}|${needle}`);
   const canAdd = can(me, "users.add");
   const canEdit = can(me, "users.edit");
   const canDelete = can(me, "users.delete");
@@ -293,7 +296,7 @@ export default function UsersPage() {
                     </td>
                   </tr>
                 )}
-                {shown?.map((user) => {
+                {list.rows?.map((user) => {
                   const self = user.id === me?.id;
                   const editable = user.is_owner ? self : canEdit || self;
                   return (
@@ -486,6 +489,39 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
+          <TablePager
+            {...list.pager}
+            exportAs={exportOf<User>(
+              "users",
+              [
+                ["Username", (u) => u.username],
+                ["Name", (u) => u.name],
+                ["Role", (u) => u.role_name],
+                ["Email", (u) => u.email],
+                ["Phone", (u) => u.phone],
+                ["Commission %", (u) => num(u.commission_percent)],
+                [
+                  "Assigned admin",
+                  (u) => u.admins.map((a) => a.name).join(", "),
+                ],
+                [
+                  "Works at",
+                  (u) =>
+                    u.branch_ids.length === 0
+                      ? "All"
+                      : places
+                          .filter((p) => u.branch_ids.includes(p.id))
+                          .map((p) => p.name)
+                          .join(", "),
+                ],
+                ["Jobs", (u) => (u.jobs ?? []).map((j) => j.name).join(", ")],
+                ["Has PIN", (u) => u.has_pin],
+                ["Active", (u) => u.is_active],
+                ["Last login", (u) => stamp(u.last_login_at)],
+              ],
+              () => shown ?? null,
+            )}
+          />
         </Card>
       )}
 

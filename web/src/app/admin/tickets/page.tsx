@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
 import { Icon } from "@/components/icons";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ticket-thread";
 
 import { AdminShell, useAdmin } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Page = {
   items: TicketRow[];
@@ -28,6 +29,21 @@ type Page = {
 
 type Tab = TicketStatus | "overdue" | "";
 type Who = "" | "mine" | "unassigned";
+
+const COLUMNS: ExportColumn<TicketRow>[] = [
+  ["Ticket", (t) => t.number],
+  ["Subject", (t) => t.subject],
+  ["Shop", (t) => t.business_name],
+  ["From", (t) => t.created_by_name],
+  ["Category", (t) => CATEGORY_LABELS[t.category]],
+  ["Priority", (t) => t.priority],
+  ["Status", (t) => t.status],
+  ["Assigned to", (t) => t.assigned_admin_name],
+  ["Messages", (t) => t.messages],
+  ["Opened", (t) => stamp(t.created_at)],
+  ["Last message", (t) => stamp(t.last_message_at)],
+  ["Closed", (t) => stamp(t.closed_at)],
+];
 
 export default function TicketsPage() {
   return (
@@ -53,6 +69,8 @@ function TicketsView() {
   const [who, setWho] = useState<Who>("");
   const [search, setSearch] = useState("");
   const [pageNumber, setPageNumber] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("tickets", 20);
   const [sort, setSort] = useState("");
   const [page, setPage] = useState<Page | null>(null);
@@ -67,8 +85,9 @@ function TicketsView() {
     if (search.trim()) query.set("search", search.trim());
     if (sort) query.set("sort", sort);
     let active = true;
+    source.current = `tickets?${query}`;
     const timer = setTimeout(() => {
-      getJson<Page>(`tickets?${query}`).then((data) => active && setPage(data));
+      getJson<Page>(source.current).then((data) => active && setPage(data));
     }, 200);
     return () => {
       active = false;
@@ -246,6 +265,11 @@ function TicketsView() {
             total={page.total}
             onPage={setPageNumber}
             onPageSize={setPageSize}
+            exportAs={{
+              name: "tickets",
+              columns: COLUMNS,
+              rows: () => allRows<TicketRow>(getJson, source.current),
+            }}
           />
         )}
       </Card>

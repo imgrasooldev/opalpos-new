@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton } from "@/components/form-bits";
 
 import { AdminShell, formatDate, sendAdmin, useAdmin } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Group = "all" | "promoters" | "passives" | "detractors" | "comments";
 type Settings = {
@@ -128,11 +129,21 @@ function SettingsCard({
   );
 }
 
+const COLUMNS: ExportColumn<Row>[] = [
+  ["Shop", (r) => r.shop],
+  ["Person", (r) => r.person],
+  ["Score", (r) => r.score],
+  ["Comment", (r) => r.comment],
+  ["When", (r) => stamp(r.created_at)],
+];
+
 export default function FeedbackAdminPage() {
   const { admin, getJson, logout } = useAdmin();
   const [days, setDays] = useState(90);
   const [group, setGroup] = useState<Group>("all");
   const [page, setPage] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("nps", 25);
   const [data, setData] = useState<NpsPage | null>(null);
   const [version, setVersion] = useState(0);
@@ -145,7 +156,8 @@ export default function FeedbackAdminPage() {
       page: String(page),
       page_size: String(pageSize),
     });
-    getJson<NpsPage>(`nps?${query}`).then((r) => active && setData(r));
+    source.current = `nps?${query}`;
+    getJson<NpsPage>(source.current).then((r) => active && setData(r));
     return () => {
       active = false;
     };
@@ -365,6 +377,11 @@ export default function FeedbackAdminPage() {
               total={data.total}
               onPage={setPage}
               onPageSize={setPageSize}
+              exportAs={{
+                name: "feedback",
+                columns: COLUMNS,
+                rows: () => allRows<Row>(getJson, source.current),
+              }}
             />
           )}
         </Card>

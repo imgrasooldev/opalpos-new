@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
+from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
 from app.modules.purchasing import service
@@ -29,7 +30,6 @@ Order = Annotated[User, allowed("purchases.order")]
 Receive = Annotated[User, allowed("purchases.receive")]
 Suppliers = Annotated[User, allowed("purchases.suppliers")]
 Page = Annotated[int, Query(ge=1, le=100_000)]
-PageSize = Annotated[int, Query(ge=1, le=200)]
 
 
 @router.get("/suppliers", response_model=list[SupplierOut])
@@ -57,7 +57,7 @@ async def orders(
     branch_id: uuid.UUID | None = None,
     status: OrderStatus | Literal["open"] | None = None,
     page: Page = 1,
-    page_size: PageSize = 50,
+    page_size: PageSizeParam = 50,
 ) -> OrderPage:
     return await service.orders(
         session,

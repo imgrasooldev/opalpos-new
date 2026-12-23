@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton } from "@/components/form-bits";
 
@@ -16,6 +16,7 @@ import {
   sendAdmin,
   useAdmin,
 } from "../admin-kit";
+import { dollarsOf, stamp, type ExportColumn } from "@/lib/export";
 
 type Status = "signed_up" | "rewarded" | "rejected";
 type Show = "all" | Status;
@@ -124,11 +125,24 @@ function SettingsCard({
   );
 }
 
+const COLUMNS: ExportColumn<Row>[] = [
+  ["New shop", (r) => r.referred],
+  ["Referred by", (r) => r.referrer],
+  ["Code", (r) => r.code],
+  ["Joined", (r) => stamp(r.created_at)],
+  ["Status", (r) => STATUS[r.status][0]],
+  ["Reward", (r) => dollarsOf(r.reward_cents)],
+  ["Rewarded", (r) => stamp(r.rewarded_at)],
+  ["Note", (r) => r.note],
+];
+
 export default function ReferralsAdminPage() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
   const [show, setShow] = useState<Show>("all");
   const [page, setPage] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("referrals", 25);
   const [data, setData] = useState<ReferralsPage | null>(null);
   const [version, setVersion] = useState(0);
@@ -141,9 +155,8 @@ export default function ReferralsAdminPage() {
       page_size: String(pageSize),
       show,
     });
-    getJson<ReferralsPage>(`referrals?${query}`).then(
-      (r) => active && setData(r),
-    );
+    source.current = `referrals?${query}`;
+    getJson<ReferralsPage>(source.current).then((r) => active && setData(r));
     return () => {
       active = false;
     };
@@ -366,6 +379,11 @@ export default function ReferralsAdminPage() {
               total={data.total}
               onPage={setPage}
               onPageSize={setPageSize}
+              exportAs={{
+                name: "referrals",
+                columns: COLUMNS,
+                rows: () => allRows<Row>(getJson, source.current),
+              }}
             />
           )}
         </Card>

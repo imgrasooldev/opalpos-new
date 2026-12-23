@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
@@ -17,6 +17,7 @@ import {
   timeAgo,
   useAdmin,
 } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Kind = "access" | "delete" | "correct" | "opt_out";
 type Show = "all" | "open" | "overdue" | "done" | "denied";
@@ -292,6 +293,18 @@ function RetentionCard({
   );
 }
 
+const COLUMNS: ExportColumn<Row>[] = [
+  ["Request", (r) => KINDS[r.kind]],
+  ["Who", (r) => r.subject],
+  ["Shop", (r) => r.shop_name],
+  ["Status", (r) => (r.overdue ? "overdue" : r.status)],
+  ["Received", (r) => stamp(r.received_at)],
+  ["Due", (r) => stamp(r.due_at)],
+  ["Completed", (r) => stamp(r.completed_at)],
+  ["Handled by", (r) => r.handled_by],
+  ["Note", (r) => r.note],
+];
+
 export default function PrivacyAdminPage() {
   const { admin, getJson, logout } = useAdmin();
   const feedback = useFeedback();
@@ -299,6 +312,8 @@ export default function PrivacyAdminPage() {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("privacy", 25);
   const [data, setData] = useState<PrivacyPage | null>(null);
   const [version, setVersion] = useState(0);
@@ -321,7 +336,8 @@ export default function PrivacyAdminPage() {
       show,
     });
     if (q.trim()) query.set("q", q.trim());
-    getJson<PrivacyPage>(`privacy?${query}`).then((r) => active && setData(r));
+    source.current = `privacy?${query}`;
+    getJson<PrivacyPage>(source.current).then((r) => active && setData(r));
     return () => {
       active = false;
     };
@@ -478,6 +494,11 @@ export default function PrivacyAdminPage() {
                   total={data.total}
                   onPage={setPage}
                   onPageSize={setPageSize}
+                  exportAs={{
+                    name: "privacy-requests",
+                    columns: COLUMNS,
+                    rows: () => allRows<Row>(getJson, source.current),
+                  }}
                 />
               )}
             </Card>

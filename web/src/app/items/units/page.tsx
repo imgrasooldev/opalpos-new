@@ -27,6 +27,7 @@ export default function UnitsPage() {
           label: "Items",
           className: "text-right tabular-nums",
           render: (row) => count(row.products, "item"),
+          value: (row) => row.products,
         },
       ]}
       deleteMessage={(row) =>

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import mailer, sms
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.sorting import SortParam, apply_sort
+from app.core.sorting import PageSizeParam, SortParam, apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.deps import SuperAdmin, SupportAdmin
 from app.modules.auth.deps import SessionDep
@@ -23,7 +23,6 @@ from app.modules.notifications.models import SmsLog
 
 router = APIRouter(prefix="/admin/emails", tags=["saas admin"])
 
-PAGE_SIZE = 50
 KEEP_DAYS = 90
 
 
@@ -77,6 +76,7 @@ async def email_log(
     _: SupportAdmin,
     session: SessionDep,
     page: Annotated[int, Query(ge=1)] = 1,
+    page_size: PageSizeParam = 50,
     status: Literal["sent", "failed", "not_sent"] | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
     sort: SortParam = None,
@@ -102,8 +102,8 @@ async def email_log(
             "-when",
             EmailLog.id,
         )
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
     )
     since = datetime.now(UTC) - timedelta(days=7)
     counts = await session.execute(
@@ -113,7 +113,7 @@ async def email_log(
         items=[EmailRow.model_validate(row) for row in rows],
         total=total,
         page=page,
-        pages=max(1, math.ceil(total / PAGE_SIZE)),
+        pages=max(1, math.ceil(total / page_size)),
         setup=setup(),
         counts_7d={name: count for name, count in counts.all()},
     )

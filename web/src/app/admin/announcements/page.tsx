@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 
 import { Card } from "@/components/app-shell";
 import {
+  exportOf,
   SearchBox,
   SortSelect,
   TablePager,
@@ -20,6 +21,7 @@ import {
   timeAgo,
   useAdmin,
 } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Announcement = {
   id: string;
@@ -40,6 +42,17 @@ const LINKS: [string, string][] = [
   ["/settings/plan", "Plan & billing"],
   ["/settings/business", "Business settings"],
   ["/settings/branches", "Branches"],
+];
+
+const COLUMNS: ExportColumn<Announcement>[] = [
+  ["Title", (a) => a.title],
+  ["Message", (a) => a.body],
+  ["Level", (a) => a.level],
+  ["Audience", (a) => a.audience],
+  ["Emailed", (a) => a.emailed],
+  ["Recipients", (a) => a.recipients],
+  ["Sent by", (a) => a.admin_name],
+  ["Sent", (a) => stamp(a.created_at)],
 ];
 
 export default function AnnouncementsPage() {
@@ -241,6 +254,7 @@ export default function AnnouncementsPage() {
               onPageSize={list.setPageSize}
               total={list.data.total}
               onPage={list.setPage}
+              exportAs={exportOf("announcements", COLUMNS, list.all)}
             />
           )}
         </Card>

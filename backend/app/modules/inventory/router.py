@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
 from app.modules.inventory import alerts, counts, expiry, service, transfers
@@ -51,7 +52,6 @@ async def see_costs(session: SessionDep, user: User) -> bool:
 
 
 Page = Annotated[int, Query(ge=1, le=100_000)]
-PageSize = Annotated[int, Query(ge=1, le=200)]
 
 
 @router.get("", response_model=StockPage)
@@ -63,7 +63,7 @@ async def stock(
     category_id: uuid.UUID | None = None,
     status: service.StockFilter = "all",
     page: Page = 1,
-    page_size: PageSize = 50,
+    page_size: PageSizeParam = 50,
 ) -> StockPage:
     """Stock on hand per variant (tracked, active items). Costs only for people with products.edit."""
     show_cost = await see_costs(session, user)
@@ -106,7 +106,7 @@ async def history(
     variant_id: uuid.UUID | None = None,
     reason: HistoryReason | None = None,
     page: Page = 1,
-    page_size: PageSize = 50,
+    page_size: PageSizeParam = 50,
 ) -> HistoryPage:
     return await service.history(
         session,
@@ -129,7 +129,7 @@ async def transfer_list(
     branch_id: uuid.UUID | None = None,
     status: TransferStatus | None = None,
     page: Page = 1,
-    page_size: PageSize = 50,
+    page_size: PageSizeParam = 50,
 ) -> TransferPage:
     return await transfers.listing(
         session, user, branch_id=branch_id, status=status, page=page, page_size=page_size
@@ -184,7 +184,7 @@ async def count_list(
     branch_id: uuid.UUID | None = None,
     status: CountStatus | None = None,
     page: Page = 1,
-    page_size: PageSize = 50,
+    page_size: PageSizeParam = 50,
 ) -> CountPage:
     show_cost = await see_costs(session, user)
     return await counts.listing(
@@ -252,7 +252,7 @@ async def expiring(
     status: ExpiryStatus = "soon",
     search: Annotated[str | None, Query(max_length=100)] = None,
     page: Page = 1,
-    page_size: PageSize = 50,
+    page_size: PageSizeParam = 50,
 ) -> ExpiryPage:
     """Batches with an expiry date, soonest first. soon = within the shop's warning days."""
     show_cost = await see_costs(session, user)

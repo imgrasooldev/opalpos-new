@@ -5,6 +5,12 @@ import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import {
+  ALL_ROWS,
+  exportOf,
+  TablePager,
+  useLocalPages,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { Toggle } from "@/components/form-bits";
 import { VariantPicker } from "@/components/item-bits";
@@ -23,9 +29,11 @@ import {
 } from "@/components/stock-docs";
 import { itemName, money, qty } from "@/lib/catalog";
 import { COUNT_STATUS, when, type StockCount } from "@/lib/stock-docs";
+import { num, type ExportColumn } from "@/lib/export";
 
 /** What's typed per item; "" = not counted yet. */
 type Typed = Record<string, string>;
+type CountLine = StockCount["lines"][number];
 
 function typedOf(count: StockCount): Typed {
   return Object.fromEntries(
@@ -181,6 +189,7 @@ function CountView() {
       return value !== "" && Number(value) !== Number(l.on_hand);
     return true;
   });
+  const list = useLocalPages("count-lines", count && lines, show, ALL_ROWS);
   const countedNow = Object.values(typed).filter((v) => v !== "").length;
 
   return (
@@ -300,7 +309,7 @@ function CountView() {
                       </td>
                     </tr>
                   )}
-                  {lines.map((l) => {
+                  {list.rows?.map((l) => {
                     const value = typed[l.variant_id] ?? "";
                     const diff =
                       value === "" ? null : Number(value) - Number(l.on_hand);
@@ -364,6 +373,33 @@ function CountView() {
                 </tbody>
               </table>
             </div>
+            <TablePager
+              {...list.pager}
+              exportAs={exportOf(
+                `count-${count?.number}`,
+                [
+                  ["Product", (l: CountLine) => l.product_name],
+                  ["Variant", (l) => l.variant_name],
+                  ["SKU", (l) => l.sku],
+                  ["Barcode", (l) => l.barcode],
+                  ["In system", (l) => num(l.on_hand)],
+                  ["Counted", (l) => num(typed[l.variant_id])],
+                  [
+                    "Difference",
+                    (l) =>
+                      typed[l.variant_id]
+                        ? Number(typed[l.variant_id]) - Number(l.on_hand)
+                        : null,
+                  ],
+                  ...(showCost
+                    ? ([
+                        ["Cost", (l) => num(l.cost)],
+                      ] as ExportColumn<CountLine>[])
+                    : []),
+                ],
+                () => lines,
+              )}
+            />
           </Card>
 
           {open && (

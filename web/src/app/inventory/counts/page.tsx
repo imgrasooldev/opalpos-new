@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import { allShopRows, TablePager, usePageSize } from "@/components/data-table";
 import { SelectInput, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
@@ -14,7 +15,6 @@ import {
   Badge,
   FILTER,
   HEAD,
-  Pager,
   PRIMARY,
   SECONDARY,
 } from "@/components/stock-docs";
@@ -26,8 +26,22 @@ import {
   type Page,
 } from "@/lib/catalog";
 import { COUNT_STATUS, when, type StockCount } from "@/lib/stock-docs";
+import { num, stamp, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
+const COLUMNS: ExportColumn<StockCount>[] = [
+  ["Count", (c) => c.number],
+  ["Name", (c) => c.name],
+  ["Location", (c) => c.branch_name],
+  ["Items", (c) => c.items],
+  ["Counted", (c) => c.counted_items],
+  ["Units difference", (c) => num(c.units_difference)],
+  ["Value difference", (c) => num(c.value_difference)],
+  ["Status", (c) => COUNT_STATUS[c.status][0]],
+  ["Started", (c) => stamp(c.created_at)],
+  ["Started by", (c) => c.created_by],
+  ["Finished", (c) => stamp(c.finished_at)],
+  ["Finished by", (c) => c.finished_by],
+];
 
 export default function CountsPage() {
   const shop = useShop();
@@ -36,6 +50,9 @@ export default function CountsPage() {
   const [branch, setBranch] = useState("");
   const [status, setStatus] = useState("");
   const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("stock-counts", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [page, setPage] = useState<Page<StockCount> | null>(null);
   const [starting, setStarting] = useState(false);
   const canView = can(me, "inventory.view");
@@ -53,22 +70,19 @@ export default function CountsPage() {
     let live = true;
     const p = new URLSearchParams({
       page: String(pageNo),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (branch) p.set("branch_id", branch);
     if (status) p.set("status", status);
-    request<Page<StockCount>>("GET", `inventory/counts?${p}`).then(
-      ({ data }) => {
-        if (live)
-          setPage(
-            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
-          );
-      },
-    );
+    source.current = `inventory/counts?${p}`;
+    request<Page<StockCount>>("GET", source.current).then(({ data }) => {
+      if (live)
+        setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+    });
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, status, pageNo]);
+  }, [me, canView, request, branch, status, pageNo, pageSize]);
 
   const rows = page?.items ?? [];
 
@@ -201,12 +215,17 @@ export default function CountsPage() {
             </table>
           </div>
           {page && (
-            <Pager
+            <TablePager
+              page={pageNo}
+              pageSize={pageSize}
               total={page.total}
-              pageNo={pageNo}
-              pageSize={PAGE_SIZE}
-              noun="count"
               onPage={setPageNo}
+              onPageSize={setPageSize}
+              exportAs={{
+                name: "stock-counts",
+                columns: COLUMNS,
+                rows: () => allShopRows<StockCount>(request, source.current),
+              }}
             />
           )}
         </Card>

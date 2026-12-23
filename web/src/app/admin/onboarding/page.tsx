@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { TablePager, usePageSize } from "@/components/data-table";
+import { allRows, TablePager, usePageSize } from "@/components/data-table";
 import { Icon } from "@/components/icons";
 
 import {
@@ -21,6 +21,7 @@ import {
   useRemind,
   type ShopOnboarding,
 } from "../onboarding-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Show = "all" | "stuck" | "not_done" | "done";
 type Funnel = { key: string; label: string; shops: number; percent: number };
@@ -38,12 +39,25 @@ const TABS: [Show, string][] = [
   ["all", "All"],
 ];
 
+const COLUMNS: ExportColumn<ShopOnboarding>[] = [
+  ["Shop", (s) => s.name],
+  ["Subscription", (s) => s.status],
+  ["Signed up", (s) => stamp(s.created_at)],
+  ["Steps done", (s) => s.done],
+  ["Steps", (s) => s.total],
+  ["Next step", (s) => s.next_step ?? "All done"],
+  ["Stuck", (s) => s.stuck],
+  ["Last reminder", (s) => stamp(s.last_nudged_at)],
+];
+
 export default function OnboardingAdminPage() {
   const { admin, getJson, logout } = useAdmin();
   const [show, setShow] = useState<Show>("stuck");
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [pageSize, setPageSize] = usePageSize("onboarding", 20);
   const [data, setData] = useState<OnboardingPage | null>(null);
   const { remind, busy } = useRemind((shop) =>
@@ -73,9 +87,8 @@ export default function OnboardingAdminPage() {
       show,
     });
     if (q.trim()) query.set("q", q.trim());
-    getJson<OnboardingPage>(`onboarding?${query}`).then(
-      (r) => active && setData(r),
-    );
+    source.current = `onboarding?${query}`;
+    getJson<OnboardingPage>(source.current).then((r) => active && setData(r));
     return () => {
       active = false;
     };
@@ -252,6 +265,11 @@ export default function OnboardingAdminPage() {
               total={data.total}
               onPage={setPage}
               onPageSize={setPageSize}
+              exportAs={{
+                name: "onboarding",
+                columns: COLUMNS,
+                rows: () => allRows<ShopOnboarding>(getJson, source.current),
+              }}
             />
           )}
         </Card>

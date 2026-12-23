@@ -6,7 +6,12 @@ import { createPortal } from "react-dom";
 
 import { AdjustStockDialog, type AdjustLine } from "@/components/adjust-stock";
 import { Card } from "@/components/app-shell";
-import { count } from "@/components/catalog-list";
+import {
+  allShopRows,
+  exportOf,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
@@ -22,8 +27,8 @@ import {
   type StockRow,
   type StockSummary,
 } from "@/lib/catalog";
+import { num, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
 
@@ -39,6 +44,7 @@ export default function StockPage() {
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("all");
   const [pageNo, setPageNo] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("stock", 50);
   const [page, setPage] = useState<Page<StockRow> | null>(null);
   const [summary, setSummary] = useState<StockSummary | null>(null);
   const [adjusting, setAdjusting] = useState<AdjustLine[] | null>(null);
@@ -86,13 +92,13 @@ export default function StockPage() {
     const p = new URLSearchParams({
       status,
       page: String(pageNo),
-      page_size: String(PAGE_SIZE),
+      page_size: String(pageSize),
     });
     if (branch) p.set("branch_id", branch);
     if (search.trim()) p.set("search", search.trim());
     if (category) p.set("category_id", category);
     return p.toString();
-  }, [branch, search, category, status, pageNo]);
+  }, [branch, search, category, status, pageNo, pageSize]);
 
   const load = useCallback(async () => {
     const [rows, totals] = await Promise.all([
@@ -102,11 +108,9 @@ export default function StockPage() {
         `inventory/summary${branch ? `?branch_id=${branch}` : ""}`,
       ),
     ]);
-    setPage(
-      rows.data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
-    );
+    setPage(rows.data ?? { items: [], total: 0, page: 1, page_size: pageSize });
     setSummary(totals.data);
-  }, [request, params, branch]);
+  }, [request, params, branch, pageSize]);
 
   useEffect(() => {
     if (!me || !canView) return;
@@ -120,19 +124,45 @@ export default function StockPage() {
     ]).then(([rows, totals]) => {
       if (!live) return;
       setPage(
-        rows.data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
+        rows.data ?? { items: [], total: 0, page: 1, page_size: pageSize },
       );
       setSummary(totals.data);
     });
     return () => {
       live = false;
     };
-  }, [me, canView, request, params, branch]);
+  }, [me, canView, request, params, branch, pageSize]);
 
   const rows = page?.items ?? [];
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
   const perLocation = !branch && locations.length > 1 && locations.length <= 4;
   const showCost = summary?.value_at_cost !== null && summary !== null;
+  const columns: ExportColumn<StockRow>[] = [
+    ["Product", (r) => r.product_name],
+    ["Variant", (r) => r.variant_name],
+    ["SKU", (r) => r.sku],
+    ["Barcode", (r) => r.barcode],
+    ["Category", (r) => r.category],
+    ...(branch
+      ? []
+      : locations.map((l): ExportColumn<StockRow> => [
+          `Stock: ${l.name}`,
+          (r) => num(r.by_location[l.id] ?? 0),
+        ])),
+    ["On hand", (r) => num(r.on_hand)],
+    ["Unit", (r) => r.unit],
+    ["Incoming", (r) => num(r.incoming)],
+    ["Low at", (r) => num(r.reorder_point)],
+    ["Price", (r) => num(r.price)],
+    ...(branch
+      ? ([["Shelf", (r) => r.bin_location]] as ExportColumn<StockRow>[])
+      : []),
+    ...(showCost
+      ? ([
+          ["Cost", (r) => num(r.cost)],
+          ["Value", (r) => num(r.value)],
+        ] as ExportColumn<StockRow>[])
+      : []),
+  ];
 
   function lineFor(row: StockRow): AdjustLine {
     const where = branch || locations[0]?.id || "";
@@ -444,30 +474,16 @@ export default function StockPage() {
               </table>
             </div>
             {page && (
-              <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-                <p className="text-muted">{count(page.total, "variant")}</p>
-                {pages > 1 && (
-                  <div className="flex items-center gap-2">
-                    <span className="text-muted">
-                      Page {pageNo} of {pages}
-                    </span>
-                    <button
-                      disabled={pageNo <= 1}
-                      onClick={() => setPageNo(pageNo - 1)}
-                      className={PAGER}
-                    >
-                      Previous
-                    </button>
-                    <button
-                      disabled={pageNo >= pages}
-                      onClick={() => setPageNo(pageNo + 1)}
-                      className={PAGER}
-                    >
-                      Next
-                    </button>
-                  </div>
+              <TablePager
+                page={pageNo}
+                pageSize={pageSize}
+                total={page.total}
+                onPage={setPageNo}
+                onPageSize={setPageSize}
+                exportAs={exportOf("stock", columns, () =>
+                  allShopRows<StockRow>(request, `inventory?${params()}`),
                 )}
-              </div>
+              />
             )}
           </Card>
         </div>
@@ -635,9 +651,6 @@ function LevelsDialog({
     document.body,
   );
 }
-
-const PAGER =
-  "h-9 rounded-xl bg-white px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40";
 
 function Tile({
   label,

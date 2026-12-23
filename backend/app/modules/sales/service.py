@@ -879,7 +879,7 @@ async def list_sales(
     end: date | None,
     customer_id: uuid.UUID | None,
     page: int,
-    size: int,
+    page_size: int,
 ) -> SalePage:
     from app.modules.registers.service import branch_ids_of
 
@@ -929,7 +929,9 @@ async def list_sales(
     ).one()
     rows = list(
         await session.scalars(
-            query.order_by(Sale.created_at.desc(), Sale.number.desc()).offset((page - 1) * size).limit(size)
+            query.order_by(Sale.created_at.desc(), Sale.number.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
     )
     ids = [s.id for s in rows]

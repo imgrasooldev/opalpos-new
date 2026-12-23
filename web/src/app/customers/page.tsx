@@ -5,6 +5,12 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
+import {
+  allShopRows,
+  exportOf,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
 import { count } from "@/components/catalog-list";
 import { CustomerDialog, Initials } from "@/components/customer-form";
 import { useFeedback } from "@/components/feedback";
@@ -16,10 +22,11 @@ import {
   showPhone,
   SOURCES,
   type CustomerPage,
+  type CustomerRow,
   type Group,
 } from "@/lib/customers";
+import { stamp, type ExportColumn } from "@/lib/export";
 
-const PAGE_SIZE = 50;
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
 const BULK =
@@ -39,6 +46,19 @@ const MONTHS = [
   "December",
 ];
 
+const COLUMNS: ExportColumn<CustomerRow>[] = [
+  ["Customer", (r) => r.name],
+  ["Company", (r) => r.company],
+  ["Phone", (r) => showPhone(r.phone)],
+  ["Email", (r) => r.email],
+  ["Birthday", (r) => r.birthday],
+  ["Groups", (r) => r.groups.join(", ")],
+  ["SMS marketing", (r) => r.sms_marketing],
+  ["Email marketing", (r) => r.email_marketing],
+  ["Came from", (r) => SOURCES[r.source] ?? r.source],
+  ["Since", (r) => stamp(r.created_at)],
+];
+
 type Filters = {
   search: string;
   group_id: string;
@@ -56,12 +76,12 @@ const START: Filters = {
   page: 1,
 };
 
-function query(filters: Filters): string {
+function query(filters: Filters, pageSize: number): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
     if (value !== "") params.set(key, String(value));
   }
-  params.set("page_size", String(PAGE_SIZE));
+  params.set("page_size", String(pageSize));
   return params.toString();
 }
 
@@ -71,6 +91,7 @@ export default function CustomersPage() {
   const router = useRouter();
   const feedback = useFeedback();
   const [filters, setFilters] = useState<Filters>(START);
+  const [pageSize, setPageSize] = usePageSize("customers", 50);
   const [typed, setTyped] = useState("");
   const [page, setPage] = useState<CustomerPage | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -97,26 +118,26 @@ export default function CustomersPage() {
   const load = useCallback(async () => {
     const { data } = await request<CustomerPage>(
       "GET",
-      `customers?${query(filters)}`,
+      `customers?${query(filters, pageSize)}`,
     );
-    setPage(data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE });
-  }, [request, filters]);
+    setPage(data ?? { items: [], total: 0, page: 1, page_size: pageSize });
+  }, [request, filters, pageSize]);
 
   useEffect(() => {
     if (!me || !canView) return;
     let live = true;
-    request<CustomerPage>("GET", `customers?${query(filters)}`).then(
+    request<CustomerPage>("GET", `customers?${query(filters, pageSize)}`).then(
       ({ data }) => {
         if (live)
           setPage(
-            data ?? { items: [], total: 0, page: 1, page_size: PAGE_SIZE },
+            data ?? { items: [], total: 0, page: 1, page_size: pageSize },
           );
       },
     );
     return () => {
       live = false;
     };
-  }, [me, canView, request, filters]);
+  }, [me, canView, request, filters, pageSize]);
 
   useEffect(() => {
     const timer = setTimeout(
@@ -181,7 +202,6 @@ export default function CustomersPage() {
 
   const rows = page?.items ?? [];
   const allPicked = rows.length > 0 && rows.every((r) => picked.includes(r.id));
-  const pages = page ? Math.max(1, Math.ceil(page.total / PAGE_SIZE)) : 1;
   const filtered =
     filters.search ||
     filters.group_id ||
@@ -212,7 +232,7 @@ export default function CustomersPage() {
                 onClick={exportCsv}
                 className="h-10 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
               >
-                Export
+                Export for import
               </button>
             )}
             {canAdd && (
@@ -491,28 +511,24 @@ export default function CustomersPage() {
             </table>
           </div>
 
-          {page && pages > 1 && (
-            <div className="flex items-center justify-between border-t border-slate-100 px-6 py-3 text-sm">
-              <p className="text-muted">
-                Page {filters.page} of {pages}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  disabled={filters.page <= 1}
-                  onClick={() => set("page", filters.page - 1)}
-                  className={BULK}
-                >
-                  Previous
-                </button>
-                <button
-                  disabled={filters.page >= pages}
-                  onClick={() => set("page", filters.page + 1)}
-                  className={BULK}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
+          {page && (
+            <TablePager
+              page={filters.page}
+              pageSize={pageSize}
+              total={page.total}
+              onPage={(next) => set("page", next)}
+              onPageSize={setPageSize}
+              exportAs={
+                canEdit
+                  ? exportOf("customers", COLUMNS, () =>
+                      allShopRows<CustomerRow>(
+                        request,
+                        `customers?${query(filters, pageSize)}`,
+                      ),
+                    )
+                  : null
+              }
+            />
           )}
         </Card>
       )}

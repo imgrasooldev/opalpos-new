@@ -12,13 +12,19 @@ import {
   rangeWords,
   type DateRange,
 } from "@/components/date-range-picker";
-import { Icon } from "@/components/icons";
+import {
+  ALL_ROWS,
+  exportOf,
+  TablePager,
+  useLocalPages,
+  type ExportSource,
+} from "@/components/data-table";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { Change, PeriodBars } from "@/components/trend-bits";
 import { money, qty } from "@/lib/catalog";
+import { num, type ExportColumn } from "@/lib/export";
 import {
-  downloadCsv,
   hourLabel,
   type ItemRow,
   type ReportRow,
@@ -27,8 +33,6 @@ import {
 
 const INPUT =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-accent";
-const BUTTON =
-  "inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50";
 
 type Branch = { id: string; name: string; is_active: boolean };
 type Tab = "items" | "categories" | "staff" | "locations";
@@ -95,62 +99,38 @@ export default function ReportsPage() {
   const words = rangeWords(range);
   const oneDay = data ? data.start === data.end : false;
 
-  function exportTab() {
-    if (!data) return;
-    const cost = data.show_cost;
-    const name = `${tab}-${data.start}-to-${data.end}.csv`;
-    if (tab === "items") {
-      downloadCsv(name, [
-        [
-          "Item",
-          "SKU",
-          "Category",
-          "Sold",
-          "Returned",
-          "Gross sales",
-          "Discounts",
-          "Returns",
-          "Net sales",
-          ...(cost ? ["Cost", "Profit"] : []),
-        ],
-        ...data.items.map((i) => [
-          i.name,
-          i.sku ?? "",
-          i.category,
-          qty(i.sold),
-          qty(i.returned),
-          i.gross,
-          i.discounts,
-          i.returns,
-          i.net,
-          ...(cost ? [i.cost ?? "", i.profit ?? ""] : []),
-        ]),
-      ]);
-      return;
-    }
-    downloadCsv(name, [
-      [
-        TABS.find(([k]) => k === tab)?.[1] ?? "",
-        "Sales",
-        "Items sold",
-        "Gross sales",
-        "Discounts",
-        "Returns",
-        "Net sales",
-        ...(cost ? ["Cost", "Profit"] : []),
-      ],
-      ...data[tab].map((r) => [
-        r.name,
-        r.sales_count,
-        qty(r.quantity),
-        r.gross,
-        r.discounts,
-        r.returns,
-        r.net,
-        ...(cost ? [r.cost ?? "", r.profit ?? ""] : []),
-      ]),
-    ]);
-  }
+  const costs = data?.show_cost ?? false;
+  const fileName = data ? `${tab}-${data.start}-to-${data.end}` : tab;
+  const itemsExport = exportOf<ItemRow>(
+    fileName,
+    [
+      ["Item", (i) => i.name],
+      ["SKU", (i) => i.sku],
+      ["Category", (i) => i.category],
+      ["Sold", (i) => num(i.sold)],
+      ["Returned", (i) => num(i.returned)],
+      ["Gross sales", (i) => num(i.gross)],
+      ["Discounts", (i) => num(i.discounts)],
+      ["Returns", (i) => num(i.returns)],
+      ["Net sales", (i) => num(i.net)],
+      ...costColumns<ItemRow>(costs),
+    ],
+    () => data?.items ?? null,
+  );
+  const groupExport = exportOf<ReportRow>(
+    fileName,
+    [
+      [TABS.find(([k]) => k === tab)?.[1] ?? "", (r) => r.name],
+      ["Sales", (r) => r.sales_count],
+      ["Items sold", (r) => num(r.quantity)],
+      ["Gross sales", (r) => num(r.gross)],
+      ["Discounts", (r) => num(r.discounts)],
+      ["Returns", (r) => num(r.returns)],
+      ["Net sales", (r) => num(r.net)],
+      ...costColumns<ReportRow>(costs),
+    ],
+    () => (data && tab !== "items" ? data[tab] : null),
+  );
 
   return (
     <ShopShell
@@ -416,15 +396,6 @@ export default function ReportsPage() {
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={exportTab}
-                  disabled={!data || data[tab].length === 0}
-                  className={`${BUTTON} print:hidden`}
-                >
-                  <Icon name="download" className="h-4 w-4" />
-                  Export CSV
-                </button>
               </div>
             }
           >
@@ -435,9 +406,16 @@ export default function ReportsPage() {
             ) : data[tab].length === 0 ? (
               <Empty />
             ) : tab === "items" ? (
-              <ItemsTable rows={data.items} cost={data.show_cost} />
+              <ItemsTable
+                key={fileName}
+                rows={data.items}
+                cost={data.show_cost}
+                exportAs={itemsExport}
+              />
             ) : (
               <GroupTable
+                key={fileName}
+                exportAs={groupExport}
                 rows={data[tab]}
                 cost={data.show_cost}
                 first={TABS.find(([k]) => k === tab)?.[1] ?? ""}
@@ -507,51 +485,75 @@ function Line({
 
 const TH = "px-3 py-3 text-right font-semibold";
 
-function ItemsTable({ rows, cost }: { rows: ItemRow[]; cost: boolean }) {
+/** Cost and profit, for people allowed to see them. */
+function costColumns<T extends { cost: string | null; profit: string | null }>(
+  show: boolean,
+): ExportColumn<T>[] {
+  return show
+    ? [
+        ["Cost", (r) => num(r.cost)],
+        ["Profit", (r) => num(r.profit)],
+      ]
+    : [];
+}
+
+function ItemsTable({
+  rows,
+  cost,
+  exportAs,
+}: {
+  rows: ItemRow[];
+  cost: boolean;
+  exportAs: ExportSource<ItemRow>;
+}) {
+  const list = useLocalPages("report-items", rows, "", ALL_ROWS);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">
-        <thead>
-          <tr className="text-left text-xs uppercase tracking-wide text-muted">
-            <th className="px-6 py-3 font-semibold">Item</th>
-            <th className={TH}>Sold</th>
-            <th className={TH}>Returned</th>
-            <th className={TH}>Discounts</th>
-            <th className={TH}>Net sales</th>
-            {cost && <th className={TH}>Profit</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.map((row) => (
-            <tr key={`${row.variant_id}-${row.name}`}>
-              <td className="px-6 py-3">
-                <span className="font-semibold text-navy">{row.name}</span>
-                <span className="block text-xs text-muted">
-                  {[row.sku, row.category].filter(Boolean).join(" · ")}
-                </span>
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                {qty(row.sold)}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums text-muted">
-                {n(row.returned) ? qty(row.returned) : "—"}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums text-muted">
-                {n(row.discounts) ? money(row.discounts) : "—"}
-              </td>
-              <td className="px-3 py-3 text-right font-semibold tabular-nums text-navy">
-                {money(row.net)}
-              </td>
-              {cost && (
-                <td className="px-3 py-3 pr-6 text-right tabular-nums">
-                  {money(row.profit)}
-                </td>
-              )}
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase tracking-wide text-muted">
+              <th className="px-6 py-3 font-semibold">Item</th>
+              <th className={TH}>Sold</th>
+              <th className={TH}>Returned</th>
+              <th className={TH}>Discounts</th>
+              <th className={TH}>Net sales</th>
+              {cost && <th className={TH}>Profit</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.rows?.map((row) => (
+              <tr key={`${row.variant_id}-${row.name}`}>
+                <td className="px-6 py-3">
+                  <span className="font-semibold text-navy">{row.name}</span>
+                  <span className="block text-xs text-muted">
+                    {[row.sku, row.category].filter(Boolean).join(" · ")}
+                  </span>
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums">
+                  {qty(row.sold)}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums text-muted">
+                  {n(row.returned) ? qty(row.returned) : "—"}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums text-muted">
+                  {n(row.discounts) ? money(row.discounts) : "—"}
+                </td>
+                <td className="px-3 py-3 text-right font-semibold tabular-nums text-navy">
+                  {money(row.net)}
+                </td>
+                {cost && (
+                  <td className="px-3 py-3 pr-6 text-right tabular-nums">
+                    {money(row.profit)}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <TablePager {...list.pager} exportAs={exportAs} />
+    </>
   );
 }
 
@@ -559,54 +561,62 @@ function GroupTable({
   rows,
   cost,
   first,
+  exportAs,
 }: {
   rows: ReportRow[];
   cost: boolean;
   first: string;
+  exportAs: ExportSource<ReportRow>;
 }) {
+  const list = useLocalPages("report-groups", rows, "", ALL_ROWS);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">
-        <thead>
-          <tr className="text-left text-xs uppercase tracking-wide text-muted">
-            <th className="px-6 py-3 font-semibold">{first}</th>
-            <th className={TH}>Sales</th>
-            <th className={TH}>Items sold</th>
-            <th className={TH}>Discounts</th>
-            <th className={TH}>Returns</th>
-            <th className={TH}>Net sales</th>
-            {cost && <th className={TH}>Profit</th>}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100">
-          {rows.map((row) => (
-            <tr key={`${row.id}-${row.name}`}>
-              <td className="px-6 py-3 font-semibold text-navy">{row.name}</td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                {row.sales_count}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                {qty(row.quantity)}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums text-muted">
-                {n(row.discounts) ? money(row.discounts) : "—"}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums text-muted">
-                {n(row.returns) ? money(row.returns) : "—"}
-              </td>
-              <td className="px-3 py-3 text-right font-semibold tabular-nums text-navy">
-                {money(row.net)}
-              </td>
-              {cost && (
-                <td className="px-3 py-3 pr-6 text-right tabular-nums">
-                  {money(row.profit)}
-                </td>
-              )}
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px] text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase tracking-wide text-muted">
+              <th className="px-6 py-3 font-semibold">{first}</th>
+              <th className={TH}>Sales</th>
+              <th className={TH}>Items sold</th>
+              <th className={TH}>Discounts</th>
+              <th className={TH}>Returns</th>
+              <th className={TH}>Net sales</th>
+              {cost && <th className={TH}>Profit</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {list.rows?.map((row) => (
+              <tr key={`${row.id}-${row.name}`}>
+                <td className="px-6 py-3 font-semibold text-navy">
+                  {row.name}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums">
+                  {row.sales_count}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums">
+                  {qty(row.quantity)}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums text-muted">
+                  {n(row.discounts) ? money(row.discounts) : "—"}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums text-muted">
+                  {n(row.returns) ? money(row.returns) : "—"}
+                </td>
+                <td className="px-3 py-3 text-right font-semibold tabular-nums text-navy">
+                  {money(row.net)}
+                </td>
+                {cost && (
+                  <td className="px-3 py-3 pr-6 text-right tabular-nums">
+                    {money(row.profit)}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <TablePager {...list.pager} exportAs={exportAs} />
+    </>
   );
 }
 

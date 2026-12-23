@@ -177,7 +177,7 @@ class GroupOut(BaseModel):
 
 class CustomerBulk(BaseModel):
     action: Literal["delete", "add_group", "remove_group"]
-    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
     group_id: uuid.UUID | None = None
 
     @model_validator(mode="after")

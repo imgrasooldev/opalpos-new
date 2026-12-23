@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { SortTh, TablePager } from "@/components/data-table";
-import { useEffect, useState } from "react";
+import {
+  allRows,
+  SortTh,
+  TablePager,
+  usePageSize,
+} from "@/components/data-table";
+import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
 import {
@@ -13,6 +18,7 @@ import {
 import { Icon } from "@/components/icons";
 
 import { actionLabel, AdminShell, timeAgo, useAdmin } from "../admin-kit";
+import { stamp, type ExportColumn } from "@/lib/export";
 
 type Entry = {
   id: string;
@@ -51,12 +57,23 @@ const EMPTY: Filters = {
 const selectClass =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
 
+const COLUMNS: ExportColumn<Entry>[] = [
+  ["When", (e) => stamp(e.created_at)],
+  ["Admin", (e) => e.admin_name],
+  ["What", (e) => actionLabel(e.action)],
+  ["Detail", (e) => e.detail],
+  ["Shop", (e) => e.business_name ?? "Platform"],
+];
+
 export default function AuditLogPage() {
   const { admin, getJson, logout } = useAdmin();
   const [filters, setFilters] = useState<Filters>(EMPTY);
   const [when, setWhen] = useState<DateRange>(ALL_TIME);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize("audit-log", 50);
+  /** What the table shows now, for the export. */
+  const source = useRef("");
   const [sort, setSort] = useState("-when");
   const [data, setData] = useState<AuditPage | null>(null);
 
@@ -70,7 +87,11 @@ export default function AuditLogPage() {
 
   useEffect(() => {
     let active = true;
-    const query = new URLSearchParams({ page: String(page), sort });
+    const query = new URLSearchParams({
+      page: String(page),
+      page_size: String(pageSize),
+      sort,
+    });
     if (filters.admin_id) query.set("admin_id", filters.admin_id);
     if (filters.action) query.set("action", filters.action);
     if (filters.scope) query.set("scope", filters.scope);
@@ -83,13 +104,14 @@ export default function AuditLogPage() {
       query.set("since", since.toISOString());
       query.set("until", until.toISOString());
     }
-    getJson<AuditPage>(`audit-log?${query}`).then((result) => {
+    source.current = `audit-log?${query}`;
+    getJson<AuditPage>(source.current).then((result) => {
       if (active) setData(result);
     });
     return () => {
       active = false;
     };
-  }, [filters, when, page, sort, getJson]);
+  }, [filters, when, page, pageSize, sort, getJson]);
 
   function sortBy(next: string) {
     setSort(next);
@@ -285,9 +307,15 @@ export default function AuditLogPage() {
         {data && (
           <TablePager
             page={page}
-            pageSize={50}
+            pageSize={pageSize}
             total={data.total}
             onPage={setPage}
+            onPageSize={setPageSize}
+            exportAs={{
+              name: "audit-log",
+              columns: COLUMNS,
+              rows: () => allRows<Entry>(getJson, source.current),
+            }}
           />
         )}
       </Card>

@@ -7,6 +7,7 @@ import { SaveButton, SelectInput, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 
 import { formatMoney, sendAdmin } from "../admin-kit";
+import { exportOf, TablePager, useLocalPages } from "@/components/data-table";
 
 /** Promo codes, OpalPOS credit and refunds (admin). */
 
@@ -128,6 +129,7 @@ export function Dialog({
 export function CouponsPanel({ getJson }: { getJson: GetJson }) {
   const feedback = useFeedback();
   const [coupons, setCoupons] = useState<Coupon[] | null>(null);
+  const list = useLocalPages("coupons", coupons);
   const [adding, setAdding] = useState(false);
   const [version, setVersion] = useState(0);
 
@@ -198,7 +200,7 @@ export function CouponsPanel({ getJson }: { getJson: GetJson }) {
                 </td>
               </tr>
             )}
-            {coupons?.map((coupon) => (
+            {list.rows?.map((coupon) => (
               <tr key={coupon.id} className="align-top">
                 <td className="px-6 py-3">
                   <span className="rounded-md bg-slate-100 px-2 py-1 font-mono text-xs font-bold text-navy">
@@ -254,6 +256,26 @@ export function CouponsPanel({ getJson }: { getJson: GetJson }) {
           </tbody>
         </table>
       </div>
+      <TablePager
+        {...list.pager}
+        exportAs={exportOf<Coupon>(
+          "coupons",
+          [
+            ["Code", (c) => c.code],
+            ["Description", (c) => c.description],
+            [
+              "Discount",
+              (c) =>
+                offLabel(c.percent_off, c.amount_off_cents, c.duration_months),
+            ],
+            ["Used", (c) => c.times_redeemed],
+            ["Limit", (c) => c.max_redemptions],
+            ["Ends", (c) => c.redeem_by?.slice(0, 10)],
+            ["Active", (c) => c.usable],
+          ],
+          () => coupons,
+        )}
+      />
       {adding && (
         <CouponDialog
           onClose={() => setAdding(false)}
