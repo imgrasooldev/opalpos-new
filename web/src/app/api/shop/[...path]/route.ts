@@ -53,6 +53,7 @@ const ALLOWED = [
   /^register\/clock$/,
   /^register\/quote$/,
   /^register\/quick-items$/,
+  /^offers(\/[0-9a-f-]{36})?$/,
   /^register\/sales$/,
   /^register\/held$/,
   /^register\/terminal$/,

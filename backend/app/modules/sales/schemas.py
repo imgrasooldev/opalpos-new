@@ -41,6 +41,13 @@ class TaxPart(BaseModel):
     amount: Decimal
 
 
+class OfferPart(BaseModel):
+    """An automatic discount and what it took off."""
+
+    name: str
+    amount: Decimal
+
+
 class QuoteLine(BaseModel):
     variant_id: uuid.UUID
     product_name: str
@@ -54,12 +61,16 @@ class QuoteLine(BaseModel):
     age_restricted: bool
     track_stock: bool
     on_hand: Decimal | None
+    # Automatic discounts on this line, by name.
+    offers: list[str] = Field(default_factory=list)
 
 
 class Quote(BaseModel):
     lines: list[QuoteLine]
     subtotal: Decimal
+    # Everything taken off, automatic discounts (offers) included.
     discount: Decimal
+    offers: list[OfferPart] = Field(default_factory=list)
     tax: Decimal
     taxes: list[TaxPart]
     tip: Decimal
@@ -177,6 +188,7 @@ class SaleOut(BaseModel):
     returns: list[str]
     subtotal: Decimal
     discount: Decimal
+    offers: list[OfferPart] = Field(default_factory=list)
     tax: Decimal
     taxes: list[TaxPart]
     tip: Decimal

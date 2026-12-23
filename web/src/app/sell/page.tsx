@@ -28,6 +28,7 @@ import {
   ago,
   cents,
   dollars,
+  otherDiscount,
   type HeldSale,
   type AgeCheckSettings,
   type Discount,
@@ -346,6 +347,10 @@ export default function SellPage() {
   const branchId = here?.device.branch_id ?? null;
   const drawerOpen = Boolean(here?.device.drawer);
   const showQuote = lines.length > 0 ? quote : null;
+  // Discounts the cashier gave, next to the automatic ones and rewards.
+  const byHand = showQuote
+    ? (cents(otherDiscount(showQuote)) - cents(showQuote.reward)) / 100
+    : 0;
   const canCharge = Boolean(showQuote && payments);
   const pieces = lines.reduce((sum, l) => sum + l.quantity, 0);
 
@@ -489,6 +494,11 @@ export default function SellPage() {
                                 21+
                               </span>
                             )}
+                            {priced?.offers && priced.offers.length > 0 && (
+                              <span className="ml-2 font-semibold text-emerald-600">
+                                {priced.offers.join(", ")}
+                              </span>
+                            )}
                           </p>
                         </div>
                         <div className="text-right">
@@ -567,18 +577,22 @@ export default function SellPage() {
             {lines.length > 0 && (
               <div className="space-y-1 text-sm">
                 <Total label="Subtotal" value={showQuote?.subtotal} />
-                {showQuote &&
-                  Number(showQuote.discount) - Number(showQuote.reward) > 0 && (
-                    <Total
-                      label="Discounts"
-                      value={`-${money(
-                        (
-                          Number(showQuote.discount) - Number(showQuote.reward)
-                        ).toFixed(2),
-                      )}`}
-                      raw
-                    />
-                  )}
+                {showQuote?.offers?.map((o) => (
+                  <Total
+                    key={o.name}
+                    label={o.name}
+                    value={`-${money(o.amount)}`}
+                    raw
+                    good
+                  />
+                ))}
+                {showQuote && byHand > 0 && (
+                  <Total
+                    label="Discounts"
+                    value={`-${money(byHand.toFixed(2))}`}
+                    raw
+                  />
+                )}
                 {showQuote && Number(showQuote.reward) > 0 && (
                   <Total
                     label={`Reward (${showQuote.points_used} points)`}
@@ -853,13 +867,17 @@ function Total({
   label,
   value,
   raw,
+  good,
 }: {
   label: string;
   value: string | undefined;
   raw?: boolean;
+  good?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between text-slate-600">
+    <div
+      className={`flex items-center justify-between ${good ? "font-semibold text-emerald-600" : "text-slate-600"}`}
+    >
       <span>{label}</span>
       <span className="tabular-nums">
         {value === undefined ? "…" : raw ? value : money(value)}

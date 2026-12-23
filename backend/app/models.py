@@ -31,6 +31,7 @@ from app.modules.inventory.models import (
 from app.modules.library.models import LibraryProduct, LibraryVariant
 from app.modules.monitoring.models import ErrorEvent, ErrorFix, JobRun
 from app.modules.notifications.models import Announcement, Notification
+from app.modules.offers.models import Offer, SaleOffer
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
 from app.modules.privacy.models import DataRequest
 from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
@@ -45,6 +46,8 @@ from app.modules.team.models import BusinessRole, UserAdmin
 from app.modules.terminals.models import CardPayment, CardTerminal
 
 __all__ = [
+    "Offer",
+    "SaleOffer",
     "LibraryProduct",
     "LibraryVariant",
     "Addon",

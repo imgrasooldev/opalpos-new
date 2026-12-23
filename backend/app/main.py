@@ -27,6 +27,7 @@ from app.modules.monitoring.emails import router as emails_router
 from app.modules.monitoring.router import public_router as status_router
 from app.modules.monitoring.router import router as monitoring_router
 from app.modules.notifications.router import router as notifications_router
+from app.modules.offers.router import router as offers_router
 from app.modules.platform.router import router as platform_router
 from app.modules.privacy.router import router as privacy_router
 from app.modules.purchasing.router import router as purchasing_router
@@ -93,6 +94,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(customers_router)
     api_v1.include_router(registers_router)
     api_v1.include_router(sales_router)
+    api_v1.include_router(offers_router)
     api_v1.include_router(reports_router)
     api_v1.include_router(terminals_router)
     api_v1.include_router(addons_router)

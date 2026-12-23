@@ -26,6 +26,9 @@ from app.modules.catalog.service import variant_hits
 from app.modules.customers.models import Customer
 from app.modules.inventory.models import StockLevel
 from app.modules.inventory.service import change_stock, variant_name
+from app.modules.offers import engine as offer_engine
+from app.modules.offers import service as offer_service
+from app.modules.offers.models import Offer, SaleOffer
 from app.modules.registers import approval
 from app.modules.registers.models import DrawerSession, Register
 from app.modules.registers.service import device_register, works_at
@@ -37,6 +40,7 @@ from app.modules.sales.schemas import (
     CartIn,
     CheckoutIn,
     Discount,
+    OfferPart,
     PaymentIn,
     PaymentOut,
     Quote,
@@ -135,6 +139,7 @@ class Priced:
     discount: Decimal = ZERO
     tax: Decimal = ZERO
     on_hand: Decimal | None = None
+    offers: list[str] = field(default_factory=list)  # automatic discounts it got
     parts: dict[str, Decimal] = field(default_factory=dict)  # tax name -> amount (added and included)
 
     @property
@@ -200,7 +205,44 @@ class Cart:
     customer: Customer | None
     lines: list[Priced]
     quote: Quote
+    # A cashier gave a discount by hand (automatic ones need no approval).
     discounted: bool
+    offers: list[tuple[Offer, Decimal]]
+
+
+async def _give_offers(
+    session: AsyncSession, branch: Branch, customer: Customer | None, lines: list[Priced]
+) -> list[tuple[Offer, Decimal]]:
+    """Take the shop's automatic discounts off the lines. Not on a line the cashier discounted by hand,
+    nor for customers with their own price list (wholesale, staff)."""
+    if customer is not None and customer.price_list_id:
+        return []
+    offers = await offer_service.running(session, branch.business_id, branch.id)
+    if not offers:
+        return []
+    covers = await offer_service.covers(session, branch.business_id, offers)
+    items = [
+        offer_engine.Item(
+            price=line.unit_price,
+            quantity=line.quantity,
+            offers=set()
+            if line.discount > 0
+            else {
+                place
+                for place, ids in enumerate(covers)
+                if ids is None or str(line.product.id) in ids or str(line.product.category_id) in ids
+            },
+        )
+        for line in lines
+    ]
+    given: dict[int, Decimal] = {}
+    for (i, place), amount in offer_engine.apply(items, offers).items():
+        amount = min(amount, lines[i].net)
+        if amount > 0:
+            lines[i].discount += amount
+            lines[i].offers.append(offers[place].name)
+            given[place] = given.get(place, ZERO) + amount
+    return [(offers[place], amount) for place, amount in sorted(given.items())]
 
 
 async def build_cart(session: AsyncSession, user: User, branch: Branch, data: CartIn, rules: Rules) -> Cart:
@@ -279,6 +321,8 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
         discounted = discounted or line.discount > 0
         lines.append(line)
 
+    offers = await _give_offers(session, branch, customer, lines)
+
     # A discount on the whole cart is shared over the lines by what each costs.
     base = sum((line.net for line in lines), ZERO)
     whole = _off(data.discount, base)
@@ -342,11 +386,13 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
                 age_restricted=line.product.age_restricted,
                 track_stock=line.product.track_stock,
                 on_hand=line.on_hand,
+                offers=line.offers,
             )
             for line in lines
         ],
         subtotal=subtotal,
         discount=discount,
+        offers=[OfferPart(name=offer.name, amount=amount) for offer, amount in offers],
         tax=tax,
         taxes=[TaxPart(name=n, amount=a) for n, a in parts.items()],
         tip=data.tip,
@@ -361,7 +407,9 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
         reward=reward,
         points_earned=earned,
     )
-    return Cart(branch=branch, customer=customer, lines=lines, quote=quote, discounted=discounted)
+    return Cart(
+        branch=branch, customer=customer, lines=lines, quote=quote, discounted=discounted, offers=offers
+    )
 
 
 def _share(lines: list[Priced], amount: Decimal) -> None:
@@ -428,8 +476,9 @@ async def quick_items(session: AsyncSession, user: User, token: str | None) -> l
         .limit(QUICK_ITEMS * 2)
     )
     rank = {variant_id: place for place, (variant_id, _) in enumerate(top)}
-    sold_here = Product.id.not_in(
-        select(ProductBranch.product_id).where(ProductBranch.branch_id == branch_id)
+    sold_here = or_(
+        Product.all_locations,
+        Product.id.in_(select(ProductBranch.product_id).where(ProductBranch.branch_id == branch_id)),
     )
     best = await variant_hits(
         session,
@@ -623,6 +672,10 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
             raise AppError(409, "too_few_points", f"{_person(buyer)} now has {buyer.points} points.")
         add_points(session, buyer, -q.points_used, "spend", sale_id=sale.id, user_id=user.id)
         add_points(session, buyer, q.points_earned, "earn", sale_id=sale.id, user_id=user.id)
+    for i, (offer, amount) in enumerate(cart.offers):
+        session.add(
+            SaleOffer(sale_id=sale.id, offer_id=offer.id, name=offer.name, amount=amount, sort_order=i)
+        )
     for i, line in enumerate(cart.lines):
         session.add(
             SaleLine(
@@ -858,6 +911,9 @@ async def get_sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sal
     lines = await session.scalars(
         select(SaleLine).where(SaleLine.sale_id == sale.id).order_by(SaleLine.sort_order)
     )
+    offers = await session.scalars(
+        select(SaleOffer).where(SaleOffer.sale_id == sale.id).order_by(SaleOffer.sort_order)
+    )
     payments = await session.scalars(
         select(SalePayment).where(SalePayment.sale_id == sale.id).order_by(SalePayment.created_at)
     )
@@ -879,6 +935,7 @@ async def get_sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sal
         returns=returns,
         subtotal=sale.subtotal,
         discount=sale.discount,
+        offers=[OfferPart(name=o.name, amount=o.amount) for o in offers],
         tax=sale.tax,
         taxes=[TaxPart(name=t["name"], amount=Decimal(t["amount"])) for t in sale.taxes or []],
         tip=sale.tip,
@@ -1098,8 +1155,10 @@ def receipt_text(sale: SaleOut) -> str:
         name = " ".join(filter(None, [line.product_name, line.variant_name]))
         out.append(f"{line.quantity.normalize()} x {name}  ${line.total}")
     out += ["", f"Subtotal  ${sale.subtotal}"]
-    if sale.discount:
-        out.append(f"Discount  -${sale.discount}")
+    out += [f"{o.name}  -${o.amount}" for o in sale.offers]
+    other = sale.discount - sum((o.amount for o in sale.offers), ZERO)
+    if other > 0:
+        out.append(f"Discount  -${other}")
     if r.show_tax_breakdown:
         out += [f"{t.name}  ${t.amount}" for t in sale.taxes]
     elif sale.tax:

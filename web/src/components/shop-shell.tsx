@@ -77,6 +77,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/dashboard": "home overview sales today stats",
   "/sell": "checkout ring up register sale pos cart pay",
   "/sales": "transactions receipts returns refunds history orders",
+  "/sales/discounts":
+    "promotions offers deals bogo buy one get one happy hour bundle automatic discount",
   "/reports":
     "sales summary net gross profit margin tax payments items categories staff end of day",
   "/items": "products catalog inventory sku barcode stock",
@@ -249,6 +251,15 @@ function navFor(me: Me | null): NavSection[] {
           ? [{ label: "Sell", icon: "cart" as const, href: "/sell" }]
           : []),
         { label: "Sales history", icon: "receipt", href: "/sales" },
+        ...(can(me, "products.view")
+          ? [
+              {
+                label: "Discounts",
+                icon: "sparkles" as const,
+                href: "/sales/discounts",
+              },
+            ]
+          : []),
       ],
     });
   }

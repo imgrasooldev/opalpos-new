@@ -3,7 +3,7 @@
 import { code128 } from "@/lib/barcode";
 import { itemName, money, qty } from "@/lib/catalog";
 import { showPhone } from "@/lib/customers";
-import { when, type Sale } from "@/lib/sales";
+import { otherDiscount, when, type Sale } from "@/lib/sales";
 
 /** Prints only the receipt, on an 80 mm roll (also fine on Letter paper). */
 export function ReceiptPrintStyle() {
@@ -112,8 +112,11 @@ export function Receipt({ sale }: { sale: Sale }) {
       </div>
       <div className="space-y-0.5 border-t border-dashed border-slate-400 pt-2">
         <Row label="Subtotal" value={money(sale.subtotal)} />
-        {Number(sale.discount) > 0 && (
-          <Row label="Discounts" value={`-${money(sale.discount)}`} />
+        {sale.offers?.map((o) => (
+          <Row key={o.name} label={o.name} value={`-${money(o.amount)}`} />
+        ))}
+        {otherDiscount(sale) > 0 && (
+          <Row label="Discounts" value={`-${money(otherDiscount(sale))}`} />
         )}
         {r.show_tax_breakdown
           ? sale.taxes.map((t) => (

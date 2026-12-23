@@ -153,6 +153,20 @@ async def test_quick_items(client: AsyncClient) -> None:
     there = await _call(client, "GET", owner, "register/quick-items", device=other)
     assert there[0]["variant_name"] != "Mint"
 
+    # Sold only Uptown: a button there, not here.
+    only = {
+        "name": "Ashtray",
+        "variants": [{"price": "9.00"}],
+        "all_locations": False,
+        "branch_ids": [uptown["id"]],
+    }
+    ashtray = await _call(client, "POST", owner, "products", only, 201)
+    here = await _call(client, "GET", owner, "register/quick-items", device=front)
+    there = await _call(client, "GET", owner, "register/quick-items", device=other)
+    assert "Ashtray" not in [i["product_name"] for i in here]
+    assert "Ashtray" in [i["product_name"] for i in there]
+    await _call(client, "DELETE", owner, f"products/{ashtray['id']}", code=204)
+
     # Given back: not a best seller. Switched off: not shown.
     back = {
         "lines": [{"line_id": sold["lines"][0]["id"], "quantity": "2"}],

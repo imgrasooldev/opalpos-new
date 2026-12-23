@@ -10,6 +10,9 @@ export type CartLine = {
 
 export type TaxPart = { name: string; amount: string };
 
+/** An automatic discount and what it took off. */
+export type OfferPart = { name: string; amount: string };
+
 export type QuoteLine = {
   variant_id: string;
   product_name: string;
@@ -23,12 +26,16 @@ export type QuoteLine = {
   age_restricted: boolean;
   track_stock: boolean;
   on_hand: string | null;
+  /** Automatic discounts on this line, by name (missing from an API not updated yet). */
+  offers?: string[];
 };
 
 export type Quote = {
   lines: QuoteLine[];
   subtotal: string;
+  /** Everything taken off, automatic discounts (offers) included. */
   discount: string;
+  offers?: OfferPart[];
   tax: string;
   taxes: TaxPart[];
   tip: string;
@@ -121,6 +128,7 @@ export type Sale = {
   returns: string[];
   subtotal: string;
   discount: string;
+  offers?: OfferPart[];
   tax: string;
   taxes: TaxPart[];
   tip: string;
@@ -174,6 +182,18 @@ export type AgeCheckSettings = {
   allow_manual_entry: boolean;
   remember_verified_customers: boolean;
 };
+
+/** Discounts given by hand and rewards: what automatic discounts (offers) didn't take off. */
+export function otherDiscount(of: {
+  discount: string;
+  offers?: OfferPart[];
+}): number {
+  return (
+    (cents(of.discount) -
+      (of.offers ?? []).reduce((s, o) => s + cents(o.amount), 0)) /
+    100
+  );
+}
 
 /** Cents as a number, so sums don't drift. */
 export function cents(value: string | number): number {
