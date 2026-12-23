@@ -13,6 +13,7 @@ export function ReceiptPrintStyle() {
         @page { size: 80mm auto; margin: 4mm; }
         body * { visibility: hidden !important; }
         #receipt-print, #receipt-print * { visibility: visible !important; }
+        main { position: static !important; }
         #receipt-print { position: absolute; left: 0; top: 0; width: 72mm; box-shadow: none !important; border: 0 !important; }
       }
     `}</style>

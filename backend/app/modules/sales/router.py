@@ -6,6 +6,7 @@ from fastapi import APIRouter, Header, Query, status
 
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import CurrentUser, SessionDep
+from app.modules.catalog.schemas import VariantHit
 from app.modules.sales import held, service
 from app.modules.sales.schemas import (
     CartIn,
@@ -36,6 +37,12 @@ async def checkout(
 ) -> SaleOut:
     """Needs sales.sell. Discounts need sales.discount or a manager's PIN; cash needs an open drawer."""
     return await service.checkout(session, user, token, data)
+
+
+@router.get("/register/quick-items", response_model=list[VariantHit])
+async def quick_items(user: CurrentUser, session: SessionDep, token: DeviceToken = None) -> list[VariantHit]:
+    """One-tap items for the Sell screen: best sellers at this register's location first."""
+    return await service.quick_items(session, user, token)
 
 
 @router.get("/register/held", response_model=list[HeldSaleOut])

@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from sqlalchemy import String, and_, case, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
 from app.modules.auth.models import User
@@ -758,6 +759,31 @@ async def find_variants(
     if not text:
         return []
     lower = text.lower()
+    exact = or_(func.lower(Variant.barcode) == lower, func.lower(Variant.sku) == lower)
+    words = [w for w in lower.split() if w][:5]
+    # Each word in the item name or in a variant value ("geek mango").
+    values = func.lower(cast(Variant.option_values, String))
+    name_match = and_(*[or_(func.lower(Product.name).like(f"%{w}%"), values.like(f"%{w}%")) for w in words])
+    return await variant_hits(
+        session,
+        user.business_id,
+        branch_id,
+        where=[or_(exact, name_match)],
+        order_by=[case((exact, 0), else_=1), func.lower(Product.name), Variant.sort_order],
+        limit=limit,
+    )
+
+
+async def variant_hits(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    branch_id: uuid.UUID | None,
+    *,
+    where: Sequence[ColumnElement[bool]],
+    order_by: Sequence[Any],
+    limit: int,
+) -> list[VariantHit]:
+    """Active variants with their price and stock at a location (or everywhere)."""
     qty_where = [StockLevel.variant_id == Variant.id]
     if branch_id:
         qty_where.append(StockLevel.branch_id == branch_id)
@@ -767,28 +793,21 @@ async def find_variants(
         .correlate(Variant)
         .scalar_subquery()
     )
-    exact = or_(func.lower(Variant.barcode) == lower, func.lower(Variant.sku) == lower)
-    words = [w for w in lower.split() if w][:5]
-    # Each word in the item name or in a variant value ("geek mango").
-    values = func.lower(cast(Variant.option_values, String))
-    name_match = and_(*[or_(func.lower(Product.name).like(f"%{w}%"), values.like(f"%{w}%")) for w in words])
     rows = await session.execute(
         select(Variant, Product, Unit.abbreviation, Unit.allow_decimal, qty.label("qty"))
         .join(Product, Product.id == Variant.product_id)
         .outerjoin(Unit, Unit.id == Product.unit_id)
         .where(
-            Variant.business_id == user.business_id,
+            Variant.business_id == business_id,
             Variant.is_active,
             Product.is_active,
-            or_(exact, name_match),
+            *where,
         )
-        .order_by(case((exact, 0), else_=1), func.lower(Product.name), Variant.sort_order)
+        .order_by(*order_by)
         .limit(limit)
     )
     found = rows.all()
-    prices = await location_prices(
-        session, user.business_id, branch_id, [variant.id for variant, *_ in found]
-    )
+    prices = await location_prices(session, business_id, branch_id, [variant.id for variant, *_ in found])
     return [
         VariantHit(
             variant_id=variant.id,

@@ -85,6 +85,24 @@ export default function SellPage() {
   const [held, setHeld] = useState<HeldSale[]>([]);
   const [terminal, setTerminal] = useState<Terminal | null>(null);
   const [done, setDone] = useState<Sale | null>(null);
+  const cartBox = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  const added = useRef<string | null>(null);
+
+  // Keep the item just added in view, also when it was in the sale already.
+  useEffect(() => {
+    const box = list.current;
+    const row = box?.querySelector<HTMLElement>(
+      `[data-variant="${added.current}"]`,
+    );
+    added.current = null;
+    if (!box || !row) return;
+    const top = row.offsetTop;
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (top + row.offsetHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = top + row.offsetHeight - box.clientHeight;
+  }, [lines]);
 
   const canSell = can(me, "sales.sell");
 
@@ -205,6 +223,7 @@ export default function SellPage() {
   }, [cartBody, lines.length, request]);
 
   function add(hit: VariantHit) {
+    added.current = hit.variant_id;
     setLines((list) => {
       const at = list.findIndex((l) => l.variant_id === hit.variant_id);
       if (at >= 0) {
@@ -327,6 +346,8 @@ export default function SellPage() {
   const branchId = here?.device.branch_id ?? null;
   const drawerOpen = Boolean(here?.device.drawer);
   const showQuote = lines.length > 0 ? quote : null;
+  const canCharge = Boolean(showQuote && payments);
+  const pieces = lines.reduce((sum, l) => sum + l.quantity, 0);
 
   let body;
   if (me && !canSell) {
@@ -372,8 +393,10 @@ export default function SellPage() {
     );
   } else {
     body = (
-      <div className="grid gap-6 lg:grid-cols-[1fr_400px]">
-        <div className="space-y-4">
+      <div
+        className={`grid gap-4 lg:h-full lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[minmax(0,1fr)] ${lines.length > 0 ? "pb-20 lg:pb-0" : ""}`}
+      >
+        <div className="flex min-w-0 flex-col gap-4 lg:min-h-0">
           {here && !drawerOpen && (
             <p className="flex items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700">
               <Icon name="card" className="h-4 w-4 shrink-0" />
@@ -390,8 +413,13 @@ export default function SellPage() {
           )}
           <ItemSearch branchId={branchId} onPick={add} request={request} />
         </div>
-        <Card className="h-fit">
-          <div className="space-y-4 p-5">
+        {/* On large screens only the list of items scrolls: the total and Charge stay in view. */}
+        <section
+          ref={cartBox}
+          aria-label="Current sale"
+          className="flex min-w-0 scroll-mt-20 flex-col rounded-2xl bg-white shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70 lg:min-h-0 lg:overflow-y-auto"
+        >
+          <div className="shrink-0 space-y-3 px-5 pb-3 pt-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-navy">Current sale</h2>
               {lines.length > 0 && (
@@ -429,17 +457,26 @@ export default function SellPage() {
                 </span>
               )}
             </button>
+          </div>
 
+          <div
+            ref={list}
+            className="relative min-h-24 flex-1 border-t border-slate-100 px-5 lg:overflow-y-auto"
+          >
             {lines.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted">
-                Scan an item or search to add it.
+                Scan an item, or tap one to add it.
               </p>
             ) : (
               <ul className="divide-y divide-slate-100">
                 {lines.map((line, i) => {
                   const priced = showQuote?.lines[i];
                   return (
-                    <li key={line.variant_id} className="py-3">
+                    <li
+                      key={line.variant_id}
+                      data-variant={line.variant_id}
+                      className="py-3"
+                    >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-navy">
@@ -514,7 +551,9 @@ export default function SellPage() {
                         priced.on_hand !== null &&
                         Number(priced.on_hand) < line.quantity && (
                           <p className="mt-1 text-xs text-amber-700">
-                            Only {qty(priced.on_hand)} in stock here.
+                            {Number(priced.on_hand) > 0
+                              ? `Only ${qty(priced.on_hand)} in stock here.`
+                              : "Out of stock here."}
                           </p>
                         )}
                     </li>
@@ -522,9 +561,11 @@ export default function SellPage() {
                 })}
               </ul>
             )}
+          </div>
 
+          <div className="shrink-0 space-y-3 rounded-b-2xl border-t border-slate-100 bg-white px-5 pb-4 pt-3 lg:sticky lg:bottom-0">
             {lines.length > 0 && (
-              <div className="space-y-1.5 border-t border-slate-100 pt-3 text-sm">
+              <div className="space-y-1 text-sm">
                 <Total label="Subtotal" value={showQuote?.subtotal} />
                 {showQuote &&
                   Number(showQuote.discount) - Number(showQuote.reward) > 0 && (
@@ -548,12 +589,6 @@ export default function SellPage() {
                 {showQuote?.taxes.map((t) => (
                   <Total key={t.name} label={t.name} value={t.amount} />
                 ))}
-                <div className="flex items-center justify-between pt-2 text-lg font-bold text-navy">
-                  <span>Total</span>
-                  <span className="tabular-nums">
-                    {showQuote ? money(showQuote.total) : "…"}
-                  </span>
-                </div>
                 <button
                   onClick={() => setDialog({ kind: "discount", index: null })}
                   className="text-xs font-semibold text-accent hover:underline"
@@ -562,6 +597,12 @@ export default function SellPage() {
                     ? "Edit sale discount"
                     : "Discount the whole sale"}
                 </button>
+                <div className="flex items-center justify-between pt-1 text-xl font-bold text-navy">
+                  <span>Total</span>
+                  <span className="tabular-nums">
+                    {showQuote ? money(showQuote.total) : "…"}
+                  </span>
+                </div>
                 {showQuote?.rewards_on &&
                   showQuote.points_balance !== null &&
                   rewardRules && (
@@ -584,7 +625,7 @@ export default function SellPage() {
                 <button
                   onClick={() => setDialog({ kind: "hold" })}
                   disabled={!showQuote}
-                  className={`${SECONDARY} h-11`}
+                  className={`${SECONDARY} h-12 flex-1 lg:flex-none`}
                   title="Put this sale aside and ring up someone else"
                 >
                   <Icon name="pause" className="h-4 w-4" />
@@ -592,15 +633,36 @@ export default function SellPage() {
                 </button>
               )}
               <button
-                disabled={!showQuote || lines.length === 0 || !payments}
+                disabled={!canCharge}
                 onClick={() => setDialog({ kind: "pay" })}
-                className={`${PRIMARY} flex-1 text-base`}
+                className={`${PRIMARY} h-12 flex-1 text-base ${lines.length > 0 ? "max-lg:hidden" : ""}`}
               >
                 {showQuote ? `Charge ${money(showQuote.total)}` : "Charge"}
               </button>
             </div>
           </div>
-        </Card>
+        </section>
+
+        {/* Phones and small tablets: the sale is further down, so its total and Charge follow along. */}
+        {lines.length > 0 && (
+          <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t border-slate-200 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] lg:hidden">
+            <button
+              onClick={() =>
+                cartBox.current?.scrollIntoView({ behavior: "smooth" })
+              }
+              className="h-12 min-w-0 rounded-xl px-3 text-left text-sm font-semibold text-accent ring-1 ring-slate-200"
+            >
+              {qty(String(pieces))} {pieces === 1 ? "item" : "items"}
+            </button>
+            <button
+              disabled={!canCharge}
+              onClick={() => setDialog({ kind: "pay" })}
+              className={`${PRIMARY} h-12 flex-1 text-base`}
+            >
+              {showQuote ? `Charge ${money(showQuote.total)}` : "Charge"}
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -616,6 +678,7 @@ export default function SellPage() {
           : "Ring up a sale on this register."
       }
       breadcrumb={["Sales", "Sell"]}
+      compact
       actions={
         <div className="flex flex-wrap gap-2">
           {here && (
@@ -807,7 +870,10 @@ function Total({
 
 type Request = ReturnType<typeof useShop>["request"];
 
-/** Scan (a barcode scanner types the code and Enter) or search by name. */
+/** Touch screens: focusing the search box after a tap would open the on-screen keyboard. */
+const hasMouse = () => window.matchMedia("(pointer: fine)").matches;
+
+/** Scan (a barcode scanner types the code and Enter), search by name, or tap a best seller. */
 function ItemSearch({
   branchId,
   onPick,
@@ -821,10 +887,42 @@ function ItemSearch({
   const [text, setText] = useState("");
   const [hits, setHits] = useState<VariantHit[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [quick, setQuick] = useState<VariantHit[]>([]);
 
   useEffect(() => {
-    box.current?.focus();
+    if (hasMouse()) box.current?.focus();
   }, []);
+
+  // A scan or typing with nothing selected goes to the search box.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key.length !== 1 || event.key === " ") return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const at = event.target as HTMLElement | null;
+      if (at?.closest("input, textarea, select, [contenteditable=true]"))
+        return;
+      if (document.querySelector("[role=dialog]")) return;
+      box.current?.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!branchId) return;
+    let active = true;
+    request<VariantHit[]>("GET", "register/quick-items").then((result) => {
+      if (active) setQuick(result.data ?? []);
+    });
+    return () => {
+      active = false;
+    };
+  }, [branchId, request]);
+
+  function pick(hit: VariantHit) {
+    onPick(hit);
+    if (hasMouse()) box.current?.focus();
+  }
 
   const find = useCallback(
     async (search: string) => {
@@ -877,15 +975,16 @@ function ItemSearch({
     box.current?.focus();
   }
 
-  const shown = text.trim().length >= 2 ? hits : [];
+  const searching = text.trim().length >= 2;
+  const shown = searching ? hits : quick;
 
   return (
-    <Card>
-      <div className="space-y-4 p-5">
+    <Card flush className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+      <div className="space-y-4 p-4">
         <form onSubmit={submit} className="relative">
           <Icon
             name="search"
-            className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-muted"
+            className="pointer-events-none absolute left-3 top-4 h-4 w-4 text-muted"
           />
           <input
             ref={box}
@@ -900,44 +999,60 @@ function ItemSearch({
           />
         </form>
         {message && <p className="text-sm text-muted">{message}</p>}
+        {!searching && quick.length > 0 && (
+          <h2 className="text-sm font-semibold text-muted">Quick add</h2>
+        )}
         {shown.length > 0 && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2.5">
             {shown.map((hit) => (
-              <button
+              <ItemTile
                 key={hit.variant_id}
-                onClick={() => {
-                  onPick(hit);
-                  box.current?.focus();
-                }}
-                className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-accent hover:bg-accent/5"
-              >
-                {hit.thumbnail ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={hit.thumbnail}
-                    alt=""
-                    className="h-11 w-11 rounded-lg object-cover"
-                  />
-                ) : (
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-muted">
-                    <Icon name="box" className="h-5 w-5" />
-                  </span>
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 block text-sm font-semibold text-navy">
-                    {itemName(hit.product_name, hit.variant_name)}
-                  </span>
-                  <span className="block text-xs text-muted">
-                    {money(hit.price)}
-                    {hit.track_stock && ` · ${qty(hit.stock)} in stock`}
-                  </span>
-                </span>
-              </button>
+                hit={hit}
+                onPick={() => pick(hit)}
+              />
             ))}
           </div>
         )}
       </div>
     </Card>
+  );
+}
+
+/** One tap adds it to the sale. */
+function ItemTile({ hit, onPick }: { hit: VariantHit; onPick: () => void }) {
+  const out = hit.track_stock && Number(hit.stock) <= 0;
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      className="flex min-h-24 flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-accent hover:bg-accent/5 active:bg-accent/10"
+    >
+      <span className="flex items-start gap-2">
+        {hit.thumbnail && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={hit.thumbnail}
+            alt=""
+            className="h-10 w-10 shrink-0 rounded-lg object-cover"
+          />
+        )}
+        <span className="line-clamp-3 min-w-0 text-sm font-semibold leading-snug text-navy">
+          {itemName(hit.product_name, hit.variant_name)}
+        </span>
+      </span>
+      <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <span className="text-sm font-bold tabular-nums text-navy">
+          {money(hit.price)}
+        </span>
+        {hit.track_stock && (
+          <span
+            className={`text-xs ${out ? "font-semibold text-rose-600" : "text-muted"}`}
+          >
+            {out ? "Out of stock" : `${qty(hit.stock)} left`}
+          </span>
+        )}
+      </span>
+    </button>
   );
 }
 

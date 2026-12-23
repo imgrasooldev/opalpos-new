@@ -52,6 +52,7 @@ const ALLOWED = [
   /^register\/printer$/,
   /^register\/clock$/,
   /^register\/quote$/,
+  /^register\/quick-items$/,
   /^register\/sales$/,
   /^register\/held$/,
   /^register\/terminal$/,

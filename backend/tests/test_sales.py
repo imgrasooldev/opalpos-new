@@ -118,3 +118,49 @@ async def test_sale_and_return(client: AsyncClient) -> None:
         client, "POST", cashier, "register/drawer/end", {"counted_cash": "144.55"}, device=device
     )
     assert ended["cash_sales"] == "44.55" and ended["difference"] == "0.00"
+
+
+async def test_quick_items(client: AsyncClient) -> None:
+    """Sell screen buttons: best sellers at this location first, then other items it sells."""
+    s = await _shop(client)
+    owner, main, uptown, mint = s["owner"], s["main"], s["uptown"], s["mint"]
+
+    async def pair(name: str, branch: str) -> str:
+        reg = await _call(client, "POST", owner, "registers", {"name": name, "branch_id": branch}, 201)
+        paired = await _call(client, "POST", owner, "registers/pair", {"code": reg["pair_code"]})
+        return str(paired["device_token"])
+
+    front, other = await pair("Front", main["id"]), await pair("Uptown till", uptown["id"])
+    lighter = await _call(
+        client, "POST", owner, "products", {"name": "Lighter", "variants": [{"price": "2.00"}]}, 201
+    )
+
+    await _call(client, "GET", owner, "register/quick-items", code=409)  # not a register
+    # Nothing sold yet: one button per product, by name.
+    new = await _call(client, "GET", owner, "register/quick-items", device=front)
+    assert [i["product_name"] for i in new] == ["Geek Bar", "Lighter"]
+
+    sale = {
+        "lines": [{"variant_id": mint["id"], "quantity": "2"}],
+        "payments": [{"method": "card", "amount": "40.00"}],
+        "age": {"method": "entered", "birth_date": "1990-01-01"},
+    }
+    sold = await _call(client, "POST", owner, "register/sales", sale, 201, front)
+    best = await _call(client, "GET", owner, "register/quick-items", device=front)
+    assert [(i["product_name"], i["variant_name"]) for i in best] == [("Geek Bar", "Mint"), ("Lighter", "")]
+    assert best[0]["variant_id"] == mint["id"] and best[0]["price"] == "20.00"
+    # Another location has its own best sellers.
+    there = await _call(client, "GET", owner, "register/quick-items", device=other)
+    assert there[0]["variant_name"] != "Mint"
+
+    # Given back: not a best seller. Switched off: not shown.
+    back = {
+        "lines": [{"line_id": sold["lines"][0]["id"], "quantity": "2"}],
+        "payments": [{"method": "card", "amount": "40.00"}],
+    }
+    await _call(client, "POST", owner, f"register/sales/{sold['id']}/return", back, 201, front)
+    again = await _call(client, "GET", owner, "register/quick-items", device=front)
+    assert again[0]["variant_name"] != "Mint"
+    await _call(client, "DELETE", owner, f"products/{lighter['id']}", code=204)
+    left = await _call(client, "GET", owner, "register/quick-items", device=front)
+    assert [i["product_name"] for i in left] == ["Geek Bar"]

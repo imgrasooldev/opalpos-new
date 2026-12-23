@@ -108,6 +108,7 @@ export function AppShell({
   headerTools,
   search,
   navLoading = false,
+  compact = false,
   children,
 }: {
   badge?: string;
@@ -127,6 +128,9 @@ export function AppShell({
   search?: ReactNode;
   /** Who is signed in isn't known yet: show placeholders instead of a menu that then changes. */
   navLoading?: boolean;
+  /** A working screen (Sell): a slim title bar, no footer, and on large screens the page fills the
+   * window and only its own parts scroll. */
+  compact?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -191,7 +195,11 @@ export function AppShell({
   }
 
   return (
-    <div className="flex min-h-screen bg-page">
+    <div
+      className={`flex min-h-screen bg-page ${
+        compact ? "lg:h-dvh lg:min-h-0 lg:overflow-hidden print:!h-auto print:!overflow-visible" : ""
+      }`}
+    >
       {open && <div className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       <aside
@@ -317,28 +325,48 @@ export function AppShell({
           </div>
         </header>
 
-        <div className="relative overflow-hidden bg-sidebar px-4 pb-28 pt-8 sm:px-8">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(900px_300px_at_90%_0%,rgba(79,116,240,0.35),transparent_60%)]" />
-          <div
-            className="pointer-events-none absolute inset-0 opacity-[0.04]"
-            style={{ backgroundImage: "radial-gradient(circle, white 1px, transparent 1px)", backgroundSize: "20px 20px" }}
-          />
-          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <p className="text-xs font-medium text-[#a5acc9]">{breadcrumb.join("  /  ")}</p>
-              <h1 className="mt-2 text-2xl font-bold text-white sm:text-3xl">{title}</h1>
-              {subtitle && <p className="mt-1.5 text-sm text-[#a5acc9]">{subtitle}</p>}
+        {compact ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-sidebar px-4 py-2.5 sm:px-6">
+            <div className="flex min-w-0 items-baseline gap-3">
+              <h1 className="text-lg font-bold text-white">{title}</h1>
+              {subtitle && <p className="truncate text-sm text-[#a5acc9]">{subtitle}</p>}
             </div>
             {actions}
           </div>
-        </div>
+        ) : (
+          <div className="relative overflow-hidden bg-sidebar px-4 pb-28 pt-8 sm:px-8">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(900px_300px_at_90%_0%,rgba(79,116,240,0.35),transparent_60%)]" />
+            <div
+              className="pointer-events-none absolute inset-0 opacity-[0.04]"
+              style={{ backgroundImage: "radial-gradient(circle, white 1px, transparent 1px)", backgroundSize: "20px 20px" }}
+            />
+            <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-xs font-medium text-[#a5acc9]">{breadcrumb.join("  /  ")}</p>
+                <h1 className="mt-2 text-2xl font-bold text-white sm:text-3xl">{title}</h1>
+                {subtitle && <p className="mt-1.5 text-sm text-[#a5acc9]">{subtitle}</p>}
+              </div>
+              {actions}
+            </div>
+          </div>
+        )}
 
-        <main className="relative -mt-20 flex-1 px-4 pb-8 sm:px-8">{children}</main>
+        <main
+          className={
+            compact
+              ? "relative flex-1 p-4 sm:px-6 lg:min-h-0 lg:overflow-y-auto print:!overflow-visible"
+              : "relative -mt-20 flex-1 px-4 pb-8 sm:px-8"
+          }
+        >
+          {children}
+        </main>
 
-        <footer className="flex items-center justify-between px-8 py-5 text-xs text-slate-400">
-          <span>OpalPOS</span>
-          <span>Point of sale for smoke &amp; vape shops</span>
-        </footer>
+        {!compact && (
+          <footer className="flex items-center justify-between px-8 py-5 text-xs text-slate-400">
+            <span>OpalPOS</span>
+            <span>Point of sale for smoke &amp; vape shops</span>
+          </footer>
+        )}
       </div>
     </div>
   );

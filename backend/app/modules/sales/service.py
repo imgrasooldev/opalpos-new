@@ -21,6 +21,8 @@ from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
 from app.modules.catalog.models import PriceListPrice, Product, ProductBranch, Unit, Variant
 from app.modules.catalog.pricing import location_prices
+from app.modules.catalog.schemas import VariantHit
+from app.modules.catalog.service import variant_hits
 from app.modules.customers.models import Customer
 from app.modules.inventory.models import StockLevel
 from app.modules.inventory.service import change_stock, variant_name
@@ -398,6 +400,68 @@ async def quote(session: AsyncSession, user: User, token: str | None, data: Cart
     register = await _register(session, user, token)
     rules = await rules_of(session, user.business_id)
     return (await build_cart(session, user, await _branch(session, register), data, rules)).quote
+
+
+QUICK_ITEMS = 24
+QUICK_DAYS = 60
+
+
+async def quick_items(session: AsyncSession, user: User, token: str | None) -> list[VariantHit]:
+    """Buttons on the Sell screen: what this location sold most lately, then other items to fill up."""
+    await _can_sell(session, user)
+    register = await _register(session, user, token)
+    branch_id = register.branch_id
+    sold = func.sum(SaleLine.quantity - SaleLine.returned)
+    top = await session.execute(
+        select(SaleLine.variant_id, sold)
+        .join(Sale, Sale.id == SaleLine.sale_id)
+        .where(
+            Sale.branch_id == branch_id,
+            Sale.kind == "sale",
+            Sale.created_at >= datetime.now(UTC) - timedelta(days=QUICK_DAYS),
+            SaleLine.variant_id.is_not(None),
+        )
+        .group_by(SaleLine.variant_id)
+        .having(sold > 0)
+        .order_by(sold.desc(), SaleLine.variant_id)
+        # A few more than shown: some may be switched off by now.
+        .limit(QUICK_ITEMS * 2)
+    )
+    rank = {variant_id: place for place, (variant_id, _) in enumerate(top)}
+    sold_here = Product.id.not_in(
+        select(ProductBranch.product_id).where(ProductBranch.branch_id == branch_id)
+    )
+    best = await variant_hits(
+        session,
+        user.business_id,
+        branch_id,
+        where=[Variant.id.in_(rank), sold_here],
+        order_by=[Variant.id],
+        limit=len(rank),
+    )
+    best = sorted(best, key=lambda hit: rank[hit.variant_id])[:QUICK_ITEMS]
+    if len(best) == QUICK_ITEMS:
+        return best
+    # New shop, or few sales yet: one button for each other product.
+    first = (
+        select(func.min(Variant.sort_order))
+        .where(Variant.product_id == Product.id, Variant.is_active)
+        .correlate(Product)
+        .scalar_subquery()
+    )
+    rest = await variant_hits(
+        session,
+        user.business_id,
+        branch_id,
+        where=[
+            Variant.sort_order == first,
+            Product.id.not_in({hit.product_id for hit in best}),
+            sold_here,
+        ],
+        order_by=[func.lower(Product.name), Variant.id],
+        limit=QUICK_ITEMS - len(best),
+    )
+    return best + rest
 
 
 # ---------- ID check ----------

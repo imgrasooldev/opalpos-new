@@ -474,6 +474,7 @@ export function ShopShell({
   subtitle,
   breadcrumb,
   actions,
+  compact,
   children,
 }: {
   shop: Shop;
@@ -482,6 +483,8 @@ export function ShopShell({
   subtitle?: string;
   breadcrumb: string[];
   actions?: ReactNode;
+  /** The register screen: slim title bar, and nothing that gets between the cashier and the sale. */
+  compact?: boolean;
   children: ReactNode;
 }) {
   const { me } = shop;
@@ -507,6 +510,7 @@ export function ShopShell({
       subtitle={subtitle}
       breadcrumb={breadcrumb}
       actions={actions}
+      compact={compact}
       search={
         <GlobalSearch
           pages={searchPages(me)}
@@ -531,7 +535,11 @@ export function ShopShell({
           ) : (
             me?.subscription &&
             !me.subscription.pending && (
-              <PlanBanner subscription={me.subscription} active={active} />
+              <PlanBanner
+                subscription={me.subscription}
+                active={active}
+                urgentOnly={compact}
+              />
             )
           )}
         </>
@@ -553,6 +561,7 @@ export function ShopShell({
         <DrawerPrompt me={me} active={active} />
       )}
       {me &&
+        !compact &&
         !me.admin_view &&
         (me.role === "owner" || me.role === "manager") && <NpsSurvey />}
     </AppShell>
@@ -701,9 +710,11 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
 function PlanBanner({
   subscription,
   active,
+  urgentOnly = false,
 }: {
   subscription: Subscription;
   active: string;
+  urgentOnly?: boolean;
 }) {
   const { status, days_left: left, plan_name: plan } = subscription;
   let text: string;
@@ -730,6 +741,7 @@ function PlanBanner({
   } else {
     return null;
   }
+  if (urgentOnly && !urgent) return null;
   return (
     <div
       className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 text-sm sm:px-8 ${
