@@ -331,7 +331,7 @@ export default function UsersPage() {
                         <span
                           className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                             user.is_owner
-                              ? "bg-navy text-white"
+                              ? "bg-active text-on-active"
                               : "bg-slate-100 text-navy"
                           }`}
                         >
@@ -669,7 +669,7 @@ function UserDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form
@@ -792,7 +792,7 @@ function UserDialog({
             <input
               type="checkbox"
               name="remove_pin"
-              className="h-4 w-4 accent-[#3056d3]"
+              className="h-4 w-4 accent-accent"
             />
             Remove their PIN
           </label>
@@ -940,7 +940,7 @@ function UserDialog({
               type="checkbox"
               name="is_active"
               defaultChecked={user.is_active}
-              className="h-4 w-4 accent-[#3056d3]"
+              className="h-4 w-4 accent-accent"
             />
             Can log in (turn off to block without deleting)
           </label>

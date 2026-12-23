@@ -192,7 +192,7 @@ function Picker({
                 setHide(e.target.checked);
                 list.setPage(1);
               }}
-              className="h-4 w-4 accent-[#3056d3]"
+              className="h-4 w-4 accent-accent"
             />
             Hide what I have
           </label>
@@ -207,7 +207,7 @@ function Picker({
                     aria-label="Select all on this page"
                     checked={free.length > 0 && free.every((r) => picked[r.id])}
                     onChange={(e) => pick(free, e.target.checked)}
-                    className="h-4 w-4 accent-[#3056d3]"
+                    className="h-4 w-4 accent-accent"
                   />
                 </th>
                 <th className="px-4 py-3">Product</th>
@@ -263,7 +263,7 @@ function Picker({
                       checked={Boolean(picked[row.id])}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => pick([row], e.target.checked)}
-                      className="h-4 w-4 accent-[#3056d3]"
+                      className="h-4 w-4 accent-accent"
                     />
                   </td>
                   <td className="px-4 py-3">
@@ -330,10 +330,10 @@ function Picker({
         )}
       </Card>
       {chosen.length > 0 && (
-        <div className="sticky bottom-4 z-20 mx-auto mt-4 flex max-w-2xl flex-wrap items-center gap-3 rounded-2xl bg-navy px-5 py-3 text-sm text-white shadow-2xl">
+        <div className="sticky bottom-4 z-20 mx-auto mt-4 flex max-w-2xl flex-wrap items-center gap-3 theme-dark rounded-2xl bg-raised px-5 py-3 text-sm ring-1 ring-slate-200 shadow-2xl">
           <p className="min-w-0 flex-1">
             <b>{chosen.length} selected.</b>{" "}
-            <span className="text-white/70">
+            <span className="text-muted">
               {unpriced.length > 0
                 ? `${unpriced.length} still need a price.`
                 : "An empty price uses the suggested one."}
@@ -342,7 +342,7 @@ function Picker({
           <button
             type="button"
             onClick={() => setPicked({})}
-            className="px-2 font-semibold text-white/80 hover:text-white"
+            className="px-2 font-semibold text-muted hover:text-navy"
           >
             Clear
           </button>
@@ -350,7 +350,7 @@ function Picker({
             type="button"
             onClick={add}
             disabled={busy}
-            className="h-10 rounded-xl bg-accent px-5 font-semibold hover:bg-accent/90 disabled:opacity-50"
+            className="h-10 rounded-xl bg-accent px-5 font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
           >
             {busy ? "Adding…" : "Add to my shop"}
           </button>

@@ -678,8 +678,8 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-navy px-4 py-2.5 text-sm text-white sm:px-8">
-      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 theme-dark bg-raised px-4 py-2.5 text-sm sm:px-8">
+      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-50">
         <Icon name="eye" className="h-4 w-4" />
       </span>
       <p className="min-w-0 flex-1">
@@ -687,7 +687,7 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
         {view.setup
           ? "is setting this shop up."
           : "is viewing this shop as the owner."}{" "}
-        <span className="text-white/70">
+        <span className="text-muted">
           {view.setup
             ? "Everything added now stays. Sales are off."
             : `Anything added now is removed after ${view.temp_data_hours} hours.`}{" "}
@@ -709,7 +709,7 @@ function AdminViewBanner({ view }: { view: NonNullable<Me["admin_view"]> }) {
       )}
       <button
         onClick={end}
-        className="rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"
+        className="rounded-lg bg-slate-50 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100"
       >
         End session
       </button>

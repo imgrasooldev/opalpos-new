@@ -257,7 +257,7 @@ function TerminalDialog({
       aria-label={terminal ? `Edit ${terminal.name}` : "Add card machine"}
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form

@@ -162,7 +162,7 @@ export function CustomerDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form
@@ -181,7 +181,7 @@ export function CustomerDialog({
           <button
             type="button"
             onClick={() => setScanning(true)}
-            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-navy px-4 text-sm font-semibold text-white hover:bg-navy/90"
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-active px-4 text-sm font-semibold text-on-active hover:bg-active/80"
           >
             <Icon name="shield" className="h-4 w-4" />
             Scan ID
@@ -487,7 +487,7 @@ function Toggle({
         checked={checked && !disabled}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 accent-[#3056d3]"
+        className="mt-0.5 h-4 w-4 accent-accent"
       />
       <span>
         <span className="block text-sm font-semibold text-navy">{label}</span>
@@ -535,7 +535,7 @@ function ScanId({
 
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-navy/50" onClick={onClose} />
+      <div className="absolute inset-0 bg-overlay" onClick={onClose} />
       <div className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-center shadow-2xl">
         <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-accent/10 text-accent">
           <Icon name="shield" className="h-7 w-7" />

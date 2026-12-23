@@ -339,7 +339,7 @@ export default function LabelsPage() {
                   </span>
                   <div className="mt-2 flex justify-center rounded-xl bg-slate-100 p-6">
                     <div
-                      className="bg-white shadow"
+                      className="theme-light bg-white shadow"
                       style={{ width: `${t.w}in`, height: `${t.h}in` }}
                     >
                       <Label

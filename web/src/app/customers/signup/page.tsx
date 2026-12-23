@@ -104,7 +104,7 @@ export default function SignupFormPage() {
                   checked={Boolean(enabled)}
                   disabled={!canEdit || enabled === null}
                   onChange={(e) => toggle(e.target.checked)}
-                  className="mt-1 h-5 w-5 accent-[#3056d3]"
+                  className="mt-1 h-5 w-5 accent-accent"
                 />
               </label>
               {link && (
@@ -187,7 +187,7 @@ export default function SignupFormPage() {
               <img
                 src={qr}
                 alt="QR code for the sign-up form"
-                className="mx-auto mt-6 h-56 w-56"
+                className="theme-light mx-auto mt-6 h-56 w-56 rounded-2xl bg-white p-2"
               />
             ) : (
               <div className="mx-auto mt-6 flex h-56 w-56 items-center justify-center rounded-2xl bg-slate-50 px-6 text-sm text-muted">

@@ -51,7 +51,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role="status"
-            className="toast-in pointer-events-auto flex items-center gap-3 rounded-xl bg-navy px-4 py-3 text-sm font-medium text-white shadow-2xl shadow-navy/30"
+            className="toast-in pointer-events-auto flex items-center gap-3 theme-dark rounded-xl bg-raised px-4 py-3 text-sm font-medium shadow-2xl ring-1 ring-slate-200"
           >
             <span
               className={`flex h-6 w-6 items-center justify-center rounded-full ${
@@ -92,7 +92,7 @@ function ConfirmDialog({ options, onClose }: { options: ConfirmOptions; onClose:
 
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center p-4" role="alertdialog" aria-modal="true">
-      <div className="absolute inset-0 bg-navy/40 backdrop-blur-sm" onClick={() => onClose(false)} />
+      <div className="absolute inset-0 bg-overlay backdrop-blur-sm" onClick={() => onClose(false)} />
       <div className="dialog-in relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
         <span
           className={`flex h-12 w-12 items-center justify-center rounded-2xl ${

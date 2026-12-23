@@ -192,8 +192,8 @@ export function DashboardGrid({
             } ${SPAN[slot.size]}`}
           >
             <div className="absolute inset-x-0 -top-3 z-20 flex justify-center">
-              <div className="flex items-center gap-1 rounded-xl bg-navy px-2 py-1 text-xs font-semibold text-white shadow-lg">
-                <Icon name="grip" className="h-4 w-4 text-white/60" />
+              <div className="flex items-center gap-1 theme-dark rounded-xl bg-raised px-2 py-1 text-xs font-semibold ring-1 ring-slate-200 shadow-lg">
+                <Icon name="grip" className="h-4 w-4 text-muted" />
                 <span className="max-w-32 truncate pr-1">{widget.title}</span>
                 <ToolButton
                   label={`Move ${widget.title} earlier`}
@@ -209,7 +209,7 @@ export function DashboardGrid({
                 >
                   <Icon name="chevronRight" className="h-3.5 w-3.5" />
                 </ToolButton>
-                <span className="mx-0.5 h-4 w-px bg-white/20" />
+                <span className="mx-0.5 h-4 w-px bg-slate-300" />
                 {(Object.keys(SIZE_LABEL) as WidgetSize[]).map((size) => (
                   <ToolButton
                     key={size}
@@ -220,7 +220,7 @@ export function DashboardGrid({
                     {SIZE_LABEL[size]}
                   </ToolButton>
                 ))}
-                <span className="mx-0.5 h-4 w-px bg-white/20" />
+                <span className="mx-0.5 h-4 w-px bg-slate-300" />
                 <ToolButton
                   label={`Hide ${widget.title}`}
                   onClick={() => change(slot.id, { hidden: true })}
@@ -266,7 +266,7 @@ function ToolButton({
       disabled={disabled}
       onClick={onClick}
       className={`flex h-6 min-w-6 items-center justify-center rounded-md px-1 transition disabled:opacity-30 ${
-        pressed ? "bg-white text-navy" : "hover:bg-white/15"
+        pressed ? "bg-active text-on-active" : "hover:bg-slate-50"
       }`}
     >
       {children}

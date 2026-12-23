@@ -8,7 +8,7 @@ import { Logo } from "@/components/logo";
 
 /**
  * Login / sign-up layout: white form side with a soft blue glow; on large screens the shop photo
- * sits on the right under a navy tint, with the pitch and two sample cards.
+ * sits on the right under a dark tint, with the pitch and two sample cards.
  */
 export function AuthCard({
   title,
@@ -34,8 +34,8 @@ export function AuthCard({
 }) {
   return (
     <main className="flex min-h-screen flex-1 bg-white">
-      <div className="relative flex w-full flex-col bg-[radial-gradient(900px_400px_at_0%_0%,#e9efff,transparent_60%)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
-        <Logo dark />
+      <div className="relative flex w-full flex-col bg-[radial-gradient(900px_400px_at_0%_0%,var(--active),transparent_60%)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
+        <Logo />
 
         <div
           className={`mx-auto flex w-full ${tab === "register" ? "max-w-md" : "max-w-sm"} flex-1 flex-col justify-center py-10`}
@@ -92,11 +92,11 @@ export function AuthCard({
   );
 }
 
-/** Right side on large screens: shop photo under a navy tint, headline and two sample cards. */
+/** Right side on large screens: shop photo under a dark tint, headline and two sample cards. */
 function Pitch() {
   return (
     <div className="relative hidden flex-1 p-4 lg:block">
-      <div className="relative flex h-full flex-col justify-center overflow-hidden rounded-[2rem] px-12 py-16 text-white xl:px-16">
+      <div className="relative flex h-full flex-col justify-center overflow-hidden theme-dark rounded-[2rem] px-12 py-16 xl:px-16">
         <div
           aria-hidden
           className="absolute inset-0 scale-105 bg-cover bg-[center_30%] blur-[2px]"
@@ -104,7 +104,7 @@ function Pitch() {
         />
         <div
           aria-hidden
-          className="absolute inset-0 bg-gradient-to-br from-navy/95 via-navy/75 to-accent/50"
+          className="absolute inset-0 bg-gradient-to-br from-[#14161b]/95 via-[#14161b]/75 to-accent/40"
         />
         {[
           { left: "60%", size: 340, delay: "0s", duration: "14s" },
@@ -113,7 +113,7 @@ function Pitch() {
           <span
             key={puff.left}
             aria-hidden
-            className="smoke-puff absolute bottom-[-10%] rounded-full bg-white/20 blur-3xl"
+            className="smoke-puff absolute bottom-[-10%] rounded-full bg-[#ffffff]/20 blur-3xl"
             style={{
               left: puff.left,
               width: puff.size,
@@ -125,22 +125,22 @@ function Pitch() {
         ))}
 
         <div className="relative">
-          <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/85 ring-1 ring-white/20">
+          <span className="rounded-full bg-[#ffffff]/10 px-3 py-1 text-xs font-medium text-navy/85 ring-1 ring-white/20">
             Built for smoke &amp; vape shops
           </span>
           <h2 className="mt-6 max-w-lg text-5xl font-extrabold leading-[1.08] tracking-tight">
             Every puff, every sale,
             <br />
-            <span className="text-[#8fa8ff]">counted.</span>
+            <span className="text-accent">counted.</span>
           </h2>
-          <p className="mt-5 max-w-md text-white/70">
+          <p className="mt-5 max-w-md text-navy/70">
             Ring up sales in seconds, keep every flavor and strength in stock,
             and see each branch at a glance.
           </p>
 
           <div className="mt-12 flex max-w-xl flex-wrap items-start gap-5">
             <GlassCard className="float-slow w-64">
-              <div className="flex items-center justify-between text-xs text-white/60">
+              <div className="flex items-center justify-between text-xs text-navy/60">
                 <span className="flex items-center gap-1.5">
                   <Icon name="receipt" className="h-4 w-4" />
                   Receipt #1042
@@ -154,7 +154,7 @@ function Pitch() {
                   ["Rolling papers", "$2.99"],
                 ].map(([item, price]) => (
                   <li key={item} className="flex justify-between">
-                    <span className="text-white/80">{item}</span>
+                    <span className="text-navy/80">{item}</span>
                     <span className="font-medium">{price}</span>
                   </li>
                 ))}
@@ -166,10 +166,10 @@ function Pitch() {
             </GlassCard>
 
             <GlassCard className="float-fast mt-8 w-60">
-              <p className="text-xs text-white/60">Today&apos;s sales</p>
+              <p className="text-xs text-navy/60">Today&apos;s sales</p>
               <div className="mt-1 flex items-center justify-between">
                 <p className="text-2xl font-bold">$4,825</p>
-                <span className="flex items-center gap-0.5 rounded-md bg-teal/25 px-2 py-1 text-xs font-semibold text-[#7ff0cf]">
+                <span className="flex items-center gap-0.5 rounded-md bg-teal/25 px-2 py-1 text-xs font-semibold text-teal">
                   <Icon name="arrowUp" className="h-3 w-3" />
                   12%
                 </span>
@@ -177,7 +177,7 @@ function Pitch() {
               <Sparkline />
             </GlassCard>
           </div>
-          <p className="mt-4 text-[11px] text-white/40">Sample figures</p>
+          <p className="mt-4 text-[11px] text-navy/40">Sample figures</p>
         </div>
       </div>
     </div>
@@ -198,15 +198,15 @@ function Sparkline() {
     >
       <defs>
         <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#8fa8ff" stopOpacity="0.4" />
-          <stop offset="1" stopColor="#8fa8ff" stopOpacity="0" />
+          <stop offset="0" stopColor="var(--link)" stopOpacity="0.4" />
+          <stop offset="1" stopColor="var(--link)" stopOpacity="0" />
         </linearGradient>
       </defs>
       <path d={`M${path} L200,90 L0,90 Z`} fill="url(#spark-fill)" />
       <path
         d={`M${path}`}
         fill="none"
-        stroke="#8fa8ff"
+        stroke="var(--link)"
         strokeWidth="2.5"
         strokeLinejoin="round"
       />
@@ -223,7 +223,7 @@ function GlassCard({
 }) {
   return (
     <div
-      className={`rounded-2xl bg-white/10 p-4 shadow-xl shadow-black/20 ring-1 ring-white/20 backdrop-blur-xl ${className}`}
+      className={`rounded-2xl bg-[#ffffff]/10 p-4 shadow-xl shadow-black/20 ring-1 ring-white/20 backdrop-blur-xl ${className}`}
     >
       {children}
     </div>
@@ -364,10 +364,10 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={busy}
-      className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-accent to-accent-2 font-semibold text-white shadow-lg shadow-accent/25 transition hover:shadow-accent/40 disabled:opacity-60"
+      className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-white shadow-lg shadow-accent/25 transition hover:shadow-accent/40 disabled:opacity-60"
     >
       {busy && (
-        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
       )}
       <span>{busy ? "Please wait…" : children}</span>
       {!busy && (

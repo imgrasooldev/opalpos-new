@@ -1256,7 +1256,7 @@ function DeleteBusiness({
           aria-modal="true"
         >
           <div
-            className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+            className="absolute inset-0 bg-overlay backdrop-blur-sm"
             onClick={() => setOpen(false)}
           />
           <div className="dialog-in relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">

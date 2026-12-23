@@ -222,7 +222,7 @@ export default function MonitoringPage() {
       breadcrumb={["Admin", "System", "Monitoring"]}
       actions={
         <div className="flex items-center gap-2">
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-white/10 px-3 py-2.5 text-sm font-semibold text-white ring-1 ring-white/20">
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-white px-3 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200">
             <input
               type="checkbox"
               checked={auto}
@@ -657,7 +657,7 @@ function ErrorDetailPanel({
             <p className="text-xs font-semibold text-muted">
               Where it broke (latest)
             </p>
-            <pre className="mt-2 max-h-72 overflow-auto rounded-xl bg-navy p-4 text-[11px] leading-relaxed text-slate-100">
+            <pre className="mt-2 max-h-72 overflow-auto theme-dark rounded-xl bg-card p-4 text-[11px] leading-relaxed">
               {detail.traceback}
             </pre>
           </div>

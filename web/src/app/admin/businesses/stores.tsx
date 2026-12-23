@@ -495,7 +495,7 @@ function CodeSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
         </div>,
         document.body,
       )}
-      <div className="absolute inset-0 bg-navy/40 backdrop-blur-sm" />
+      <div className="absolute inset-0 bg-overlay backdrop-blur-sm" />
       <div className="dialog-in relative flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 rounded-2xl bg-white p-6 shadow-2xl">
         <div>
           <h2 className="text-lg font-bold text-navy">Pairing codes</h2>

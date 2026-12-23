@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
-import { BLUE, GainLossChart, Legend, ROSE } from "@/components/charts";
+import { ACCENT, GainLossChart, Legend, ROSE } from "@/components/charts";
 import {
   CustomizeButtons,
   DashboardGrid,
@@ -378,7 +378,7 @@ export default function DashboardPage() {
             trends?.current.units_received != null && (
               <Legend
                 items={[
-                  [`In · ${qty(trends.current.units_received)}`, BLUE],
+                  [`In · ${qty(trends.current.units_received)}`, ACCENT],
                   [`Lost · ${qty(trends.current.units_lost)}`, ROSE],
                 ]}
               />
@@ -389,7 +389,7 @@ export default function DashboardPage() {
             data={trends}
             format={units}
             series={[
-              ["Received", BLUE, (p) => Number(p.units_received ?? 0)],
+              ["Received", ACCENT, (p) => Number(p.units_received ?? 0)],
               ["Lost", ROSE, (p) => Number(p.units_lost ?? 0)],
             ]}
           />

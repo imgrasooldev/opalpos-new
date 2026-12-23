@@ -2,12 +2,12 @@
 
 import { useState, type ReactNode } from "react";
 
-/** Small SVG charts for the back office. Calm colours: one blue; teal/rose only for gain/loss or status. */
+/** Small SVG charts for the back office. Calm colours: one accent; teal/rose only for gain/loss or status. */
 
-export const BLUE = "#3056d3";
-export const SOFT = "#c7d2f4";
-export const TEAL = "#13c296";
-export const ROSE = "#f43f5e";
+export const ACCENT = "var(--accent)";
+export const SOFT = "var(--soft)";
+export const TEAL = "var(--ok)";
+export const ROSE = "var(--bad)";
 
 type Format = (value: number) => string;
 
@@ -140,7 +140,7 @@ export function BarChart({
               x2={width}
               y1={y(t)}
               y2={y(t)}
-              stroke="#e2e8f0"
+              stroke="var(--line)"
               strokeDasharray={t ? "4 6" : undefined}
             />
             <text
@@ -259,7 +259,7 @@ export function GainLossChart({
               x2={width}
               y1={zero - scale(t)}
               y2={zero - scale(t)}
-              stroke={t === 0 ? "#94a3b8" : "#e2e8f0"}
+              stroke={t === 0 ? "var(--faint)" : "var(--line)"}
               strokeDasharray={t === 0 ? undefined : "4 6"}
             />
             <text
@@ -337,7 +337,7 @@ export function GainLossChart({
 export function RateLine({
   labels,
   values,
-  color = BLUE,
+  color = ACCENT,
   name,
   height = 180,
 }: {
@@ -388,7 +388,7 @@ export function RateLine({
               x2={width}
               y1={y(t)}
               y2={y(t)}
-              stroke="#e2e8f0"
+              stroke="var(--line)"
               strokeDasharray={t ? "4 6" : undefined}
             />
             <text
@@ -407,7 +407,7 @@ export function RateLine({
             x2={x(hover)}
             y1={top}
             y2={top + plot}
-            stroke="#cbd5e1"
+            stroke="var(--border)"
           />
         )}
         {segments.map((d) => (
@@ -435,7 +435,7 @@ export function RateLine({
                 cx={x(i)}
                 cy={y(values[i] ?? 0)}
                 r={hover === i ? 5 : 4}
-                fill="#fff"
+                fill="var(--card)"
                 stroke={color}
                 strokeWidth="2"
               />
@@ -508,7 +508,7 @@ export function HBars({
                 className="h-full rounded-full"
                 style={{
                   width: `${row.value ? Math.max(2, (row.value / max) * 100) : 0}%`,
-                  background: row.color ?? BLUE,
+                  background: row.color ?? ACCENT,
                 }}
               />
             </div>

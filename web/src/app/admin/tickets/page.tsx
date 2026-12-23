@@ -119,7 +119,7 @@ function TicketsView() {
       actions={
         <Link
           href="/admin/tickets/replies"
-          className="inline-flex h-10 items-center rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/15"
+          className="inline-flex h-10 items-center rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
         >
           Ready replies
         </Link>

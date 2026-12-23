@@ -211,7 +211,7 @@ export default function ReceiptsPage() {
                             onChange={(e) =>
                               setN(key, { include_year: e.target.checked })
                             }
-                            className="h-4 w-4 accent-[#3056d3]"
+                            className="h-4 w-4 accent-accent"
                           />
                         </td>
                         <td className="px-3 py-2">
@@ -305,7 +305,7 @@ function ReceiptPreview({
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
         Preview
       </p>
-      <div className="mx-auto w-full max-w-[300px] bg-white px-5 py-6 font-mono text-[11px] leading-relaxed text-slate-800 shadow-lg ring-1 ring-slate-200">
+      <div className="theme-light mx-auto w-full max-w-[300px] bg-white px-5 py-6 font-mono text-[11px] leading-relaxed text-slate-800 shadow-lg ring-1 ring-slate-200">
         <div className="space-y-1 text-center">
           {receipt.show_logo && business?.logo && (
             // eslint-disable-next-line @next/next/no-img-element

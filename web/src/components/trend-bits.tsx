@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart, BLUE } from "@/components/charts";
+import { BarChart, ACCENT } from "@/components/charts";
 
 export type Unit = "day" | "week" | "month";
 export type Bucket = { start: string; label: string };
@@ -24,7 +24,7 @@ export function PeriodBars<P extends Bucket>({
   if (!data) {
     return <div className="h-56 animate-pulse rounded-xl bg-slate-100" />;
   }
-  const lines = series ?? [[name ?? "", BLUE, pick ?? (() => 0)]];
+  const lines = series ?? [[name ?? "", ACCENT, pick ?? (() => 0)]];
   const { points, unit } = data;
   return (
     <BarChart

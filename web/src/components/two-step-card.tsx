@@ -170,7 +170,7 @@ export function TwoStepCard({
       {!codes && setup && (
         <div className="grid gap-6 sm:grid-cols-[auto_1fr]">
           <div
-            className="mx-auto h-44 w-44 rounded-xl bg-white p-1 ring-1 ring-slate-200 [&>svg]:h-full [&>svg]:w-full"
+            className="theme-light mx-auto h-44 w-44 rounded-xl bg-white p-1 ring-1 ring-slate-200 [&>svg]:h-full [&>svg]:w-full"
             // The QR code SVG is made by our own API from the secret; it holds no user input.
             dangerouslySetInnerHTML={{ __html: setup.qr_svg }}
           />

@@ -359,7 +359,7 @@ function ReturnDialog({
       aria-label="Return items"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <div className="dialog-in relative max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
@@ -423,7 +423,7 @@ function ReturnDialog({
                           [line.id]: { ...row, restock: e.target.checked },
                         }))
                       }
-                      className="h-4 w-4 accent-[#3056d3]"
+                      className="h-4 w-4 accent-accent"
                     />
                   </td>
                 </tr>

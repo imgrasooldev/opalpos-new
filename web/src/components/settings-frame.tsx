@@ -418,13 +418,13 @@ export function SaveBar({
 }) {
   if (!dirty) return null;
   return (
-    <div className="sticky bottom-4 z-20 flex items-center justify-between gap-4 rounded-2xl bg-navy px-5 py-3 text-white shadow-2xl">
+    <div className="sticky bottom-4 z-20 flex items-center justify-between gap-4 theme-dark rounded-2xl bg-raised px-5 py-3 ring-1 ring-slate-200 shadow-2xl">
       <p className="text-sm font-semibold">You have unsaved changes</p>
       <div className="flex gap-2">
         <button
           type="button"
           onClick={onReset}
-          className="h-9 rounded-xl px-4 text-sm font-semibold text-white/80 ring-1 ring-white/20 hover:bg-white/10"
+          className="h-9 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-300 hover:bg-slate-50"
         >
           Discard
         </button>

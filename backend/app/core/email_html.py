@@ -16,13 +16,13 @@ from datetime import UTC, datetime
 
 from app.core.config import get_settings
 
-NAVY = "#1d2144"
-ACCENT = "#3056d3"
-ACCENT_2 = "#4f74f0"
-TEXT = "#475069"
-MUTED = "#8a93a8"
-PAGE = "#f3f5fb"
-LINE = "#e6e9f2"
+NAVY = "#171a20"
+ACCENT = "#0c7a8d"
+ACCENT_2 = "#0b6c7e"
+TEXT = "#3c4350"
+MUTED = "#596170"
+PAGE = "#edf0f4"
+LINE = "#e2e6ec"
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
 URL = re.compile(r"https?://[^\s<>\"']+[^\s<>\"'.,;:!?)]")
@@ -79,7 +79,7 @@ def _list(title: str, items: list[str]) -> str:
         if number:
             badge = (
                 f'<td width="28" valign="top" style="padding:6px 0;"><div style="width:22px;height:22px;'
-                f"border-radius:11px;background:#e9eefc;color:{ACCENT};font-size:12px;font-weight:700;"
+                f"border-radius:11px;background:#e8f6f8;color:{ACCENT};font-size:12px;font-weight:700;"
                 f'line-height:22px;text-align:center;">{number.group(1)}</div></td>'
             )
             text = number.group(2)
@@ -91,7 +91,7 @@ def _list(title: str, items: list[str]) -> str:
         )
     return (
         f'<div style="margin:6px 0 20px;padding:16px 18px;border:1px solid {LINE};border-radius:14px;'
-        f'background:#fafbfe;"><p style="margin:0 0 6px;font-family:{FONT};font-size:13px;font-weight:700;'
+        f'background:#f6f8fa;"><p style="margin:0 0 6px;font-family:{FONT};font-size:13px;font-weight:700;'
         f'letter-spacing:.02em;color:{NAVY};">{_inline(title)}</p>'
         f'<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">{"".join(rows)}'
         "</table></div>"
@@ -152,7 +152,7 @@ def _block(lines: list[str]) -> str:
 
 def _code_box(code: str) -> str:
     return (
-        f'<div style="margin:4px 0 22px;padding:18px;border-radius:14px;background:#eef2ff;text-align:center;">'
+        f'<div style="margin:4px 0 22px;padding:18px;border-radius:14px;background:#e8f6f8;text-align:center;">'
         f'<div style="font-family:{FONT};font-size:12px;font-weight:600;color:{MUTED};letter-spacing:.08em;'
         f'text-transform:uppercase;">Your code</div>'
         f'<div style="margin-top:6px;font-family:Menlo,Consolas,monospace;font-size:32px;font-weight:700;'
@@ -185,7 +185,7 @@ def render(subject: str, body: str) -> str:
         f"background-image:linear-gradient(135deg,{ACCENT_2},{ACCENT});text-align:center;"
         f'color:#ffffff;font-size:17px;line-height:34px;">&#9670;</td>'
         f'<td style="padding-left:10px;font-family:{FONT};font-size:19px;font-weight:700;color:#ffffff;">'
-        f'Opal<span style="color:#8fa6ff;">POS</span></td>'
+        f'Opal<span style="color:#7fd6e3;">POS</span></td>'
     )
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

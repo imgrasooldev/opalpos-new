@@ -1,31 +1,156 @@
 @import "tailwindcss";
 
-:root {
-  --background: #f5f7fd;
-  --foreground: #1d2144;
-  --navy: #1d2144;
-  --muted: #637381;
-  --accent: #3056d3;
-  --accent-2: #4f74f0;
-  --teal: #13c296;
-  --sidebar: #1d2144;
-  --sidebar-active: #283063;
+/* All colors of the app, light and dark. html[data-theme] is set in lib/theme.ts.
+   .theme-light and .theme-dark fix one part to a mode (a paper receipt, the bar with unsaved changes).
+   Print is always light. */
+:root,
+.theme-light {
+  color-scheme: light;
+  --background: #edf0f4;
+  --menu: #ffffff;
+  --card: #ffffff;
+  --popup: #ffffff;
+  --tile: #edf0f4;
+  --field: #e6eaf0;
+  --raised: #e6eaf0;
+  --overlay: #171a2073;
+  --foreground: #171a20;
+  --second: #3c4350;
+  --muted: #596170;
+  --faint: #656d7b;
+  --line: #e2e6ec;
+  --border: #c4ccd7;
+  --accent: #0c7a8d;
+  --on-accent: #ffffff;
+  --link: #0b6c7e;
+  --active: #d3edf1;
+  --on-active: #0a5664;
+  --soft: #a9d5dc;
+  --ok: #177a52;
+  --ok-bg: #ddf3e9;
+  --warn: #855600;
+  --warn-bg: #fbf1dc;
+  --bad: #b5331f;
+  --bad-bg: #fbe6e2;
 }
 
+@media screen {
+  html[data-theme="dark"],
+  .theme-dark {
+    color-scheme: dark;
+    --background: #14161b;
+    --menu: #1a1d23;
+    --card: #1e2128;
+    --popup: #22262e;
+    --tile: #2a2e37;
+    --field: #2f343f;
+    --raised: #2f343f;
+    --overlay: #08090ca8;
+    --foreground: #f2f4f7;
+    --second: #c9ced9;
+    --muted: #a9b0be;
+    --faint: #8d95a5;
+    --line: #2c313b;
+    --border: #3c4250;
+    --accent: #42b9cb;
+    --on-accent: #06262b;
+    --link: #7fd6e3;
+    --active: #24505a;
+    --on-active: #e3fafd;
+    --soft: #2f6d79;
+    --ok: #5fd0a2;
+    --ok-bg: #1b3a32;
+    --warn: #ebc06a;
+    --warn-bg: #3a3222;
+    --bad: #ff9a8a;
+    --bad-bg: #3a2a2c;
+  }
+}
+
+/* The usual Tailwind names point at those colors, so every page follows the mode by itself:
+   bg-white is a card, text-white is the text on a filled button, text-navy the main text. */
 @theme inline {
   --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-navy: var(--navy);
-  --color-muted: var(--muted);
-  --color-brand: var(--accent);
-  --color-accent: var(--accent);
-  --color-accent-2: var(--accent-2);
-  --color-teal: var(--teal);
   --color-page: var(--background);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-active: var(--sidebar-active);
+  --color-foreground: var(--foreground);
+  --color-navy: var(--foreground);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --text-color-accent: var(--link);
+  --color-teal: var(--ok);
+  --color-sidebar: var(--menu);
+  --color-card: var(--card);
+  --color-popup: var(--popup);
+  --color-raised: var(--raised);
+  --color-overlay: var(--overlay);
+  --color-active: var(--active);
+  --color-on-active: var(--on-active);
+  --background-color-white: var(--card);
+  --text-color-white: var(--on-accent);
+
+  --color-slate-50: var(--tile);
+  --color-slate-100: var(--line);
+  --color-slate-200: var(--border);
+  --color-slate-300: var(--border);
+  --color-slate-400: var(--faint);
+  --color-slate-500: var(--muted);
+  --color-slate-600: var(--second);
+  --color-slate-700: var(--second);
+  --color-slate-800: var(--foreground);
+  --color-slate-900: var(--foreground);
+  --text-color-slate-300: var(--faint);
+
+  --color-rose-50: var(--bad-bg);
+  --color-rose-100: var(--bad-bg);
+  --color-rose-200: color-mix(in srgb, var(--bad) 35%, transparent);
+  --color-rose-300: var(--bad);
+  --color-rose-400: var(--bad);
+  --color-rose-500: var(--bad);
+  --color-rose-600: var(--bad);
+  --color-rose-700: var(--bad);
+  --text-color-rose-200: var(--bad);
+  --color-amber-50: var(--warn-bg);
+  --color-amber-100: var(--warn-bg);
+  --color-amber-200: color-mix(in srgb, var(--warn) 35%, transparent);
+  --color-amber-300: var(--warn);
+  --color-amber-400: var(--warn);
+  --color-amber-500: var(--warn);
+  --color-amber-600: var(--warn);
+  --color-amber-700: var(--warn);
+  --color-amber-800: var(--warn);
+  --color-amber-900: var(--warn);
+  --color-emerald-50: var(--ok-bg);
+  --color-emerald-100: var(--ok-bg);
+  --color-emerald-500: var(--ok);
+  --color-emerald-600: var(--ok);
+  --color-emerald-700: var(--ok);
+
   --font-sans:
     var(--font-jakarta), system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.theme-light,
+.theme-dark {
+  color: var(--foreground);
+}
+
+/* Popups sit a little above cards. */
+.dialog-in.bg-white {
+  background-color: var(--popup);
+}
+
+/* Boxes to type or choose in. */
+:is(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="color"],
+      [type="range"]
+    ),
+    select,
+    textarea
+  ):is(.border, .bg-white, .ring-1):not(:disabled) {
+  background-color: var(--field);
 }
 
 body {
@@ -113,7 +238,7 @@ body {
   }
 }
 
-/* Sidebar menu: a thin, dark scrollbar that only shows while the pointer is over the menu. */
+/* Sidebar menu: a thin scrollbar that only shows while the pointer is over the menu. */
 .sidebar-scroll {
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -123,7 +248,7 @@ body {
 
 .sidebar-scroll:hover,
 .sidebar-scroll:focus-within {
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-color: var(--border) transparent;
 }
 
 .sidebar-scroll::-webkit-scrollbar {
@@ -140,11 +265,11 @@ body {
 }
 
 .sidebar-scroll:hover::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--border);
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.32);
+  background: var(--faint);
 }
 
 .sidebar-scroll::-webkit-scrollbar-button {
@@ -182,14 +307,14 @@ fieldset:disabled button {
 /* Required fields: a red star after the label text. */
 label:has(:is(input, select, textarea):required) > span:first-child::after {
   content: " *";
-  color: #e11d48;
+  color: var(--bad);
   font-weight: 700;
 }
 
 /* After a submit with a missing or wrong field: a red outline and the reason under it, until fixed. */
 :is(input, select, textarea)[aria-invalid="true"] {
-  border-color: #f43f5e !important;
-  box-shadow: 0 0 0 3px rgb(244 63 94 / 0.12) !important;
+  border-color: var(--bad) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 12%, transparent) !important;
 }
 
 [data-field-error] {
@@ -200,7 +325,7 @@ label:has(:is(input, select, textarea):required) > span:first-child::after {
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 500;
-  color: #e11d48;
+  color: var(--bad);
   animation: rise-in 0.15s ease-out;
 }
 
@@ -231,15 +356,19 @@ html:has([aria-modal="true"]) {
   [role="tab"],
   [tabindex]
 ):focus-visible {
-  outline: 2px solid #3056d3;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 0.75rem;
 }
 
-/* react-day-picker in the date range picker: our blue, compact days. */
+/* react-day-picker in the date range picker: our accent, compact days. */
 .rdp-root.opal-rdp {
   --rdp-accent-color: var(--accent);
-  --rdp-accent-background-color: color-mix(in srgb, var(--accent) 10%, white);
+  --rdp-accent-background-color: color-mix(
+    in srgb,
+    var(--accent) 14%,
+    transparent
+  );
   --rdp-day-height: 34px;
   --rdp-day-width: 36px;
   --rdp-day_button-height: 32px;
@@ -247,7 +376,7 @@ html:has([aria-modal="true"]) {
   --rdp-day_button-border-radius: 8px;
   --rdp-months-gap: 1.5rem;
   font-size: 13px;
-  color: var(--color-navy, #1e2a4a);
+  color: var(--foreground);
 }
 .opal-rdp .rdp-caption_label {
   font-size: 14px;

@@ -167,7 +167,7 @@ export default function TaxesPage() {
                     <span
                       className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
                         tax.kind === "excise"
-                          ? "bg-navy text-white"
+                          ? "bg-active text-on-active"
                           : "bg-slate-100 text-navy"
                       }`}
                     >
@@ -322,7 +322,7 @@ function TaxDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form

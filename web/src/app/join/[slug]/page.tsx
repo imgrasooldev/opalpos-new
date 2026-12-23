@@ -216,7 +216,7 @@ function JoinView() {
                 type="checkbox"
                 name="sms"
                 disabled={!phone.trim()}
-                className="mt-1 h-5 w-5 shrink-0 accent-[#3056d3]"
+                className="mt-1 h-5 w-5 shrink-0 accent-accent"
               />
               <span className="text-xs text-muted">
                 <span className="block text-sm font-semibold text-navy">
@@ -232,7 +232,7 @@ function JoinView() {
                 type="checkbox"
                 name="emails"
                 disabled={!email.trim()}
-                className="mt-1 h-5 w-5 shrink-0 accent-[#3056d3]"
+                className="mt-1 h-5 w-5 shrink-0 accent-accent"
               />
               <span className="text-xs text-muted">
                 <span className="block text-sm font-semibold text-navy">

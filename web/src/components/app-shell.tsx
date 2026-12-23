@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { ThemeSwitch } from "@/components/theme-switch";
 import { Icon, type IconName } from "@/components/icons";
 import { Logo, LogoMark } from "@/components/logo";
 
@@ -67,11 +68,11 @@ function NavGroup({
         type="button"
         onClick={() => setOpen(!shown)}
         aria-expanded={shown}
-        className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition hover:bg-white/5 hover:text-white ${
-          holdsActive ? "text-white" : ""
+        className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition hover:bg-slate-50 hover:text-navy ${
+          holdsActive ? "text-navy" : ""
         } ${mini ? "lg:hidden" : ""}`}
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 transition group-hover:bg-white/10">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-50 transition group-hover:bg-slate-100">
           <Icon name={item.icon} className="h-[18px] w-[18px]" />
         </span>
         <span>{item.label}</span>
@@ -86,14 +87,14 @@ function NavGroup({
           <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
-      <div className={`${shown ? "" : "hidden"} ${mini ? "lg:block" : ""} ml-4 border-l border-white/10 pl-2 ${mini ? "lg:ml-0 lg:border-0 lg:pl-0" : ""}`}>
+      <div className={`${shown ? "" : "hidden"} ${mini ? "lg:block" : ""} ml-4 border-l border-slate-200 pl-2 ${mini ? "lg:ml-0 lg:border-0 lg:pl-0" : ""}`}>
         {children.map((child) => renderItem(child))}
       </div>
     </div>
   );
 }
 
-/** Admin layout: dark sidebar, white header, dark hero band with title, content cards overlapping it. */
+/** Admin layout: sidebar, header, title band with title, content cards overlapping it. */
 export function AppShell({
   badge,
   nav,
@@ -154,24 +155,24 @@ export function AppShell({
     const isActive = item.href === active;
     const classes = `group relative flex items-center gap-3 rounded-xl px-3 ${nested ? "py-2" : "py-2.5"} text-sm font-medium transition ${
       isActive
-        ? "bg-sidebar-active text-white"
+        ? "bg-active text-on-active"
         : item.soon
-          ? "cursor-default text-[#6b7399]"
-          : "hover:bg-white/5 hover:text-white"
+          ? "cursor-default text-slate-400"
+          : "hover:bg-slate-50 hover:text-navy"
     } ${mini ? "lg:justify-center lg:px-0" : ""}`;
     const inner = (
       <>
         {isActive && !nested && <span className="absolute -left-4 top-2 bottom-2 w-1 rounded-r-full bg-accent" />}
         <span
           className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
-            isActive ? "bg-accent text-white" : "bg-white/5 group-hover:bg-white/10"
+            isActive ? "bg-accent text-white" : "bg-slate-50 group-hover:bg-slate-100"
           }`}
         >
           <Icon name={item.icon} className="h-[18px] w-[18px]" />
         </span>
         <span className={hideMini}>{item.label}</span>
         {item.soon && (
-          <span className={`${hideMini} ml-auto rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-semibold uppercase`}>
+          <span className={`${hideMini} ml-auto rounded-md bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase`}>
             Soon
           </span>
         )}
@@ -200,10 +201,10 @@ export function AppShell({
         compact ? "lg:h-dvh lg:min-h-0 lg:overflow-hidden print:!h-auto print:!overflow-visible" : ""
       }`}
     >
-      {open && <div className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
+      {open && <div className="fixed inset-0 z-30 bg-overlay backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[270px] flex-col bg-sidebar text-[#a5acc9] transition-[transform,width] lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[270px] flex-col border-r border-slate-100 bg-sidebar text-slate-600 transition-[transform,width] lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         } ${mini ? "lg:w-[84px]" : ""}`}
       >
@@ -217,7 +218,7 @@ export function AppShell({
             </span>
           )}
           {badge && (
-            <span className={`${hideMini} rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white/80`}>
+            <span className={`${hideMini} rounded-md bg-active px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-on-active`}>
               {badge}
             </span>
           )}
@@ -238,14 +239,14 @@ export function AppShell({
           {navLoading && (
             <div className="space-y-2" aria-hidden="true">
               {Array.from({ length: 9 }, (_, i) => (
-                <div key={i} className="h-[52px] animate-pulse rounded-xl bg-white/5" />
+                <div key={i} className="h-[52px] animate-pulse rounded-xl bg-slate-50" />
               ))}
             </div>
           )}
           {!navLoading && nav.map((section, index) => (
             <div key={section.title ?? index} className="mb-5">
               {section.title && (
-                <p className={`px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7399] ${hideMini}`}>
+                <p className={`px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400 ${hideMini}`}>
                   {section.title}
                 </p>
               )}
@@ -267,20 +268,20 @@ export function AppShell({
         </nav>
 
         <div
-          className={`relative m-4 flex items-center gap-3 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10 ${
-            mini ? "lg:justify-center lg:bg-transparent lg:p-0 lg:ring-0" : ""
+          className={`relative m-4 flex items-center gap-3 rounded-2xl bg-slate-50 p-3 ${
+            mini ? "lg:justify-center lg:bg-transparent lg:p-0" : ""
           }`}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-sm font-bold text-white">
             {initials}
           </span>
           <div className={`min-w-0 flex-1 ${hideMini}`}>
-            <p className="truncate text-sm font-semibold text-white">{user?.name ?? "…"}</p>
+            <p className="truncate text-sm font-semibold text-navy">{user?.name ?? "…"}</p>
             {user?.detail && <p className="truncate text-xs text-slate-500">{user.detail}</p>}
           </div>
           <button
             onClick={onLogout}
-            className={`rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-rose-400 ${hideMini}`}
+            className={`rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-rose-600 ${hideMini}`}
             aria-label="Log out"
             title="Log out"
           >
@@ -326,25 +327,20 @@ export function AppShell({
         </header>
 
         {compact ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-sidebar px-4 py-2.5 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-slate-100 bg-sidebar px-4 py-2.5 sm:px-6">
             <div className="flex min-w-0 items-baseline gap-3">
-              <h1 className="text-lg font-bold text-white">{title}</h1>
-              {subtitle && <p className="truncate text-sm text-[#a5acc9]">{subtitle}</p>}
+              <h1 className="text-lg font-bold text-navy">{title}</h1>
+              {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
             </div>
             {actions}
           </div>
         ) : (
-          <div className="relative overflow-hidden bg-sidebar px-4 pb-28 pt-8 sm:px-8">
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(900px_300px_at_90%_0%,rgba(79,116,240,0.35),transparent_60%)]" />
-            <div
-              className="pointer-events-none absolute inset-0 opacity-[0.04]"
-              style={{ backgroundImage: "radial-gradient(circle, white 1px, transparent 1px)", backgroundSize: "20px 20px" }}
-            />
+          <div className="relative border-b border-slate-100 bg-sidebar px-4 pb-28 pt-8 sm:px-8">
             <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <p className="text-xs font-medium text-[#a5acc9]">{breadcrumb.join("  /  ")}</p>
-                <h1 className="mt-2 text-2xl font-bold text-white sm:text-3xl">{title}</h1>
-                {subtitle && <p className="mt-1.5 text-sm text-[#a5acc9]">{subtitle}</p>}
+                <p className="text-xs font-medium text-muted">{breadcrumb.join("  /  ")}</p>
+                <h1 className="mt-2 text-2xl font-bold text-navy sm:text-3xl">{title}</h1>
+                {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
               </div>
               {actions}
             </div>
@@ -413,7 +409,7 @@ function UserMenu({
         <Icon name="chevronDown" className="h-4 w-4 text-slate-400" />
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-white p-2 shadow-2xl shadow-slate-900/15 ring-1 ring-slate-200">
+        <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-popup p-2 shadow-2xl shadow-slate-900/15 ring-1 ring-slate-200">
           <div className="flex items-center gap-3 rounded-xl p-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-sm font-bold text-white">
               {initials}
@@ -423,6 +419,8 @@ function UserMenu({
               {user?.detail && <p className="truncate text-xs text-slate-500">{user.detail}</p>}
             </div>
           </div>
+          <div className="my-1 h-px bg-slate-100" />
+          <ThemeSwitch />
           <div className="my-1 h-px bg-slate-100" />
           {user?.accountHref && (
             <Link
@@ -485,11 +483,11 @@ export function Card({
 
 /** Blue for normal figures; green and red only where they mean good / bad. */
 const tones = {
-  blue: { tile: "bg-accent/10 text-accent", line: "#3056d3" },
-  green: { tile: "bg-teal/10 text-teal", line: "#13c296" },
-  red: { tile: "bg-rose-50 text-rose-500", line: "#f43f5e" },
-  amber: { tile: "bg-accent/10 text-accent", line: "#3056d3" },
-  violet: { tile: "bg-accent/10 text-accent", line: "#3056d3" },
+  blue: { tile: "bg-accent/10 text-accent", line: "var(--accent)" },
+  green: { tile: "bg-teal/10 text-teal", line: "var(--ok)" },
+  red: { tile: "bg-rose-50 text-rose-500", line: "var(--bad)" },
+  amber: { tile: "bg-accent/10 text-accent", line: "var(--accent)" },
+  violet: { tile: "bg-accent/10 text-accent", line: "var(--accent)" },
 } as const;
 
 /** KPI widget: gradient icon tile, big number, label, optional mini line chart. */

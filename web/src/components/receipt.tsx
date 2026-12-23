@@ -61,7 +61,7 @@ export function Receipt({ sale }: { sale: Sale }) {
   return (
     <div
       id="receipt-print"
-      className="mx-auto w-full max-w-[320px] space-y-3 rounded-xl border border-slate-200 bg-white p-5 font-mono text-[12px] leading-snug text-black"
+      className="theme-light mx-auto w-full max-w-[320px] space-y-3 rounded-xl border border-slate-200 bg-white p-5 font-mono text-[12px] leading-snug text-black"
     >
       <div className="text-center">
         {r.show_logo && r.logo && (

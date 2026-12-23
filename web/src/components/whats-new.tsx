@@ -94,7 +94,7 @@ export function WhatsNewButton() {
       >
         <Icon name="sparkles" className="h-5 w-5" />
         {data.unread > 0 && (
-          <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-white" />
+          <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-card" />
         )}
       </button>
       {open && (

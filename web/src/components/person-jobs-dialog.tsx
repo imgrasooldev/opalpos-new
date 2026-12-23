@@ -63,7 +63,7 @@ export function PersonJobsDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form
@@ -106,7 +106,7 @@ export function PersonJobsDialog({
                         else next[job.id] = "";
                         setPicked(next);
                       }}
-                      className="h-4 w-4 accent-[#3056d3]"
+                      className="h-4 w-4 accent-accent"
                     />
                     <span className="min-w-0">
                       <span className="font-semibold">{job.name}</span>

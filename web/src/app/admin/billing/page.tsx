@@ -12,7 +12,7 @@ import {
 } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
-import { BarChart, BLUE, HBars, Legend, ROSE, SOFT } from "@/components/charts";
+import { BarChart, ACCENT, HBars, Legend, ROSE, SOFT } from "@/components/charts";
 import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import {
@@ -395,7 +395,7 @@ function BillingView() {
                     },
                     {
                       name: "Collected",
-                      color: BLUE,
+                      color: ACCENT,
                       values: overview.collected_by_month.map((m) => m.cents),
                     },
                   ]}
@@ -404,7 +404,7 @@ function BillingView() {
                 <Legend
                   items={[
                     ["Billed", SOFT],
-                    ["Collected", BLUE],
+                    ["Collected", ACCENT],
                   ]}
                 />
               </Card>
@@ -934,7 +934,7 @@ function Modal({
   children: React.ReactNode;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
       <form
         onSubmit={onSubmit}
         className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
-import { BLUE, HBars, Legend, ROSE, TEAL } from "@/components/charts";
+import { ACCENT, HBars, Legend, ROSE, TEAL } from "@/components/charts";
 import {
   CustomizeButtons,
   DashboardGrid,
@@ -221,7 +221,7 @@ export default function AdminDashboardPage() {
             trends && (
               <Legend
                 items={[
-                  [`Opened · ${trends.current.tickets_opened}`, BLUE],
+                  [`Opened · ${trends.current.tickets_opened}`, ACCENT],
                   [`Closed · ${trends.current.tickets_closed}`, TEAL],
                 ]}
               />
@@ -231,7 +231,7 @@ export default function AdminDashboardPage() {
           <PeriodBars
             data={trends}
             series={[
-              ["Opened", BLUE, (p) => p.tickets_opened],
+              ["Opened", ACCENT, (p) => p.tickets_opened],
               ["Closed", TEAL, (p) => p.tickets_closed],
             ]}
           />
@@ -571,12 +571,12 @@ const ORDER = [
 ];
 
 const STATUS_ROWS: [SubscriptionStatus, string][] = [
-  ["trialing", BLUE],
+  ["trialing", ACCENT],
   ["active", TEAL],
   ["past_due", ROSE],
-  ["unpaid", "#9f1239"],
-  ["expired", "#94a3b8"],
-  ["canceled", "#cbd5e1"],
+  ["unpaid", "var(--warn)"],
+  ["expired", "var(--faint)"],
+  ["canceled", "var(--border)"],
 ];
 
 function TrialFact({
@@ -608,9 +608,9 @@ function HeroStat({
   value: number | string | undefined;
 }) {
   return (
-    <div className="rounded-xl bg-white/5 px-4 py-2.5 ring-1 ring-white/10 backdrop-blur">
-      <p className="text-[11px] text-[#a5acc9]">{label}</p>
-      <p className="text-lg font-bold text-white">{value ?? "–"}</p>
+    <div className="rounded-xl bg-slate-50 px-4 py-2.5">
+      <p className="text-[11px] text-muted">{label}</p>
+      <p className="text-lg font-bold text-navy">{value ?? "–"}</p>
     </div>
   );
 }
@@ -664,7 +664,7 @@ function Donut({ active, suspended }: { active: number; suspended: number }) {
             cy="70"
             r={r}
             fill="none"
-            stroke="#eef1f8"
+            stroke="var(--line)"
             strokeWidth="16"
           />
           <circle
@@ -672,7 +672,7 @@ function Donut({ active, suspended }: { active: number; suspended: number }) {
             cy="70"
             r={r}
             fill="none"
-            stroke="#13c296"
+            stroke="var(--ok)"
             strokeWidth="16"
             strokeLinecap="round"
             strokeDasharray={`${activeShare * c} ${c}`}

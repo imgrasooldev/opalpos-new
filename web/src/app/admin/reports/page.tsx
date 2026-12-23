@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Card, StatTile } from "@/components/app-shell";
 import {
   BarChart,
-  BLUE,
+  ACCENT,
   GainLossChart,
   Legend,
   RateLine,
@@ -119,7 +119,7 @@ export default function ReportsPage() {
           <a
             download
             href={`/api/admin/reports/export?kind=months&${rangeQuery}`}
-            className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/20"
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
           >
             <Icon name="receipt" className="h-4 w-4" />
             Monthly CSV
@@ -127,7 +127,7 @@ export default function ReportsPage() {
           <a
             download
             href="/api/admin/reports/export?kind=shops"
-            className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/20"
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
           >
             <Icon name="store" className="h-4 w-4" />
             Shops CSV
@@ -142,7 +142,7 @@ export default function ReportsPage() {
           presets={MONTH_PRESETS}
           maxDays={36 * 31}
         />
-        <p className="text-xs text-white/70">
+        <p className="text-xs text-muted">
           Shows every calendar month (UTC) the dates touch; the CSV follows it.
         </p>
       </div>
@@ -286,7 +286,7 @@ export default function ReportsPage() {
                       },
                       {
                         name: "Started paying",
-                        color: BLUE,
+                        color: ACCENT,
                         values: report.months.map((m) => m.conversions),
                       },
                     ]}
@@ -295,7 +295,7 @@ export default function ReportsPage() {
                   <Legend
                     items={[
                       ["Sign-ups", SOFT],
-                      ["Started paying", BLUE],
+                      ["Started paying", ACCENT],
                     ]}
                   />
                 </Card>
@@ -508,7 +508,7 @@ function MrrBars({ months }: { months: Month[] }) {
               x2={width}
               y1={y(t)}
               y2={y(t)}
-              stroke="#e2e8f0"
+              stroke="var(--line)"
               strokeDasharray={t ? "4 6" : undefined}
             />
             <text
@@ -537,7 +537,7 @@ function MrrBars({ months }: { months: Month[] }) {
               {h > 0 && (
                 <path
                   d={`M${x},${y(0)} V${y(0) - h + r} Q${x},${y(0) - h} ${x + r},${y(0) - h} H${x + bar - r} Q${x + bar},${y(0) - h} ${x + bar},${y(0) - h + r} V${y(0)} Z`}
-                  fill="#3056d3"
+                  fill="var(--accent)"
                   opacity={hover === null || hover === i ? 1 : 0.45}
                 />
               )}

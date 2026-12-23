@@ -451,7 +451,7 @@ function BannerTab({
                   onClick={() => setLevel(key)}
                   className={`h-9 rounded-lg px-3 text-sm font-semibold ring-1 ${
                     shownLevel === key
-                      ? "bg-navy text-white ring-navy"
+                      ? "bg-active text-on-active ring-active"
                       : "bg-white text-navy ring-slate-200 hover:bg-slate-50"
                   }`}
                 >
@@ -752,7 +752,7 @@ function FlagDialog({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
       <form
         onSubmit={submit}
         className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl"
@@ -804,7 +804,7 @@ function FlagDialog({
                 onClick={() => setRollout(key)}
                 className={`h-10 rounded-xl text-sm font-semibold ring-1 ${
                   rollout === key
-                    ? "bg-navy text-white ring-navy"
+                    ? "bg-active text-on-active ring-active"
                     : "bg-white text-navy ring-slate-200 hover:bg-slate-50"
                 }`}
               >

@@ -785,7 +785,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         name="tax_mode"
                         checked={draft.tax_mode === mode}
                         onChange={() => patch({ tax_mode: mode })}
-                        className="mt-0.5 h-4 w-4 accent-[#3056d3]"
+                        className="mt-0.5 h-4 w-4 accent-accent"
                       />
                       <span>
                         <span className="block text-sm font-semibold text-navy">
@@ -863,7 +863,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
             </div>
 
             {canEdit && (
-              <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-navy px-5 py-3 text-white shadow-2xl">
+              <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 theme-dark rounded-2xl bg-raised px-5 py-3 ring-1 ring-slate-200 shadow-2xl">
                 <div className="flex items-center gap-3">
                   <Thumb
                     src={draft.thumbnail}
@@ -883,7 +883,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                     <button
                       type="button"
                       onClick={remove}
-                      className="h-9 rounded-xl px-4 text-sm font-semibold text-rose-200 ring-1 ring-white/20 hover:bg-white/10"
+                      className="h-9 rounded-xl px-4 text-sm font-semibold text-rose-600 ring-1 ring-slate-300 hover:bg-slate-50"
                     >
                       Delete
                     </button>
@@ -897,7 +897,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                           save(true);
                       }}
                       disabled={busy}
-                      className="h-9 rounded-xl px-4 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/10 disabled:opacity-50"
+                      className="h-9 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
                     >
                       Save and add another
                     </button>

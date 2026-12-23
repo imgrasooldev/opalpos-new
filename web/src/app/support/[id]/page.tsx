@@ -89,7 +89,7 @@ function TicketView() {
         ticket.status !== "closed" && (
           <button
             onClick={close}
-            className="rounded-xl bg-white/10 px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/20"
+            className="rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
           >
             Close ticket
           </button>

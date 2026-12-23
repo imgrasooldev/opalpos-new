@@ -1043,7 +1043,7 @@ function ItemTile({ hit, onPick }: { hit: VariantHit; onPick: () => void }) {
     <button
       type="button"
       onClick={onPick}
-      className="flex min-h-24 flex-col justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left hover:border-accent hover:bg-accent/5 active:bg-accent/10"
+      className="flex min-h-24 flex-col justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-left hover:border-accent hover:bg-accent/5 active:bg-accent/10"
     >
       <span className="flex items-start gap-2">
         {hit.thumbnail && (
@@ -1098,7 +1098,7 @@ function Dialog({
       aria-label={title}
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <div

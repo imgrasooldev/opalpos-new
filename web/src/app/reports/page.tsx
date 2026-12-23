@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { BarChart, BLUE } from "@/components/charts";
+import { BarChart, ACCENT } from "@/components/charts";
 import {
   DateRangePicker,
   presetRange,
@@ -236,7 +236,7 @@ export default function ReportsPage() {
                   series={[
                     {
                       name: "Net sales",
-                      color: BLUE,
+                      color: ACCENT,
                       values: data.hours.map((h) => n(h.net)),
                     },
                   ]}

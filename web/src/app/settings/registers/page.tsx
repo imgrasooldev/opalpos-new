@@ -368,7 +368,7 @@ function RegisterDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form
@@ -466,7 +466,7 @@ function CodeDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <div className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-center shadow-2xl">

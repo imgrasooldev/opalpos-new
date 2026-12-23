@@ -200,7 +200,7 @@ export default function RegisterPage() {
                 (drawer ? (
                   <button
                     onClick={() => setDialog("end")}
-                    className="h-10 rounded-xl bg-navy px-4 text-sm font-semibold text-white hover:bg-navy/90"
+                    className="h-10 rounded-xl bg-active px-4 text-sm font-semibold text-on-active hover:bg-active/80"
                   >
                     End drawer
                   </button>
@@ -608,7 +608,7 @@ function DrawerDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <form
@@ -722,7 +722,7 @@ function EndedDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <div className="dialog-in relative w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
@@ -799,7 +799,7 @@ function CountedDialog({
       aria-modal="true"
     >
       <div
-        className="absolute inset-0 bg-navy/40 backdrop-blur-sm"
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
         onClick={onClose}
       />
       <div className="dialog-in relative w-full max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
