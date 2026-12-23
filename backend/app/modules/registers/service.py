@@ -27,6 +27,7 @@ from app.modules.registers.schemas import (
     DrawerEnd,
     DrawerEventOut,
     DrawerMove,
+    DrawerOpen,
     DrawerOut,
     DrawerPage,
     DrawerStart,
@@ -35,6 +36,8 @@ from app.modules.registers.schemas import (
     OpenDrawer,
     Paired,
     PairIn,
+    Printer,
+    PrinterIn,
     RegisterIn,
     RegisterOut,
     RegisterUpdate,
@@ -160,7 +163,7 @@ async def _moves(
     found: dict[uuid.UUID, tuple[Decimal, Decimal, Decimal, Decimal]] = {}
     for session_id, kind, total in await session.execute(
         select(DrawerEvent.session_id, DrawerEvent.kind, func.sum(DrawerEvent.amount))
-        .where(DrawerEvent.session_id.in_(session_ids), DrawerEvent.kind != "count")
+        .where(DrawerEvent.session_id.in_(session_ids), DrawerEvent.kind.not_in(("count", "open")))
         .group_by(DrawerEvent.session_id, DrawerEvent.kind)
     ):
         pay_in, pay_out, drops, sales = found.get(session_id, ZERO)
@@ -268,6 +271,7 @@ async def _register_rows(
                 paired_at=r.paired_at,
                 last_seen_at=r.last_seen_at,
                 drawer=open_drawer,
+                printer=Printer.model_validate(r.printer) if r.printer else None,
             )
         )
     return rows
@@ -540,6 +544,32 @@ async def move_cash(session: AsyncSession, user: User, token: str | None, data: 
             approved_by_id=approver_id,
         )
     )
+    await session.commit()
+    return await here(session, user, token)
+
+
+async def open_by_hand(session: AsyncSession, user: User, token: str | None, data: DrawerOpen) -> Here:
+    """The drawer opened without a sale (to give change, count it…): kept with who did it."""
+    register = await _for_drawer(session, user, token)
+    drawer = await _open_session(session, register.id)
+    if drawer is None:
+        raise AppError(409, "drawer_closed", "Start the cash drawer first.")
+    session.add(
+        DrawerEvent(
+            session_id=drawer.id,
+            kind="open",
+            amount=Decimal(0),
+            note=(data.note or "").strip() or "Opened without a sale",
+            user_id=user.id,
+        )
+    )
+    await session.commit()
+    return await here(session, user, token)
+
+
+async def set_printer(session: AsyncSession, user: User, token: str | None, data: PrinterIn) -> Here:
+    register = await device_register(session, user, token)
+    register.printer = data.printer.model_dump() if data.printer else None
     await session.commit()
     return await here(session, user, token)
 

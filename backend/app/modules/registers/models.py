@@ -7,8 +7,9 @@ People are not tied to a device: anyone allowed at the location switches in with
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, UniqueConstraint, false
+from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -37,6 +38,8 @@ class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # The web app build the device has loaded (git commit), and its browser ("Chrome on Windows").
     app_version: Mapped[str | None] = mapped_column(String(40))
     browser: Mapped[str | None] = mapped_column(String(60))
+    # Receipt printer that opens the cash drawer: {"kind", "address", "secure"} (schemas.Printer).
+    printer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     is_active: Mapped[bool] = mapped_column(default=True)
 
 
@@ -75,6 +78,7 @@ class DrawerEvent(IdMixin, TimestampMixin, Base):
     pay_in / pay_out: cash in or out with a reason. drop: cash moved to the safe (a safe drop).
     count: a count during the day, e.g. when cashiers hand over; amount is what was counted and
     expected what the drawer should have held then (it moves no cash).
+    open: opened by hand without a sale; it moves no cash either.
     Cash sales and refunds come with checkout."""
 
     __tablename__ = "drawer_events"
@@ -82,7 +86,7 @@ class DrawerEvent(IdMixin, TimestampMixin, Base):
     session_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("drawer_sessions.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str] = mapped_column(String(20))  # pay_in | pay_out | drop | count
+    kind: Mapped[str] = mapped_column(String(20))  # pay_in | pay_out | drop | count | open
     # Positive into the drawer, negative out of it; for a count, the cash counted.
     amount: Mapped[Decimal] = mapped_column(MONEY)
     expected: Mapped[Decimal | None] = mapped_column(MONEY)

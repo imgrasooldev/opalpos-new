@@ -14,12 +14,14 @@ from app.modules.registers.schemas import (
     DrawerCount,
     DrawerEnd,
     DrawerMove,
+    DrawerOpen,
     DrawerOut,
     DrawerPage,
     DrawerStart,
     Here,
     Paired,
     PairIn,
+    PrinterIn,
     RegisterIn,
     RegisterOut,
     RegisterUpdate,
@@ -107,6 +109,19 @@ async def move_cash(
 ) -> Here:
     """Pay in / pay out: cash put in or taken out of the drawer, with a reason."""
     return await service.move_cash(session, user, token, data)
+
+
+@router.post("/register/drawer/open", response_model=Here)
+async def open_by_hand(
+    data: DrawerOpen, user: CurrentUser, session: SessionDep, token: DeviceToken = None
+) -> Here:
+    """Record that the drawer was opened without a sale. The register's browser opens it."""
+    return await service.open_by_hand(session, user, token, data)
+
+
+@router.put("/register/printer", response_model=Here)
+async def set_printer(data: PrinterIn, user: Edit, session: SessionDep, token: DeviceToken = None) -> Here:
+    return await service.set_printer(session, user, token, data)
 
 
 @router.post("/register/drawer/count", response_model=CountResult)

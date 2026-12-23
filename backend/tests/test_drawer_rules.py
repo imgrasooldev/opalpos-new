@@ -172,3 +172,43 @@ async def test_transfer_mid_day_keeps_the_drawer_open(client: AsyncClient) -> No
         403,
         s["a"],
     )
+
+
+async def test_printer_opens_the_drawer(client: AsyncClient) -> None:
+    s = await _setup(client)
+    ali, owner, dev = s["ali"], s["owner"], s["a"]
+    epson = {"printer": {"kind": "epson", "address": "192.168.1.50"}}
+    await _call(client, "PUT", ali, "register/printer", epson, 403, dev)  # cashiers can't set it
+    await _call(client, "PUT", owner, "register/printer", epson, 409)  # not a register
+    # Only devices on the shop's own network.
+    for bad in (
+        "8.8.8.8",
+        "example.com",
+        "192.168.1.50/path",
+        "a@192.168.1.5",
+        "192.168.1.5:99999",
+        "",
+        None,
+    ):
+        body = {"printer": {"kind": "star", "address": bad}}
+        await _call(client, "PUT", owner, "register/printer", body, 422, dev)
+    here = await _call(client, "PUT", owner, "register/printer", epson, device=dev)
+    assert here["device"]["printer"] == {"kind": "epson", "address": "192.168.1.50", "secure": False}
+    named = {"printer": {"kind": "star", "address": "Front.local:8080", "secure": True}}
+    here = await _call(client, "PUT", owner, "register/printer", named, device=dev)
+    assert here["device"]["printer"]["address"] == "front.local:8080"
+    # The other register keeps its own setting, and a USB printer has no address.
+    assert (await _call(client, "GET", ali, "register", device=s["b"]))["device"]["printer"] is None
+    usb = {"printer": {"kind": "driver", "address": "8.8.8.8"}}
+    here = await _call(client, "PUT", owner, "register/printer", usb, device=dev)
+    assert here["device"]["printer"]["address"] is None
+
+    # Opening it without a sale is kept with the person's name and moves no cash.
+    await _call(client, "POST", ali, "register/drawer/open", {}, 409, dev)
+    await _call(client, "POST", ali, "register/drawer/start", {"opening_cash": "100"}, device=dev)
+    here = await _call(client, "POST", ali, "register/drawer/open", {}, device=dev)
+    assert here["device"]["drawer"]["expected_cash"] == "100.00"
+    detail = await _call(client, "GET", owner, f"drawers/{here['device']['drawer']['id']}")
+    assert [(e["kind"], e["user_name"]) for e in detail["events"]] == [("open", "Cashier One")]
+    here = await _call(client, "PUT", owner, "register/printer", {"printer": None}, device=dev)
+    assert here["device"]["printer"] is None

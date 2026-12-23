@@ -11,6 +11,8 @@ import { Icon } from "@/components/icons";
 import { Receipt, ReceiptPrintStyle } from "@/components/receipt";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { itemName, money, qty } from "@/lib/catalog";
+import { openCashDrawer } from "@/lib/drawer-kick";
+import type { Here } from "@/lib/registers";
 import {
   cents,
   dollars,
@@ -223,10 +225,16 @@ function SaleView() {
           sale={sale}
           request={request}
           onClose={() => setReturning(false)}
-          onDone={(code) => {
+          onDone={async (code, cash) => {
             setReturning(false);
             feedback.toast(`Return ${code} done`);
             load();
+            if (!cash) return;
+            // Cash goes back to the customer: open this register's drawer.
+            const place = await request<Here>("GET", "register");
+            const printer = place.data?.device.printer;
+            const problem = printer ? await openCashDrawer(printer) : null;
+            if (problem) feedback.toast(problem, "error");
           }}
         />
       )}
@@ -256,7 +264,7 @@ function ReturnDialog({
   sale: Sale;
   request: Request;
   onClose: () => void;
-  onDone: (code: string) => void;
+  onDone: (code: string, cash: boolean) => void;
 }) {
   const open = sale.lines.filter(
     (l) => Number(l.quantity) - Number(l.returned) > 0,
@@ -322,7 +330,7 @@ function ReturnDialog({
     );
     setBusy(false);
     if (result.data) {
-      onDone(result.data.code);
+      onDone(result.data.code, method === "cash");
       return;
     }
     if (result.code === "approval_needed") {

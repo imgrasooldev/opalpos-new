@@ -20,6 +20,7 @@ import { ASK_DRAWER, DRAWER_STARTED } from "@/components/start-drawer";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
 import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
+import { openForCash } from "@/lib/drawer-kick";
 import type { Here } from "@/lib/registers";
 import { canUse, type ShopAddon } from "@/lib/addons";
 import { cardWords, type CardPayment, type Terminal } from "@/lib/terminals";
@@ -318,6 +319,9 @@ export default function SellPage() {
     setDone(sale);
     clear();
     loadHere();
+    void openForCash(here?.device.printer, sale.payments).then(
+      (problem) => problem && feedback.toast(problem, "error"),
+    );
   }
 
   const branchId = here?.device.branch_id ?? null;

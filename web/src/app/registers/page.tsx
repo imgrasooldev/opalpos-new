@@ -9,7 +9,9 @@ import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { DRAWER_STARTED, StartDrawer } from "@/components/start-drawer";
+import { PrinterCard } from "@/components/printer-card";
 import { money } from "@/lib/catalog";
+import { openCashDrawer } from "@/lib/drawer-kick";
 import {
   dateTime,
   differenceTone,
@@ -21,7 +23,7 @@ import {
 type Dialog = "pay_in" | "pay_out" | "drop" | "count" | "start" | "end" | null;
 
 async function call<T>(
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT",
   path: string,
   body?: unknown,
 ): Promise<{
@@ -133,6 +135,25 @@ export default function RegisterPage() {
 
   const device = here?.device;
   const drawer = device?.drawer;
+  const canKick = Boolean(device?.printer && device.printer.kind !== "driver");
+
+  async function kick() {
+    if (!device?.printer) return;
+    const problem = await openCashDrawer(device.printer);
+    if (problem) feedback.toast(problem, "error");
+  }
+
+  async function openByHand() {
+    // Recorded first, so an opening is never missing from the drawer's history.
+    const result = await call<Here>(
+      "POST",
+      "/api/shop/register/drawer/open",
+      {},
+    );
+    if (result.error) feedback.toast(result.error, "error");
+    else await kick();
+  }
+
   const drawerOk = Boolean(here?.allowed_here && here.can_use_drawer);
 
   return (
@@ -268,6 +289,14 @@ export default function RegisterPage() {
                       >
                         Count drawer
                       </button>
+                      {canKick && (
+                        <button
+                          onClick={openByHand}
+                          className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                        >
+                          Open drawer
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -283,6 +312,21 @@ export default function RegisterPage() {
                 </p>
               )}
             </Card>
+            {can(me, "registers.edit") && (
+              <PrinterCard
+                key={device.id}
+                printer={device.printer}
+                onSave={async (printer) => {
+                  const result = await call<Here>(
+                    "PUT",
+                    "/api/shop/register/printer",
+                    { printer },
+                  );
+                  if (result.data) setHere(result.data);
+                  return result.error;
+                }}
+              />
+            )}
           </div>
 
           <div className="space-y-6">
@@ -387,7 +431,10 @@ export default function RegisterPage() {
             setDialog(null);
             if (result && "id" in result) setEnded(result);
             else if (result) setCounted(result);
-            else feedback.toast("Saved");
+            else {
+              feedback.toast("Saved");
+              void kick();
+            }
             await load();
           }}
         />

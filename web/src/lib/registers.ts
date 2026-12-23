@@ -1,5 +1,7 @@
 /** Registers, cash drawers and the time clock (see backend app/modules/registers). */
 
+import type { Printer } from "@/lib/drawer-kick";
+
 export type OpenDrawer = {
   id: string;
   opened_at: string;
@@ -28,6 +30,7 @@ export type Register = {
   pair_code: string | null;
   pair_code_expires_at: string | null;
   drawer: OpenDrawer | null;
+  printer: Printer | null;
 };
 
 export type ClockState = {
@@ -56,7 +59,7 @@ export type Here = {
 
 export type DrawerEvent = {
   id: string;
-  kind: "pay_in" | "pay_out" | "drop" | "count";
+  kind: "pay_in" | "pay_out" | "drop" | "count" | "open";
   amount: string;
   /** For a count: what the drawer should have held then. */
   expected: string | null;
@@ -104,6 +107,7 @@ export const EVENT_LABEL: Record<DrawerEvent["kind"], string> = {
   pay_out: "Pay out",
   drop: "Safe drop",
   count: "Count",
+  open: "Opened by hand",
 };
 
 export type TimeEntry = {

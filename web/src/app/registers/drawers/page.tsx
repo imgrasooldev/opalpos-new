@@ -444,7 +444,9 @@ function DrawerDetail({
                   >
                     {e.kind === "count"
                       ? money(Number(e.amount) - Number(e.expected ?? 0))
-                      : money(e.amount)}
+                      : e.kind === "open"
+                        ? ""
+                        : money(e.amount)}
                   </span>
                 </li>
               ))}

@@ -1,12 +1,57 @@
+import re
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from ipaddress import ip_address
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Cash = Annotated[Decimal, Field(ge=0, le=1_000_000, decimal_places=2)]
 CashMoved = Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=2)]
+
+
+# A device on the shop's own network: "192.168.1.50", "printer.local", with an optional ":port".
+PRINTER_HOST = re.compile(r"^(?P<host>[A-Za-z0-9.-]{1,70})(:(?P<port>[0-9]{1,5}))?$")
+
+
+class Printer(BaseModel):
+    """The register's receipt printer. The cash drawer plugs into it, so it opens the drawer.
+
+    epson / star: the register's browser asks it over the network. driver: a USB printer, whose
+    driver opens the drawer when a receipt prints."""
+
+    kind: Literal["epson", "star", "driver"]
+    address: str | None = Field(default=None, max_length=80)
+    secure: bool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> Printer:
+        if self.kind == "driver":
+            self.address, self.secure = None, False
+            return self
+        found = PRINTER_HOST.match((self.address or "").strip())
+        if found is None or int(found["port"] or 80) not in range(1, 65536):
+            raise ValueError("Type the printer's IP address, like 192.168.1.50.")
+        host = found["host"].lower()
+        if not host.endswith(".local"):
+            # Only devices in the shop: a register must never send requests out to the internet.
+            try:
+                local = ip_address(host).is_private
+            except ValueError:
+                local = False
+            if not local:
+                raise ValueError("Use the printer's own address on your network, like 192.168.1.50.")
+        self.address = found[0].lower()
+        return self
+
+
+class PrinterIn(BaseModel):
+    printer: Printer | None
+
+
+class DrawerOpen(BaseModel):
+    note: str | None = Field(default=None, max_length=200)
 
 
 class RegisterIn(BaseModel):
@@ -53,6 +98,7 @@ class RegisterOut(BaseModel):
     pair_code: str | None = None
     pair_code_expires_at: datetime | None = None
     drawer: OpenDrawer | None
+    printer: Printer | None = None
 
 
 class PairIn(BaseModel):
