@@ -23,7 +23,7 @@ export async function callApi(
   path: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  return fetch(`${API_URL}/api/v1${path}`, {
+  const response = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -32,6 +32,45 @@ export async function callApi(
     },
     cache: "no-store",
   });
+  return unwrapped(response);
+}
+
+/**
+ * The API answers { success: true, data, meta? }; the pages get the data itself, and a list with
+ * pages as { items, ...meta }. Errors ({ success: false, error }), files and empty answers pass as they are.
+ */
+async function unwrapped(response: Response): Promise<Response> {
+  if (
+    response.status === 204 ||
+    !response.headers.get("content-type")?.startsWith("application/json") ||
+    response.headers.has("content-disposition")
+  ) {
+    return response;
+  }
+  const body: unknown = await response.json();
+  return Response.json(isEnvelope(body) ? dataOf(body) : body, {
+    status: response.status,
+  });
+}
+
+type Envelope = {
+  success: true;
+  data: unknown;
+  meta?: Record<string, unknown>;
+};
+
+function isEnvelope(body: unknown): body is Envelope {
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    "success" in body &&
+    body.success === true &&
+    "data" in body
+  );
+}
+
+function dataOf({ data, meta }: Envelope): unknown {
+  return meta ? { items: data, ...meta } : data;
 }
 
 /**
