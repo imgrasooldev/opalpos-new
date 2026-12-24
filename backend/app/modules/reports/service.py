@@ -6,13 +6,13 @@ costs, so the report never changes when item prices do.
 """
 
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -30,6 +30,7 @@ from app.modules.reports.schemas import (
     SalesReport,
     TaxRow,
     Totals,
+    WeekdayRow,
 )
 from app.modules.sales.models import Sale, SaleLine, SalePayment
 from app.modules.team.permissions import can
@@ -52,6 +53,7 @@ class _Sum:
     net: Decimal = ZERO
     cost: Decimal = ZERO
     quantity: Decimal = ZERO
+    without_cost: Decimal = ZERO
 
 
 @dataclass
@@ -65,6 +67,7 @@ class _Acc:
     discounts: Decimal = ZERO
     returns: Decimal = ZERO
     cost: Decimal = ZERO
+    without_cost: Decimal = ZERO
     tax: Decimal = ZERO
     tips: Decimal = ZERO
     rounding: Decimal = ZERO
@@ -77,6 +80,7 @@ class _Acc:
             self.gross += money.gross
             self.discounts += money.discounts
             self.cost += money.cost
+            self.without_cost += money.without_cost
         else:
             self.returns_count += 1
             self.returns += money.net
@@ -120,6 +124,7 @@ def _totals(acc: _Acc, show_cost: bool) -> Totals:
         cost=_money(acc.cost) if show_cost else None,
         profit=_money(net - acc.cost) if show_cost else None,
         margin=margin,
+        without_cost=_money(acc.without_cost) if show_cost else None,
         sales_count=acc.sales,
         returns_count=acc.returns_count,
         items_sold=acc.quantity,
@@ -187,19 +192,21 @@ async def sales_report(
                 func.sum(SaleLine.total),
                 func.sum(SaleLine.quantity * func.coalesce(SaleLine.cost, 0)),
                 func.sum(SaleLine.quantity),
+                func.sum(case((SaleLine.cost.is_(None), SaleLine.total), else_=0)),
             )
             .join(Sale, Sale.id == SaleLine.sale_id)
             .where(*where)
             .group_by(SaleLine.sale_id, SaleLine.restock)
         )
     ).all()
-    for sale_id, restock, gross, discount, net, cost, qty in line_rows:
+    for sale_id, restock, gross, discount, net, cost, qty, uncosted in line_rows:
         s = per_sale[sale_id]
         s.gross += Decimal(gross or 0)
         s.discounts += Decimal(discount or 0)
         s.net += Decimal(net or 0)
         s.cost += Decimal(cost or 0)
         s.quantity += Decimal(qty or 0)
+        s.without_cost += Decimal(uncosted or 0)
         if restock:
             restock_cost[sale_id] += Decimal(cost or 0)
 
@@ -207,6 +214,8 @@ async def sales_report(
     previous = _Acc()
     by_point: dict[int, _Acc] = defaultdict(_Acc)
     by_hour: dict[int, _Acc] = defaultdict(_Acc)
+    by_weekday: dict[int, _Acc] = defaultdict(_Acc)
+    before_point: dict[int, _Acc] = defaultdict(_Acc)
     by_staff: dict[uuid.UUID | None, _Acc] = defaultdict(_Acc)
     by_branch: dict[uuid.UUID, _Acc] = defaultdict(_Acc)
     taxes: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -223,7 +232,9 @@ async def sales_report(
         index = period.bucket(day)
         if index is None:
             if period.in_previous(day):
-                targets = [previous]
+                # The same place in this period, one period later.
+                matching = period.bucket(day + timedelta(days=period.days))
+                targets = [previous] if matching is None else [previous, before_point[matching]]
             else:
                 continue
         else:
@@ -232,6 +243,7 @@ async def sales_report(
                 current,
                 by_point[index],
                 by_hour[moment.astimezone(tz).hour],
+                by_weekday[day.weekday()],
                 by_staff[person],
                 by_branch[branch],
             ]
@@ -357,7 +369,16 @@ async def sales_report(
     points = []
     for i, first in enumerate(period.starts):
         acc = by_point.get(i, _Acc())
-        points.append(Point(start=first, label=period.label(i), net=_money(acc.net), sales_count=acc.sales))
+        points.append(
+            Point(
+                start=first,
+                label=period.label(i),
+                net=_money(acc.net),
+                before=_money(before_point[i].net),
+                sales_count=acc.sales,
+            )
+        )
+    weekdays = Counter((period.start + timedelta(days=i)).weekday() for i in range(period.days))
 
     def by_net(row: GroupRow | ItemRow) -> tuple[Decimal, str]:
         return (-row.net, row.name)
@@ -396,6 +417,10 @@ async def sales_report(
             HourRow(hour=h, net=_money(by_hour[h].net), sales_count=by_hour[h].sales)
             for h in range(24)
             if h in by_hour
+        ],
+        weekdays=[
+            WeekdayRow(weekday=d, days=n, net=_money(by_weekday[d].net), sales_count=by_weekday[d].sales)
+            for d, n in sorted(weekdays.items())
         ],
         payments=sorted(
             (

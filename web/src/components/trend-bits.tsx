@@ -14,12 +14,15 @@ export function PeriodBars<P extends Bucket>({
   pick,
   series,
   format = count,
+  compare,
 }: {
   data: { unit: Unit; points: P[] } | null;
   name?: string;
   pick?: (point: P) => number;
   series?: [string, string, (point: P) => number][];
   format?: (value: number) => string;
+  /** The period before, as a dashed line. */
+  compare?: { name: string; pick: (point: P) => number };
 }) {
   if (!data) {
     return <div className="h-56 animate-pulse rounded-xl bg-slate-100" />;
@@ -35,7 +38,9 @@ export function PeriodBars<P extends Bucket>({
         values: points.map(get),
       }))}
       format={format}
-      labelEvery={Math.max(1, Math.ceil(points.length / 8))}
+      compare={
+        compare && { name: compare.name, values: points.map(compare.pick) }
+      }
       tooltipTitle={(i) => {
         const start = new Date(`${points[i].start}T00:00:00`);
         if (unit === "month") {

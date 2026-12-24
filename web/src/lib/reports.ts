@@ -12,6 +12,8 @@ export type Totals = {
   cost: string | null;
   profit: string | null;
   margin: string | null;
+  /** Sales of items with no cost saved: profit is too high when this is not 0. */
+  without_cost: string | null;
   sales_count: number;
   returns_count: number;
   items_sold: string;
@@ -55,8 +57,22 @@ export type SalesReport = {
   show_cost: boolean;
   current: Totals;
   previous: Totals;
-  points: { start: string; label: string; net: string; sales_count: number }[];
+  points: {
+    start: string;
+    label: string;
+    net: string;
+    /** The same day, week or month one period earlier. */
+    before: string;
+    sales_count: number;
+  }[];
   hours: { hour: number; net: string; sales_count: number }[];
+  /** 0 = Monday; days = how many of it the period has. */
+  weekdays: {
+    weekday: number;
+    days: number;
+    net: string;
+    sales_count: number;
+  }[];
   payments: {
     name: string;
     count: number;

@@ -27,6 +27,8 @@ class Totals(BaseModel):
     cost: Decimal | None = None
     profit: Decimal | None = None
     margin: Decimal | None = None
+    # Sales of items with no cost saved: they count as pure profit, so the profit above is too high.
+    without_cost: Decimal | None = None
     sales_count: int = 0
     returns_count: int = 0
     items_sold: Decimal = Decimal(0)
@@ -37,11 +39,22 @@ class Point(BaseModel):
     start: date
     label: str
     net: Decimal = Decimal(0)
+    # The same day, week or month one period earlier.
+    before: Decimal = Decimal(0)
     sales_count: int = 0
 
 
 class HourRow(BaseModel):
     hour: int
+    net: Decimal = Decimal(0)
+    sales_count: int = 0
+
+
+class WeekdayRow(BaseModel):
+    # 0 = Monday.
+    weekday: int
+    # How many of this weekday the period has, for an average.
+    days: int
     net: Decimal = Decimal(0)
     sales_count: int = 0
 
@@ -100,6 +113,7 @@ class SalesReport(BaseModel):
     previous: Totals
     points: list[Point]
     hours: list[HourRow]
+    weekdays: list[WeekdayRow]
     payments: list[PaymentRow]
     taxes: list[TaxRow]
     tax_refunded: Decimal = Decimal(0)

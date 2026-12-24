@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { Card, StatTile } from "@/components/app-shell";
 import { ACCENT, GainLossChart, Legend, ROSE } from "@/components/charts";
@@ -18,16 +24,24 @@ import {
   type Widget,
 } from "@/components/dashboard-builder";
 import { Icon, type IconName } from "@/components/icons";
+import {
+  BestSellersCard,
+  BusyTimesCard,
+  CategoriesCard,
+  LocationsCard,
+  PaymentsCard,
+  SalesCard,
+  StaffCard,
+} from "@/components/sales-charts";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { Change, PeriodBars, type Unit } from "@/components/trend-bits";
 import { money, qty, type StockRow, type StockSummary } from "@/lib/catalog";
+import type { SalesReport } from "@/lib/reports";
 import type { StockAlerts } from "@/lib/stock-docs";
 
 type Point = {
   start: string;
   label: string;
-  net_sales: string | null;
-  sales_count: number | null;
   new_customers: number | null;
   units_received: string | null;
   units_lost: string | null;
@@ -37,9 +51,6 @@ type Point = {
 };
 
 type Totals = {
-  net_sales: string | null;
-  sales_count: number | null;
-  average_sale: string | null;
   new_customers: number | null;
   units_received: string | null;
   units_lost: string | null;
@@ -62,11 +73,17 @@ type Total = { total: number };
 /** The default order: rows of 6 columns (⅓ = 2, ½ = 3, full = 6). */
 const ORDER = [
   "sales",
-  "key-numbers",
+  "best-sellers",
+  "sales-by-category",
+  "busy-times",
+  "sales-by-staff",
+  "payments",
+  "sales-by-location",
   "new-customers",
   "stock-moves",
   "staff-hours",
   "drawer-over-short",
+  "key-numbers",
   "stock-alerts",
   "low-stock",
   "quick-actions",
@@ -84,6 +101,8 @@ export default function DashboardPage() {
   const { me, request } = shop;
   const [range, setRange] = useState<DateRange>(DEFAULT_RANGE);
   const [trends, setTrends] = useState<ShopTrends | null>(null);
+  const [sales, setSales] = useState<SalesReport | null>(null);
+  const [stores, setStores] = useState(0);
   const [failed, setFailed] = useState<string | null>(null);
   const [stock, setStock] = useState<StockSummary | null>(null);
   const [low, setLow] = useState<StockRow[] | null>(null);
@@ -115,13 +134,27 @@ export default function DashboardPage() {
         setFailed(error);
       },
     );
+    if (see.sales) {
+      request<SalesReport>("GET", `reports/sales?${rangeQuery(range)}`).then(
+        ({ data, error }) => {
+          if (!active) return;
+          setSales(data);
+          if (error) setFailed(error);
+        },
+      );
+    }
     return () => {
       active = false;
     };
-  }, [me, request, range]);
+  }, [me, request, range, see.sales]);
 
   useEffect(() => {
     if (!me) return;
+    if (see.sales) {
+      request<{ is_active: boolean }[]>("GET", "branches").then(({ data }) =>
+        setStores((data ?? []).filter((b) => b.is_active).length),
+      );
+    }
     if (see.stock) {
       request<StockSummary>("GET", "inventory/summary").then(({ data }) =>
         setStock(data),
@@ -224,66 +257,34 @@ export default function DashboardPage() {
 
   const widgets: Widget[] = [];
   if (see.sales) {
-    const c = trends?.current;
-    const figures: [string, string | undefined][] = [
-      ["Net sales", c?.net_sales != null ? money(c.net_sales) : undefined],
-      ["Sales", c?.sales_count != null ? String(c.sales_count) : undefined],
-      [
-        "Average sale",
-        c?.average_sale != null ? money(c.average_sale) : undefined,
-      ],
-    ];
     widgets.push({
       id: "sales",
       title: "Sales",
       size: "full",
-      render: () => (
-        <Card
-          title="Sales"
-          subtitle="Net sales: after discounts and returns, before tax and tips"
-          toolbar={
-            <div className="flex items-center gap-3">
-              {c?.net_sales != null && (
-                <Change
-                  now={Number(c.net_sales)}
-                  before={Number(trends?.previous.net_sales ?? 0)}
-                  words={words}
-                  format={dollars}
-                />
-              )}
-              <Link
-                href="/reports"
-                className="flex items-center gap-1 text-sm font-semibold text-accent hover:underline"
-              >
-                Reports
-                <Icon name="arrowRight" className="h-4 w-4" />
-              </Link>
-            </div>
-          }
-        >
-          <div className="mb-5 grid grid-cols-3 gap-3">
-            {figures.map(([label, value]) => (
-              <div key={label} className="rounded-xl bg-slate-50 px-4 py-3">
-                <p className="text-xs font-medium text-muted">{label}</p>
-                {value === undefined ? (
-                  <span className="mt-1 block h-7 w-20 animate-pulse rounded bg-slate-200" />
-                ) : (
-                  <p className="mt-1 text-xl font-bold text-navy tabular-nums">
-                    {value}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-          <PeriodBars
-            data={trends}
-            name="Net sales"
-            format={dollars}
-            pick={(p) => Number(p.net_sales ?? 0)}
-          />
-        </Card>
-      ),
+      render: () => <SalesCard data={sales} words={words} />,
     });
+    const half: [string, string, () => ReactNode][] = [
+      ["best-sellers", "Best sellers", () => <BestSellersCard data={sales} />],
+      [
+        "sales-by-category",
+        "Sales by category",
+        () => <CategoriesCard data={sales} />,
+      ],
+      ["busy-times", "Busy times", () => <BusyTimesCard data={sales} />],
+      ["payments", "How customers paid", () => <PaymentsCard data={sales} />],
+      ...(stores > 1
+        ? [
+            [
+              "sales-by-location",
+              "Sales by location",
+              () => <LocationsCard data={sales} />,
+            ] as [string, string, () => ReactNode],
+          ]
+        : []),
+      ["sales-by-staff", "Sales by staff", () => <StaffCard data={sales} />],
+    ];
+    for (const [id, title, render] of half)
+      widgets.push({ id, title, size: "half", render });
   }
   if (see.products || see.stock || see.customers) {
     widgets.push({
@@ -327,10 +328,10 @@ export default function DashboardPage() {
           {see.stock && (
             <StatTile
               label="Low stock"
-              value={stock?.low_stock}
+              value={alerts?.low_stock}
               icon="bolt"
               tone="red"
-              hint={stock ? `${stock.out_of_stock} out of stock` : undefined}
+              hint={alerts ? `${alerts.out_of_stock} out of stock` : undefined}
             />
           )}
         </div>

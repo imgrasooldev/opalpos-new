@@ -1,5 +1,7 @@
 """Shop sales report: gross, discounts, returns, net, tax, payments, items, categories, staff, permissions."""
 
+from datetime import date, timedelta
+
 from httpx import AsyncClient
 
 from app.modules.auth.models import Role
@@ -49,6 +51,7 @@ async def test_sales_report(client: AsyncClient) -> None:
     assert c["average_sale"] == "37.50"
     # Cost: 4 sold at $10, one back on the shelf.
     assert c["cost"] == "30.00" and c["profit"] == "25.00" and c["margin"] == "45.5"
+    assert c["without_cost"] == "0.00"
     assert r["show_cost"] and r["previous"]["net"] == "0.00"
     assert sum(float(p["net"]) for p in r["points"]) == 55.0
 
@@ -64,6 +67,19 @@ async def test_sales_report(client: AsyncClient) -> None:
     staff = {x["name"]: x for x in r["staff"]}
     assert staff["Cashier One"]["net"] == "60.00" and staff["Cashier One"]["sales_count"] == 1
     assert r["locations"][0]["name"] == main["name"] and len(r["locations"]) == 1
+
+    # Busy times: the weekday it happened on, and each weekday counted once a week or more.
+    today = date.fromisoformat(r["end"])
+    busy = [d for d in r["weekdays"] if d["net"] != "0.00"]
+    assert [(d["weekday"], d["net"], d["sales_count"]) for d in busy] == [(today.weekday(), "55.00", 2)]
+    assert len(r["weekdays"]) == 7 and sum(d["days"] for d in r["weekdays"]) == 30
+    # Each day is set against the same day one period earlier.
+    for skip, before in ((1, ["0.00", "55.00"]), (2, ["55.00", "0.00"])):
+        first = today + timedelta(days=skip)
+        path = f"reports/sales?from={first}&to={first + timedelta(days=1)}"
+        later = await _call(client, "GET", owner, path)
+        assert later["previous"]["net"] == "55.00" and later["current"]["net"] == "0.00"
+        assert [p["before"] for p in later["points"]] == before
 
     # Another location: nothing there.
     other = await _call(client, "GET", owner, f"reports/sales?branch_id={s['uptown']['id']}")

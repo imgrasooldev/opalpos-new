@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 
 /** Small SVG charts for the back office. Calm colours: one accent; teal/rose only for gain/loss or status. */
 
@@ -9,7 +9,50 @@ export const SOFT = "var(--soft)";
 export const TEAL = "var(--ok)";
 export const ROSE = "var(--bad)";
 
+export const FAINT = "var(--faint)";
+
 type Format = (value: number) => string;
+
+/** The chart is drawn at its real width, so its text keeps one size on every screen. */
+function useWidth(): [number, (node: HTMLDivElement | null) => void] {
+  const [width, setWidth] = useState(640);
+  const ref = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const watch = new ResizeObserver(([entry]) =>
+      setWidth(Math.max(240, Math.round(entry.contentRect.width))),
+    );
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+  return [width, ref];
+}
+
+/** Axis numbers without needless cents: "$800", not "$800.00". */
+const axis = (format: Format, value: number) =>
+  format(value).replace(/\.00$/, "");
+
+/** Room for the longest number left of the chart. */
+const axisWidth = (labels: string[]) =>
+  Math.max(...labels.map((l) => l.length)) * 7 + 14;
+
+/** Keeps a label under the last bar inside the chart. */
+const inside = (x: number, label: string, width: number) =>
+  Math.min(x, width - label.length * 3.4);
+
+/** Show every nth label so they never touch. */
+const every = (labels: string[], room: number, wanted = 1) =>
+  Math.max(
+    wanted,
+    Math.ceil(
+      labels.length /
+        Math.max(
+          1,
+          Math.floor(
+            room / (Math.max(...labels.map((l) => l.length), 1) * 7 + 10),
+          ),
+        ),
+    ),
+  );
 
 /** A round step for about four grid lines. */
 function niceStep(max: number, min = 1) {
@@ -96,8 +139,9 @@ export function BarChart({
   series,
   format,
   tooltipTitle,
-  height = 220,
+  height = 240,
   labelEvery = 1,
+  compare,
 }: {
   labels: string[];
   series: Series[];
@@ -106,31 +150,40 @@ export function BarChart({
   height?: number;
   /** Show every nth label on the bottom axis (all bars still get a tooltip). */
   labelEvery?: number;
+  /** A dashed line to compare with, e.g. the period before. */
+  compare?: { name: string; values: number[] };
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const width = 640;
+  const [width, ref] = useWidth();
   const top = 10;
   const bottom = 26;
-  const left = 52;
-  const max = Math.max(1, ...series.flatMap((s) => s.values));
+  const max = Math.max(
+    1,
+    ...series.flatMap((s) => s.values),
+    ...(compare?.values ?? []),
+  );
   const step = niceStep(max);
   const ceiling = Math.ceil(max / step) * step;
-  const plot = height - top - bottom;
-  const slot = (width - left) / Math.max(1, labels.length);
-  const gap = 2;
-  const group = Math.min(series.length * 28, slot * 0.64);
-  const bar = (group - gap * (series.length - 1)) / series.length;
-  const y = (v: number) => top + plot - (v / ceiling) * plot;
   const ticks = Array.from(
     { length: Math.round(ceiling / step) + 1 },
     (_, i) => i * step,
   );
+  const left = axisWidth(ticks.map((t) => axis(format, t)));
+  const plot = height - top - bottom;
+  const slot = (width - left - 8) / Math.max(1, labels.length);
+  const nth = every(labels, width - left, labelEvery);
+  const gap = 2;
+  const group = Math.min(series.length * 28, slot * 0.64);
+  const bar = (group - gap * (series.length - 1)) / series.length;
+  const y = (v: number) => top + plot - (v / ceiling) * plot;
 
   return (
-    <div className="relative" onMouseLeave={() => setHover(null)}>
+    <div ref={ref} className="relative" onMouseLeave={() => setHover(null)}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full"
+        width="100%"
+        height={height}
+        className="block"
         role="img"
       >
         {ticks.map((t) => (
@@ -149,7 +202,7 @@ export function BarChart({
               textAnchor="end"
               className="fill-slate-400 text-[11px]"
             >
-              {format(t)}
+              {axis(format, t)}
             </text>
           </g>
         ))}
@@ -177,9 +230,9 @@ export function BarChart({
                   opacity={hover === null || hover === i ? 1 : 0.45}
                 />
               ))}
-              {(labels.length - 1 - i) % labelEvery === 0 && (
+              {(labels.length - 1 - i) % nth === 0 && (
                 <text
-                  x={left + i * slot + slot / 2}
+                  x={inside(left + i * slot + slot / 2, label, width)}
                   y={height - 8}
                   textAnchor="middle"
                   className="fill-slate-400 text-[11px]"
@@ -190,6 +243,22 @@ export function BarChart({
             </g>
           );
         })}
+        {compare && labels.length > 1 && (
+          <path
+            d={compare.values
+              .map(
+                (v, i) =>
+                  `${i ? "L" : "M"}${left + (i + 0.5) * slot},${y(Math.max(0, v))}`,
+              )
+              .join(" ")}
+            fill="none"
+            stroke={FAINT}
+            strokeWidth="2"
+            strokeDasharray="5 4"
+            strokeLinejoin="round"
+            pointerEvents="none"
+          />
+        )}
       </svg>
       {hover !== null && (
         <Tooltip leftPercent={((left + (hover + 0.5) * slot) / width) * 100}>
@@ -201,9 +270,16 @@ export function BarChart({
               key={s.name}
               label={s.name}
               value={format(s.values[hover] ?? 0)}
-              dot={series.length > 1 ? s.color : undefined}
+              dot={series.length > 1 || compare ? s.color : undefined}
             />
           ))}
+          {compare && (
+            <TipRow
+              label={compare.name}
+              value={format(compare.values[hover] ?? 0)}
+              dot={FAINT}
+            />
+          )}
         </Tooltip>
       )}
     </div>
@@ -218,7 +294,7 @@ export function GainLossChart({
   format,
   details,
   height = 240,
-  labelEvery = labels.length > 14 ? Math.ceil(labels.length / 8) : 1,
+  labelEvery = 1,
 }: {
   labels: string[];
   gains: number[];
@@ -230,10 +306,9 @@ export function GainLossChart({
   labelEvery?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const width = 640;
+  const [width, ref] = useWidth();
   const top = 10;
   const bottom = 26;
-  const left = 60;
   const max = Math.max(1, ...gains, ...losses);
   const step = niceStep(max);
   const ceiling = Math.ceil(max / step) * step;
@@ -241,15 +316,19 @@ export function GainLossChart({
   const half = plot / 2;
   const zero = top + half;
   const scale = (v: number) => (v / ceiling) * half;
-  const slot = (width - left) / Math.max(1, labels.length);
-  const bar = Math.min(30, slot * 0.55);
   const ticks = [-ceiling, -ceiling / 2, 0, ceiling / 2, ceiling];
+  const left = axisWidth(ticks.map((t) => axis(format, t))) + 4;
+  const slot = (width - left - 8) / Math.max(1, labels.length);
+  const nth = every(labels, width - left, labelEvery);
+  const bar = Math.min(30, slot * 0.55);
 
   return (
-    <div className="relative" onMouseLeave={() => setHover(null)}>
+    <div ref={ref} className="relative" onMouseLeave={() => setHover(null)}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full"
+        width="100%"
+        height={height}
+        className="block"
         role="img"
       >
         {ticks.map((t) => (
@@ -268,7 +347,7 @@ export function GainLossChart({
               textAnchor="end"
               className="fill-slate-400 text-[11px]"
             >
-              {t < 0 ? `−${format(-t)}` : format(t)}
+              {t < 0 ? `−${axis(format, -t)}` : axis(format, t)}
             </text>
           </g>
         ))}
@@ -294,9 +373,9 @@ export function GainLossChart({
                 fill={ROSE}
                 opacity={faded}
               />
-              {(labels.length - 1 - i) % labelEvery === 0 && (
+              {(labels.length - 1 - i) % nth === 0 && (
                 <text
-                  x={left + i * slot + slot / 2}
+                  x={inside(left + i * slot + slot / 2, label, width)}
                   y={height - 8}
                   textAnchor="middle"
                   className="fill-slate-400 text-[11px]"
@@ -339,7 +418,7 @@ export function RateLine({
   values,
   color = ACCENT,
   name,
-  height = 180,
+  height = 200,
 }: {
   labels: string[];
   values: (number | null)[];
@@ -348,14 +427,15 @@ export function RateLine({
   height?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const width = 640;
+  const [width, ref] = useWidth();
   const top = 12;
   const bottom = 26;
   const left = 44;
   const max = Math.max(0.1, ...values.map((v) => v ?? 0));
   const ceiling = Math.min(1, Math.ceil(max * 4 * 10) / 40 || 0.1);
   const plot = height - top - bottom;
-  const slot = (width - left) / Math.max(1, labels.length);
+  const slot = (width - left - 8) / Math.max(1, labels.length);
+  const nth = every(labels, width - left);
   const x = (i: number) => left + i * slot + slot / 2;
   const y = (v: number) => top + plot - (Math.min(v, ceiling) / ceiling) * plot;
   const ticks = [0, ceiling / 2, ceiling];
@@ -374,10 +454,12 @@ export function RateLine({
   if (current) segments.push(current);
 
   return (
-    <div className="relative" onMouseLeave={() => setHover(null)}>
+    <div ref={ref} className="relative" onMouseLeave={() => setHover(null)}>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="h-auto w-full"
+        width="100%"
+        height={height}
+        className="block"
         role="img"
         aria-label={name}
       >
@@ -440,14 +522,16 @@ export function RateLine({
                 strokeWidth="2"
               />
             )}
-            <text
-              x={x(i)}
-              y={height - 8}
-              textAnchor="middle"
-              className="fill-slate-400 text-[11px]"
-            >
-              {label}
-            </text>
+            {(labels.length - 1 - i) % nth === 0 && (
+              <text
+                x={inside(x(i), label, width)}
+                y={height - 8}
+                textAnchor="middle"
+                className="fill-slate-400 text-[11px]"
+              >
+                {label}
+              </text>
+            )}
           </g>
         ))}
       </svg>
@@ -488,8 +572,10 @@ export function HBars({
         const inner = (
           <>
             <div className="flex items-baseline justify-between gap-3 text-sm">
-              <span className="text-navy">{row.label}</span>
-              <span className="tabular-nums font-semibold text-navy">
+              <span className="min-w-0 truncate text-navy" title={row.label}>
+                {row.label}
+              </span>
+              <span className="shrink-0 tabular-nums font-semibold text-navy">
                 {format(row.value)}
                 {row.note && (
                   <span className="ml-1.5 text-xs font-normal text-muted">
