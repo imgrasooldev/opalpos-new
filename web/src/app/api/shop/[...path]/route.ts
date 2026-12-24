@@ -46,7 +46,7 @@ const ALLOWED = [
   /^purchase-orders\/[0-9a-f-]{36}\/(order|receive|close|cancel)$/,
   /^registers$/,
   /^registers\/[0-9a-f-]{36}$/,
-  /^registers\/[0-9a-f-]{36}\/(code|unpair)$/,
+  /^registers\/[0-9a-f-]{36}\/(code|unpair|unlock)$/,
   /^register$/,
   /^register\/drawer\/(start|move|count|end|open)$/,
   /^register\/printer$/,

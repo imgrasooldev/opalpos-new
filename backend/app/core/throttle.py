@@ -8,9 +8,10 @@ requests sent at once cannot slip past the limit, and a success simply clears th
 import math
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from fastapi import Request
-from sqlalchemy import case, delete, update
+from sqlalchemy import case, delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,6 +51,9 @@ FORGOT_IP = Rule("forgot-ip", 10, HOUR, HOUR)
 SIGNUP_IP = Rule("signup-ip", 10, HOUR, HOUR)
 # Activation codes work without a log-in, so guessing them is slowed down hard.
 ACTIVATE_IP = Rule("activate-ip", 10, HOUR, HOUR, ADMIN_CODE.message)
+
+# Unlocking an address from a shop: enough for a shop that mistyped, no use for guessing codes.
+UNLOCK_IP = Rule("unlock-ip", 3, HOUR, HOUR, "Too many resets. Try again in {minutes} min.")
 
 
 def client_ip(request: Request) -> str:
@@ -112,3 +116,14 @@ async def forgive(session: AsyncSession, rule: Rule, subject: str) -> None:
 async def clear(session: AsyncSession, rule: Rule, subject: str) -> None:
     """A success: forget the earlier wrong tries (the caller commits)."""
     await session.execute(delete(AuthThrottle).where(AuthThrottle.key == _key(rule, subject)))
+
+
+async def locked_until(session: AsyncSession, rule: Rule) -> dict[str, datetime]:
+    """Everything `rule` keeps out right now, and until when."""
+    prefix = f"{rule.name}:"
+    rows = await session.execute(
+        select(AuthThrottle.key, AuthThrottle.locked_until).where(
+            AuthThrottle.key.startswith(prefix, autoescape=True), AuthThrottle.locked_until > int(time.time())
+        )
+    )
+    return {key[len(prefix) :]: datetime.fromtimestamp(until, UTC) for key, until in rows if until}

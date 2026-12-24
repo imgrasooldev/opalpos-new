@@ -11,11 +11,17 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
+from app.core.errors import AppError
+from app.modules.admin.audit import audit
+from app.modules.admin.models import PlatformAdmin
+from app.modules.auth.models import LoginEvent
 from app.modules.business.models import Branch, Business
+from app.modules.registers import locks
 from app.modules.registers.models import DrawerSession, Register
 
 ONLINE_MINUTES = 10
@@ -40,6 +46,19 @@ class DeviceRow(BaseModel):
     outdated: bool
     drawer_open: bool
     is_active: bool
+    locked_until: datetime | None  # too many wrong PINs on it
+
+
+class LockedAddress(BaseModel):
+    """An internet address that typed too many wrong activation codes."""
+
+    address: str
+    locked_until: datetime
+    shops: list[str]  # who logged in from there lately, to know whose it is
+
+
+class AddressIn(BaseModel):
+    address: str = Field(min_length=1, max_length=64)
 
 
 class VersionCount(BaseModel):
@@ -55,6 +74,7 @@ class DevicesPage(BaseModel):
     page_size: int
     counts: dict[str, int]
     versions: list[VersionCount]
+    locked_addresses: list[LockedAddress]
     online_minutes: int = ONLINE_MINUTES
     quiet_days: int = QUIET_DAYS
 
@@ -63,6 +83,43 @@ def _utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+async def _locked_addresses(session: AsyncSession) -> list[LockedAddress]:
+    locked = await throttle.locked_until(session, throttle.ACTIVATE_IP)
+    if not locked:
+        return []
+    seen = await session.execute(
+        select(LoginEvent.ip, Business.name)
+        .join(Business, Business.id == LoginEvent.business_id)
+        .where(LoginEvent.ip.in_(locked), LoginEvent.success)
+        .distinct()
+        .order_by(Business.name)
+    )
+    shops: dict[str, list[str]] = {}
+    for ip, name in seen:
+        shops.setdefault(ip, []).append(name)
+    return [
+        LockedAddress(address=ip, locked_until=until, shops=shops.get(ip, [])[:5])
+        for ip, until in sorted(locked.items(), key=lambda item: item[1], reverse=True)
+    ]
+
+
+async def unlock_register(session: AsyncSession, admin: PlatformAdmin, register_id: uuid.UUID) -> None:
+    register = await session.get(Register, register_id)
+    if register is None:
+        raise AppError(404, "not_found", "Register not found.")
+    await locks.clear_pins(session, register.id)
+    business = await session.get(Business, register.business_id)
+    audit(session, admin, "register.unlock", register.name, business)
+    await session.commit()
+
+
+async def unlock_address(session: AsyncSession, admin: PlatformAdmin, address: str) -> None:
+    """Activation codes can be typed again from this address."""
+    await throttle.clear(session, throttle.ACTIVATE_IP, address)
+    audit(session, admin, "activation.unlock", address)
+    await session.commit()
 
 
 async def devices_page(
@@ -91,6 +148,7 @@ async def devices_page(
     open_drawers = set(
         await session.scalars(select(DrawerSession.register_id).where(DrawerSession.closed_at.is_(None)))
     )
+    pins = await locks.pin_locks(session)
     now = datetime.now(UTC)
     online_since = now - timedelta(minutes=ONLINE_MINUTES)
     quiet_since = now - timedelta(days=QUIET_DAYS)
@@ -117,6 +175,7 @@ async def devices_page(
                 ),
                 drawer_open=register.id in open_drawers,
                 is_active=register.is_active,
+                locked_until=pins.get(register.id) if paired else None,
             )
         )
     items.sort(key=lambda d: d.last_seen_at or datetime.min.replace(tzinfo=UTC), reverse=True)
@@ -144,6 +203,7 @@ async def devices_page(
         page=page,
         page_size=page_size,
         counts={key: len(value) for key, value in groups.items()},
+        locked_addresses=await _locked_addresses(session),
         versions=[
             VersionCount(version=v, registers=n, current=v == current)
             for v, n in sorted(versions.items(), key=lambda kv: -kv[1])

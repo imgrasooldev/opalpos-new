@@ -5,11 +5,20 @@ import { useEffect, useRef, useState } from "react";
 
 import { Card } from "@/components/app-shell";
 import { allRows, TablePager, usePageSize } from "@/components/data-table";
+import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { APP_VERSION } from "@/components/shop-shell";
 
-import { AdminShell, formatDate, timeAgo, useAdmin } from "../admin-kit";
+import {
+  AdminShell,
+  canManageShops,
+  formatDate,
+  sendAdmin,
+  timeAgo,
+  useAdmin,
+} from "../admin-kit";
 import { stamp, type ExportColumn } from "@/lib/export";
+import { lockedFor } from "@/lib/registers";
 
 type Show = "all" | "online" | "offline" | "quiet" | "unpaired" | "outdated";
 type Device = {
@@ -28,12 +37,19 @@ type Device = {
   outdated: boolean;
   drawer_open: boolean;
   is_active: boolean;
+  locked_until: string | null;
 };
 type DevicesPage = {
   items: Device[];
   total: number;
   counts: Record<Show, number>;
   versions: { version: string; registers: number; current: boolean }[];
+  /** Missing while the API is still the release before this one. */
+  locked_addresses?: {
+    address: string;
+    locked_until: string;
+    shops: string[];
+  }[];
   online_minutes: number;
   quiet_days: number;
 };
@@ -46,6 +62,9 @@ const TABS: [Show, string][] = [
   ["unpaired", "Not paired"],
   ["outdated", "Old version"],
 ];
+
+const RESET =
+  "whitespace-nowrap rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50";
 
 const short = (v: string) => (/^[0-9a-f]{12,}$/.test(v) ? v.slice(0, 7) : v);
 
@@ -82,6 +101,8 @@ const COLUMNS: ExportColumn<Device>[] = [
 
 export default function RegistersAdminPage() {
   const { admin, getJson, logout } = useAdmin();
+  const feedback = useFeedback();
+  const canReset = canManageShops(admin);
   const [show, setShow] = useState<Show>("all");
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
@@ -118,6 +139,17 @@ export default function RegistersAdminPage() {
       clearInterval(timer);
     };
   }, [getJson, page, pageSize, q, show]);
+
+  async function reset(path: string, body: unknown, what: string) {
+    const { error } = await sendAdmin("POST", path, body);
+    if (error) {
+      feedback.toast(error, "error");
+      return;
+    }
+    feedback.toast(`${what}: lock reset. They can try again now.`);
+    const fresh = await getJson<DevicesPage>(source.current);
+    if (fresh) setData(fresh);
+  }
 
   const paired = data ? data.counts.all - data.counts.unpaired : 0;
 
@@ -194,6 +226,52 @@ export default function RegistersAdminPage() {
             )}
           </Card>
         </div>
+
+        {data && (data.locked_addresses ?? []).length > 0 && (
+          <Card
+            title="Locked out of activating"
+            subtitle="Too many wrong activation codes from these internet addresses. The wait ends by itself after an hour."
+            flush
+          >
+            <ul className="divide-y divide-slate-100">
+              {data.locked_addresses?.map((a) => (
+                <li
+                  key={a.address}
+                  className="flex flex-wrap items-center gap-4 px-6 py-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-mono text-sm font-semibold text-navy">
+                      {a.address}
+                    </p>
+                    <p className="text-xs text-muted">
+                      {a.shops.length > 0
+                        ? `Logged in from here before: ${a.shops.join(", ")}`
+                        : "No shop has logged in from here"}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-rose-600">
+                    {lockedFor(a.locked_until) ?? "0 min"} left
+                  </span>
+                  {canReset && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        reset(
+                          "devices/unlock-address",
+                          { address: a.address },
+                          a.address,
+                        )
+                      }
+                      className={RESET}
+                    >
+                      Reset lock
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </Card>
+        )}
 
         <Card flush>
           <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-6 py-4">
@@ -287,6 +365,23 @@ export default function RegistersAdminPage() {
                     </td>
                     <td className="px-6 py-3">
                       <Status d={d} />
+                      {lockedFor(d.locked_until) && (
+                        <p className="mt-1.5 text-xs font-semibold text-rose-600">
+                          Wrong PINs: locked {lockedFor(d.locked_until)}
+                        </p>
+                      )}
+                      {canReset && d.paired && d.is_active && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            reset(`devices/${d.id}/unlock`, undefined, d.name)
+                          }
+                          title="Lets this device try PINs again right away"
+                          className={`mt-2 block ${RESET}`}
+                        >
+                          Reset lock
+                        </button>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-3 text-muted">
                       {d.last_seen_at ? (

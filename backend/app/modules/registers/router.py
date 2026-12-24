@@ -50,8 +50,8 @@ DeviceToken = Annotated[str | None, Header(alias="X-Register-Token")]
 
 
 @router.get("/registers", response_model=list[RegisterOut])
-async def list_registers(user: View, session: SessionDep) -> list[RegisterOut]:
-    return await service.list_registers(session, user)
+async def list_registers(user: View, session: SessionDep, request: Request) -> list[RegisterOut]:
+    return await service.list_registers(session, user, client_ip(request))
 
 
 @router.post("/registers", response_model=RegisterOut, status_code=status.HTTP_201_CREATED)
@@ -94,6 +94,13 @@ async def new_code(register_id: uuid.UUID, user: Edit, session: SessionDep) -> R
 @router.post("/registers/{register_id}/unpair", response_model=RegisterOut)
 async def unpair(register_id: uuid.UUID, user: Edit, session: SessionDep) -> RegisterOut:
     return await service.unpair(session, user, register_id)
+
+
+@router.post("/registers/{register_id}/unlock")
+async def unlock(register_id: uuid.UUID, user: Edit, session: SessionDep, request: Request) -> None:
+    """Reset the wait after too many wrong PINs on this register, and after too many wrong activation
+    codes from the address this is asked from (3 times an hour)."""
+    await service.unlock(session, user, register_id, client_ip(request))
 
 
 @router.delete("/registers/{register_id}")

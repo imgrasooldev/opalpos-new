@@ -258,6 +258,18 @@ async def device_list(
     )
 
 
+@router.post("/devices/{register_id}/unlock")
+async def unlock_register(register_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> None:
+    """Reset the wait after too many wrong PINs on this register."""
+    await devices.unlock_register(session, admin, register_id)
+
+
+@router.post("/devices/unlock-address")
+async def unlock_address(data: devices.AddressIn, admin: SupportAdmin, session: SessionDep) -> None:
+    """Reset the wait after too many wrong activation codes from this internet address."""
+    await devices.unlock_address(session, admin, data.address)
+
+
 @router.get("/onboarding", response_model=onboarding.OnboardingPage)
 async def onboarding_list(
     _: CurrentAdmin,

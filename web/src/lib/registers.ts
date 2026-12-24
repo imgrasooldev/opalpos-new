@@ -31,6 +31,8 @@ export type Register = {
   pair_code_expires_at: string | null;
   drawer: OpenDrawer | null;
   printer: Printer | null;
+  /** Too many wrong PINs (or, not paired, too many wrong codes typed on this internet connection). */
+  locked_until: string | null;
 };
 
 export type ClockState = {
@@ -128,6 +130,15 @@ export type TimeEntry = {
 };
 
 /** "Dec 10, 2:05 PM" in this browser's time. */
+/** "41 min" or "3 h" until a lock ends, null when it is over. */
+export function lockedFor(until: string | null | undefined): string | null {
+  const minutes = until
+    ? Math.ceil((new Date(until).getTime() - Date.now()) / 60_000)
+    : 0;
+  if (minutes <= 0) return null;
+  return minutes < 120 ? `${minutes} min` : `${Math.ceil(minutes / 60)} h`;
+}
+
 export function dateTime(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleString("en-US", {

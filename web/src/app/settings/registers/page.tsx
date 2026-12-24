@@ -11,7 +11,7 @@ import { NoAccess } from "@/components/no-access";
 import { SettingsFrame } from "@/components/settings-frame";
 import { can, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
-import { dateTime, type Register } from "@/lib/registers";
+import { dateTime, lockedFor, type Register } from "@/lib/registers";
 import type { Department } from "@/lib/staff";
 
 type Place = { id: string; name: string; is_active: boolean };
@@ -78,6 +78,14 @@ export default function RegistersPage() {
     }
     if (path === "code") setCode(data);
     else feedback.toast(`${register.name} unpaired`);
+    await load();
+  }
+
+  /** Wrong PINs on it, and wrong codes typed on this internet connection, are forgotten. */
+  async function unlock(register: Register) {
+    const { error } = await request("POST", `registers/${register.id}/unlock`);
+    if (error) feedback.toast(error, "error");
+    else feedback.toast(`${register.name}: lock reset. You can try again now.`);
     await load();
   }
 
@@ -207,6 +215,14 @@ export default function RegistersPage() {
                               ? `${r.device_name ?? "Paired device"} · last seen ${dateTime(r.last_seen_at)}`
                               : "No device paired"}
                         </p>
+                        {r.is_active && lockedFor(r.locked_until) && (
+                          <p className="mt-0.5 text-xs font-semibold text-rose-600">
+                            {r.paired
+                              ? "Locked: too many wrong PINs"
+                              : "Locked: too many wrong activation codes"}{" "}
+                            · {lockedFor(r.locked_until)} left
+                          </p>
+                        )}
                         {r.drawer && (
                           <p className="mt-0.5 truncate text-xs text-muted">
                             Drawer open since {dateTime(r.drawer.opened_at)}
@@ -244,6 +260,15 @@ export default function RegistersPage() {
                               className={`${BUTTON} text-slate-600`}
                             >
                               Unpair
+                            </button>
+                          )}
+                          {r.is_active && (
+                            <button
+                              onClick={() => unlock(r)}
+                              title="Lets this device try again right away after too many wrong PINs or activation codes"
+                              className={`${BUTTON} ${lockedFor(r.locked_until) ? "text-rose-600" : "text-slate-600"}`}
+                            >
+                              Reset lock
                             </button>
                           )}
                           <button

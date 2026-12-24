@@ -123,7 +123,7 @@ Every JSON answer has the same four keys (`app/core/responses.py`, `app/core/err
 | GET, POST | `/api/v1/customers/export`, `/api/v1/customers/import` | CSV with Square's column names (`customers.edit`) |
 | GET, PUT | `/api/v1/customers/signup-form` | Public sign-up form on / off; `GET /customers/qr?url=` gives its QR code (SVG) |
 | GET, POST | `/api/v1/registers` | Registers (shop devices) with paired device and open drawer (`registers.view`; add `registers.edit`, comes back with an activation code) |
-| PATCH, DELETE | `/api/v1/registers/{id}` | Rename, move, turn off; `POST .../code` new activation code, `POST .../unpair` |
+| PATCH, DELETE | `/api/v1/registers/{id}` | Rename, move, turn off; `POST .../code` new activation code, `POST .../unpair`, `POST .../unlock` resets the wait after too many wrong PINs or activation codes |
 | POST | `/api/v1/registers/activate` | Make this device a register with its activation code alone, no log-in; 10 wrong codes an hour lock the address. The owner is notified |
 | GET | `/api/v1/registers/device` | Which register this device is, before anyone logged in (`X-Register-Token`) |
 | POST | `/api/v1/registers/pair` | Make this device a register with a code (any shop user); returns the device token |

@@ -18,7 +18,7 @@ from app.core.periods import zone as shop_zone
 from app.modules.auth.logins import device_of
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
-from app.modules.registers import approval
+from app.modules.registers import approval, locks
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
 from app.modules.registers.schemas import (
     Activated,
@@ -282,7 +282,7 @@ async def _register_rows(
     return rows
 
 
-async def list_registers(session: AsyncSession, actor: User) -> list[RegisterOut]:
+async def list_registers(session: AsyncSession, actor: User, ip: str) -> list[RegisterOut]:
     registers = list(
         await session.scalars(
             select(Register)
@@ -290,7 +290,23 @@ async def list_registers(session: AsyncSession, actor: User) -> list[RegisterOut
             .order_by(Register.is_active.desc(), Register.name)
         )
     )
-    return await _register_rows(session, registers)
+    rows = await _register_rows(session, registers)
+    pins = await locks.pin_locks(session)
+    here = (await throttle.locked_until(session, throttle.ACTIVATE_IP)).get(ip.lower())
+    for row in rows:
+        row.locked_until = pins.get(row.id) if row.paired else here
+    return rows
+
+
+async def unlock(session: AsyncSession, actor: User, register_id: uuid.UUID, ip: str) -> None:
+    """Staff can try their PIN on it again; and codes can be typed again from the address asking."""
+    register = await _register(session, actor, register_id)
+    await locks.clear_pins(session, register.id)
+    await session.commit()
+    if ip.lower() in await throttle.locked_until(session, throttle.ACTIVATE_IP):
+        await throttle.attempt(session, throttle.UNLOCK_IP, ip)
+        await throttle.clear(session, throttle.ACTIVATE_IP, ip)
+        await session.commit()
 
 
 async def _check_name(session: AsyncSession, actor: User, name: str, skip: uuid.UUID | None) -> None:

@@ -99,6 +99,8 @@ class RegisterOut(BaseModel):
     pair_code_expires_at: datetime | None = None
     drawer: OpenDrawer | None
     printer: Printer | None = None
+    # Too many wrong PINs on it; or, not paired yet, too many wrong codes from the address asking.
+    locked_until: datetime | None = None
 
 
 class PairIn(BaseModel):
