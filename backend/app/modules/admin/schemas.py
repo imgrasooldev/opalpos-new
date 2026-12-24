@@ -191,6 +191,9 @@ class BusinessCreate(BaseModel):
     slug: str | None = Field(
         default=None, max_length=40, description="Store web address; made from the name if empty"
     )
+    plan_id: uuid.UUID | None = Field(
+        default=None, description="Plan to try, hidden ones too; empty = the usual trial plan"
+    )
     stores: list[StoreSetup] = Field(
         default_factory=list, max_length=20, description="Its locations; empty = one main branch"
     )

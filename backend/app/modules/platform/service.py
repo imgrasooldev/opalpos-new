@@ -14,6 +14,7 @@ from app.core.sorting import apply_sort
 from app.modules.admin.audit import audit
 from app.modules.admin.models import AdminAction, PlatformAdmin
 from app.modules.billing.models import Plan
+from app.modules.billing.schemas import PlanOut
 from app.modules.business.models import Business
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
 from app.modules.platform.schemas import (
@@ -27,6 +28,7 @@ from app.modules.platform.schemas import (
     PlatformSettingsUpdate,
     PlatformStatus,
     ShopRef,
+    SignupPlans,
 )
 
 LABELS = {
@@ -136,6 +138,18 @@ async def platform_status(session: AsyncSession) -> PlatformStatus:
     if values.banner_enabled and values.banner_message:
         banner = Banner(message=values.banner_message, level=values.banner_level, link=values.banner_link)
     return PlatformStatus(signups_open=values.signups_open, banner=banner)
+
+
+async def signup_plans(session: AsyncSession) -> SignupPlans:
+    from app.modules.billing.service import public_plans
+
+    plans = await public_plans(session)
+    values = await get_platform_settings(session)
+    return SignupPlans(
+        trial_days=values.trial_days,
+        trial_plan_id=next((p.id for p in plans if p.code == values.trial_plan_code), None),
+        plans=[PlanOut.model_validate(p) for p in plans],
+    )
 
 
 # Feature flags

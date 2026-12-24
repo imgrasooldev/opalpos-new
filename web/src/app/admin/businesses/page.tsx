@@ -18,6 +18,7 @@ import {
   type DateRange,
 } from "@/components/date-range-picker";
 import { Icon } from "@/components/icons";
+import { PlanPicker, fits, suggestPlan } from "@/components/plan-picker";
 import { StoreAddressPreview } from "@/components/store-address-preview";
 import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
 
@@ -36,6 +37,7 @@ import {
   useAdmin,
   type BusinessPage,
   type BusinessRow,
+  type Plan,
   type Stats,
 } from "../admin-kit";
 import { StoreFields, emptyStore, storeBody, type StoreDraft } from "./stores";
@@ -435,6 +437,7 @@ function BusinessesView() {
 
       {adding && (
         <AddBusinessDialog
+          getJson={getJson}
           onClose={() => setAdding(false)}
           onAdded={(business, invited) => {
             setAdding(false);
@@ -458,9 +461,11 @@ function randomPassword() {
 }
 
 function AddBusinessDialog({
+  getJson,
   onClose,
   onAdded,
 }: {
+  getJson: <T>(path: string) => Promise<T | null>;
   onClose: () => void;
   onAdded: (business: BusinessRow, invited: boolean) => void;
 }) {
@@ -470,6 +475,39 @@ function AddBusinessDialog({
   const [businessName, setBusinessName] = useState("");
   const [slug, setSlug] = useState("");
   const [stores, setStores] = useState<StoreDraft[]>([emptyStore(1)]);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [trial, setTrial] = useState<{
+    trial_days: number;
+    trial_plan_code: string;
+  } | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getJson<Plan[]>("plans"),
+      getJson<{ trial_days: number; trial_plan_code: string }>("settings"),
+    ]).then(([all, settings]) => {
+      if (!active) return;
+      setPlans((all ?? []).filter((plan) => plan.is_active));
+      setTrial(settings);
+    });
+    return () => {
+      active = false;
+    };
+  }, [getJson]);
+
+  // What the admin picked, as long as the stores still fit in it.
+  const pickedPlan = plans.find((plan) => plan.id === picked);
+  const planId =
+    pickedPlan && fits(pickedPlan, stores.length)
+      ? pickedPlan.id
+      : suggestPlan(
+          plans,
+          plans.find((plan) => plan.code === trial?.trial_plan_code)?.id ??
+            null,
+          stores.length,
+        );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -495,6 +533,7 @@ function AddBusinessDialog({
         timezone: text("timezone"),
         slug: text("slug").toLowerCase() || null,
         password: password || null,
+        plan_id: planId,
         stores: stores.map(storeBody),
       },
     );
@@ -627,6 +666,23 @@ function AddBusinessDialog({
             </button>
           )}
         </div>
+        {plans.length > 0 && (
+          <div className="space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-navy">Plan</h3>
+              <p className="mt-0.5 text-xs text-muted">
+                {trial ? `Free for ${trial.trial_days} days` : "Free trial"},
+                starting when the shop is approved.
+              </p>
+            </div>
+            <PlanPicker
+              plans={plans}
+              value={planId}
+              onChange={setPicked}
+              stores={stores.length}
+            />
+          </div>
+        )}
         <label className="block">
           <span className="text-xs font-semibold text-muted">Time zone</span>
           <select

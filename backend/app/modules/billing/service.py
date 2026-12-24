@@ -1,5 +1,6 @@
 """Plans, trials and plan limits."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
@@ -80,13 +81,22 @@ async def trial_plan(session: AsyncSession, code: str | None = None) -> Plan | N
     return await session.scalar(select(Plan).where(Plan.code == (code or get_settings().trial_plan_code)))
 
 
-async def start_trial(session: AsyncSession, business: Business) -> None:
-    """New sign-up: trial on the trial plan for the trial days (both set in SaaS admin > Settings).
-    A shop waiting for approval has no end date yet: its days start when it is approved."""
+async def chosen_plan(session: AsyncSession, plan_id: uuid.UUID, *, public_only: bool) -> Plan:
+    """The plan picked while a shop is set up. Hidden plans are only for SaaS admins to give."""
+    await ensure_default_plans(session)
+    plan = await session.get(Plan, plan_id)
+    if plan is None or not plan.is_active or (public_only and not plan.is_public):
+        raise AppError(422, "bad_plan", "This plan is not available any more. Choose another one.")
+    return plan
+
+
+async def start_trial(session: AsyncSession, business: Business, plan: Plan | None = None) -> None:
+    """New shop: trial on the plan it picked, or else the trial plan, for the trial days (the last two
+    are set in SaaS admin > Settings). A shop waiting for approval has no end date yet: its days start when it is approved."""
     from app.modules.platform.service import get_platform_settings
 
     platform = await get_platform_settings(session)
-    plan = await trial_plan(session, platform.trial_plan_code)
+    plan = plan or await trial_plan(session, platform.trial_plan_code)
     business.plan_id = plan.id if plan else None
     business.subscription_status = SubscriptionStatus.Trialing
     if business.approved_at is not None:

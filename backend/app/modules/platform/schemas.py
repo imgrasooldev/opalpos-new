@@ -4,6 +4,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.billing.schemas import PlanOut
+
 BannerLevel = Literal["info", "warning", "critical"]
 Rollout = Literal["everyone", "nobody", "selected"]
 
@@ -46,6 +48,15 @@ class PlatformStatus(BaseModel):
 
     signups_open: bool
     banner: Banner | None
+
+
+class SignupPlans(BaseModel):
+    """Public: plans to choose from on the sign-up page, and the trial they start with."""
+
+    trial_days: int
+    # Picked when the visitor doesn't choose; None when that plan is hidden.
+    trial_plan_id: uuid.UUID | None
+    plans: list[PlanOut]
 
 
 class ShopRef(BaseModel):

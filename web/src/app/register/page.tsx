@@ -16,10 +16,21 @@ import {
   PasswordMeter,
   SubmitButton,
 } from "@/components/auth-card";
+import {
+  PlanPicker,
+  suggestPlan,
+  type PlanChoice,
+} from "@/components/plan-picker";
 import { StoreAddressPreview } from "@/components/store-address-preview";
 import { requireOneOf } from "@/lib/field-errors";
 import { postForm } from "@/lib/form";
 import { SLUG_PATTERN, suggestSlug } from "@/lib/store-address";
+
+type SignupPlans = {
+  trial_days: number | null;
+  trial_plan_id: string | null;
+  plans: PlanChoice[];
+};
 
 /** The ?ref= code of a "Refer a shop" link, if the visitor came from one. */
 function useReferralCode(): string | null {
@@ -41,13 +52,24 @@ export default function RegisterPage() {
   const [businessName, setBusinessName] = useState("");
   const [slug, setSlug] = useState("");
   const [signupsOpen, setSignupsOpen] = useState(true);
+  const [step, setStep] = useState<"details" | "plan">("details");
+  const [offer, setOffer] = useState<SignupPlans | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const referralCode = useReferralCode();
+  const planId =
+    picked ?? (offer && suggestPlan(offer.plans, offer.trial_plan_id));
 
   useEffect(() => {
     fetch("/api/platform")
       .then((response) => (response.ok ? response.json() : null))
       .then((status) => setSignupsOpen(status?.signups_open !== false))
       .catch(() => null);
+    fetch("/api/platform/plans")
+      .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null)
+      .then((plans: SignupPlans | null) =>
+        setOffer(plans ?? { trial_days: null, trial_plan_id: null, plans: [] }),
+      );
   }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -60,6 +82,13 @@ export default function RegisterPage() {
       )
     )
       return;
+    // First their details, then the plan. With no plans to show the form is sent straight away.
+    if (step === "details" && offer?.plans.length !== 0) {
+      setError(null);
+      setStep("plan");
+      window.scrollTo({ top: 0 });
+      return;
+    }
     setBusy(true);
     setError(null);
     const form = new FormData(event.currentTarget);
@@ -75,8 +104,11 @@ export default function RegisterPage() {
       device_name: "Web",
       slug: slug.trim().toLowerCase() || null,
       referral_code: referralCode,
+      plan_id: planId,
     });
     if (message) {
+      // What the server refuses (a taken username, for example) is almost always in the details.
+      setStep("details");
       setError(message);
       setBusy(false);
       return;
@@ -86,8 +118,12 @@ export default function RegisterPage() {
 
   return (
     <AuthCard
-      title="Create your account"
-      subtitle="Set up your business in a minute."
+      title={step === "plan" ? "Choose your plan" : "Create your account"}
+      subtitle={
+        step === "plan"
+          ? `${offer?.trial_days ? `Free for ${offer.trial_days} days once your shop is approved.` : "Starts with a free trial."} No card needed.`
+          : "Set up your business in a minute."
+      }
       tab="register"
     >
       {!signupsOpen ? (
@@ -103,7 +139,9 @@ export default function RegisterPage() {
           </Link>
         </div>
       ) : (
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit}>
+          {/* Hidden, not removed, on the plan step: what was typed stays in the form. */}
+          <div className={step === "plan" ? "hidden" : "space-y-4"}>
           {referralCode && (
             <p className="rounded-xl bg-teal/10 px-4 py-3 text-sm text-teal">
               You were invited by another OpalPOS shop.
@@ -194,7 +232,33 @@ export default function RegisterPage() {
             onValueChange={setPassword}
           />
           <PasswordMeter password={password} />
-          <SubmitButton busy={busy}>Create account</SubmitButton>
+            <SubmitButton busy={busy}>Continue</SubmitButton>
+          </div>
+          {step === "plan" && (
+            <div className="space-y-5">
+              {offer ? (
+                <PlanPicker
+                  plans={offer.plans}
+                  value={planId}
+                  onChange={setPicked}
+                />
+              ) : (
+                <div className="h-64 animate-pulse rounded-xl bg-slate-100" />
+              )}
+              <p className="text-xs text-muted">
+                You can change your plan later.
+              </p>
+              <SubmitButton busy={busy || !offer}>Create account</SubmitButton>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setStep("details")}
+                className="block w-full text-center text-sm font-semibold text-accent hover:underline disabled:opacity-60"
+              >
+                Back to your details
+              </button>
+            </div>
+          )}
         </form>
       )}
     </AuthCard>

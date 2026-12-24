@@ -162,6 +162,7 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | POST | `/api/v1/admin/billing/invoices/{id}/void` | Void an invoice with no payments |
 | GET / POST | `/api/v1/admin/billing/payments` | Payments; record one (card, ACH, check, cash, other), optionally for an invoice |
 | DELETE | `/api/v1/admin/billing/payments/{id}` | Undo a payment recorded by mistake (super admin) |
+| GET | `/api/v1/platform/plans` | Public: plans to choose from when signing up, and the trial length |
 | GET | `/api/v1/platform/status` | Public: are sign-ups open, and the maintenance banner |
 | GET | `/api/v1/features` | Shop: keys of the feature flags that are on for this shop |
 | GET | `/api/v1/subscription/invoices` | Shop owner: their invoices from OpalPOS |
@@ -194,7 +195,10 @@ Admin roles: **super admin** (everything, incl. the admin team and deleting busi
 
 ### Plans and free trial
 
-- New sign-ups get a **14-day free trial** on the **Growth** plan. Change both under *Admin → Settings*
+- The plan is picked while the shop is set up: owners choose one of the public plans as the second step of the
+  sign-up page, admins in *Set up business* (hidden plans too). Plans too small for the stores entered can't be picked
+  there, and one with room is picked by itself. The free trial then runs on that plan.
+- New sign-ups get a **14-day free trial**, on the **Growth** plan when none was picked. Change both under *Admin → Settings*
   (`TRIAL_DAYS` and `TRIAL_PLAN_CODE` are only the defaults until an admin saves something).
 - Default plans (Starter $29, Growth $59, Pro $99) are created the first time plans are needed; edit them under
   *Admin → Plans*. A limit left empty means unlimited.

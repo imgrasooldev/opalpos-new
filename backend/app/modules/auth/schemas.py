@@ -27,6 +27,9 @@ class RegisterRequest(BaseModel):
         description="Store web address (puff.<domain>); made from the name if empty",
     )
     referral_code: str | None = Field(default=None, max_length=12, description="From a ?ref= link")
+    plan_id: uuid.UUID | None = Field(
+        default=None, description="Plan to try (GET /platform/plans); empty = the usual trial plan"
+    )
 
     @field_validator("username", mode="before")
     @classmethod

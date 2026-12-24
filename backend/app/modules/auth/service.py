@@ -25,7 +25,8 @@ from app.modules.auth import two_step
 from app.modules.auth.deps import ensure_business_active
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse, TwoStepLogin, TwoStepNeeded
-from app.modules.billing.service import start_trial
+from app.modules.billing.models import Plan
+from app.modules.billing.service import chosen_plan, start_trial
 from app.modules.business.models import Branch, Business
 from app.modules.business.stores import check_new_slug, find_store, unique_slug
 from app.modules.notifications import shop_emails
@@ -49,6 +50,7 @@ async def create_business_with_owner(
     email: str | None,
     phone: str | None,
     password: str,
+    plan: Plan | None = None,
 ) -> tuple[Business, User]:
     """A new shop on a free trial, its main branch and its owner (not committed). Sign-up and SaaS admins use it."""
     email = email.lower() if email else None
@@ -70,7 +72,7 @@ async def create_business_with_owner(
         approved_at=None if get_settings().new_shops_need_approval else datetime.now(UTC),
     )
     session.add(business)
-    await start_trial(session, business)
+    await start_trial(session, business, plan)
     await session.flush()
     session.add(Branch(business_id=business.id, name="Main branch"))
     session.add_all(default_roles(business.id))
@@ -94,6 +96,7 @@ async def register(
     await throttle.attempt(session, throttle.SIGNUP_IP, ip)  # 10 new shops an hour per address
     if not (await platform_status(session)).signups_open:
         raise AppError(403, "signups_closed", "New sign-ups are paused right now. Please try again later.")
+    plan = await chosen_plan(session, data.plan_id, public_only=True) if data.plan_id else None
     business, user = await create_business_with_owner(
         session,
         business_name=data.business_name,
@@ -102,25 +105,26 @@ async def register(
         email=data.email,
         phone=data.phone,
         password=data.password,
+        plan=plan,
     )
     if data.slug and data.slug.strip():
         business.slug = await check_new_slug(session, data.slug, business)
     from app.modules.referrals.service import on_signup
 
     referral = await on_signup(session, business, data.referral_code)
-    referred_by = ""
+    extra = f" Plan: {plan.name}." if plan else ""
     if referral is not None:
         referrer = await session.get(Business, referral.referrer_id)
-        referred_by = f" Referred by {referrer.name}." if referrer else ""
+        extra += f" Referred by {referrer.name}." if referrer else ""
     await notify_admins(
         session,
         list(AdminRole),
         kind="new_shop",
         title=f"New shop: {business.name}",
         body=(
-            f"{data.owner_name} signed up and is waiting for approval.{referred_by}"
+            f"{data.owner_name} signed up and is waiting for approval.{extra}"
             if business.approved_at is None
-            else f"{data.owner_name} signed up and started a free trial.{referred_by}"
+            else f"{data.owner_name} signed up and started a free trial.{extra}"
         ),
         link=f"/admin/businesses/{business.id}",
         email=True,

@@ -36,7 +36,7 @@ from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.auth.service import create_business_with_owner, create_invite
 from app.modules.billing import history
 from app.modules.billing.models import Plan, SubscriptionStatus
-from app.modules.billing.service import as_utc, live_status, shown_status
+from app.modules.billing.service import as_utc, chosen_plan, live_status, shown_status
 from app.modules.business import stores
 from app.modules.business.models import Branch, Business
 from app.modules.notifications import shop_emails
@@ -230,6 +230,7 @@ async def create_business(
         phone=data.phone,
         # No password yet: a random one nobody knows, until the owner sets theirs with the link.
         password=data.password or secrets.token_urlsafe(32),
+        plan=await chosen_plan(session, data.plan_id, public_only=False) if data.plan_id else None,
     )
     business.timezone = data.timezone
     if data.slug:

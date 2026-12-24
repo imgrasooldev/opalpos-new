@@ -19,6 +19,7 @@ from app.modules.platform.schemas import (
     PlatformSettingsUpdate,
     PlatformStatus,
     ShopFeatures,
+    SignupPlans,
 )
 
 router = APIRouter(tags=["platform"])
@@ -28,6 +29,12 @@ router = APIRouter(tags=["platform"])
 async def platform_status(session: SessionDep) -> PlatformStatus:
     """Public: are sign-ups open, and the maintenance banner (if on)."""
     return await service.platform_status(session)
+
+
+@router.get("/platform/plans", response_model=SignupPlans)
+async def signup_plans(session: SessionDep) -> SignupPlans:
+    """Public: the plans a new shop can choose, and how long the free trial is."""
+    return await service.signup_plans(session)
 
 
 @router.get("/features", response_model=ShopFeatures)
