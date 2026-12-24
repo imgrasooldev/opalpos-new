@@ -18,7 +18,7 @@ docker compose up --build
 | Service | URL |
 | --- | --- |
 | Web | http://localhost:3000 |
-| API docs | http://localhost:8000/docs |
+| API docs (Swagger) | http://localhost:8000/docs (live: https://api.opalpossystems.com/docs, changes real shops) |
 | Flower (jobs) | http://localhost:5555 |
 
 Postgres (5432) and Redis (6379) are exposed on 127.0.0.1 only.

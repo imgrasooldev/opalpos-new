@@ -1,6 +1,7 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.core.api_docs import install_docs
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.input_guard import InputGuard
@@ -56,7 +57,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        docs_url=None if settings.is_production else "/docs",
+        docs_url=None,
         redoc_url=None,
     )
     # Added before CORS so error responses from it still get CORS headers.
@@ -108,6 +109,7 @@ def create_app() -> FastAPI:
     api_v1.include_router(feedback_router)
     api_v1.include_router(privacy_router)
     api_v1.include_router(staff_router)
+    install_docs(app, live=settings.is_production)
     app.include_router(health_router)
     app.include_router(api_v1)
     return app
