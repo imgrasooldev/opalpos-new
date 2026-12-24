@@ -475,6 +475,14 @@ async def add_registers(
     return await setup.add_registers(session, admin, business_id, branch_id, data.count)
 
 
+@router.delete("/businesses/{business_id}/setup/registers/{register_id}", response_model=setup.ShopSetup)
+async def remove_register(
+    business_id: uuid.UUID, register_id: uuid.UUID, admin: SupportAdmin, session: SessionDep
+) -> setup.ShopSetup:
+    """Delete a register that was never used; one with sales or drawer history is only turned off."""
+    return await setup.remove_register(session, admin, business_id, register_id)
+
+
 @router.put("/businesses/{business_id}/setup/stores/{branch_id}/shipped", response_model=setup.ShopSetup)
 async def store_shipped(
     business_id: uuid.UUID,

@@ -156,3 +156,40 @@ async def test_setup_mode_keeps_what_the_admin_adds(client: AsyncClient) -> None
     await _call(client, "POST", plain, "customers", {"first_name": "Try", "phone": "2125550111"}, 201)
     left = (await client.get(f"{API}/{shop_id}/test-data", headers=headers)).json()
     assert left["rows"] == 1
+
+
+async def test_remove_registers(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    made = await client.post(API, json=_body(stores=[STORES[0]]), headers=headers)
+    url = f"{API}/{made.json()['id']}/setup"
+    login = await client.post("/api/v1/auth/login", json={"login": "ghulam", "password": "first-pass-123"})
+    owner = login.json()
+    codes = (await client.post(f"{url}/codes", json={}, headers=headers)).json()["codes"]
+    one, two, three = (await client.get(url, headers=headers)).json()["stores"][0]["registers"]
+
+    # Never used: gone for good, and its printed code with it.
+    left = await client.delete(f"{url}/registers/{three['id']}", headers=headers)
+    assert left.status_code == 200, left.text
+    assert [r["id"] for r in left.json()["stores"][0]["registers"]] == [one["id"], two["id"]]
+    await _call(client, "POST", owner, "registers/pair", {"code": codes[2]["code"]}, 400)
+    assert {r["id"] for r in await _call(client, "GET", owner, "registers")} == {one["id"], two["id"]}
+
+    # Used: not while its drawer is open; then its device is cut off and its history stays.
+    device = (await _call(client, "POST", owner, "registers/pair", {"code": codes[0]["code"]}))[
+        "device_token"
+    ]
+    await _call(client, "POST", owner, "register/drawer/start", {"opening_cash": "100"}, 200, device)
+    busy = await client.delete(f"{url}/registers/{one['id']}", headers=headers)
+    assert busy.status_code == 409 and busy.json()["error"]["code"] == "drawer_open"
+    await _call(client, "POST", owner, "register/drawer/end", {"counted_cash": "100"}, 200, device)
+    left = await client.delete(f"{url}/registers/{one['id']}", headers=headers)
+    assert [r["id"] for r in left.json()["stores"][0]["registers"]] == [two["id"]]
+    mine = {r["id"]: r for r in await _call(client, "GET", owner, "registers")}
+    assert mine[one["id"]]["is_active"] is False and mine[one["id"]]["paired"] is False
+    again = await client.delete(f"{url}/registers/{one['id']}", headers=headers)
+    assert again.status_code == 404
+
+    # Another shop's register can't be reached from here.
+    other = await client.post(API, json=_body(username="other", business_name="Other"), headers=headers)
+    wrong = await client.delete(f"{API}/{other.json()['id']}/setup/registers/{two['id']}", headers=headers)
+    assert wrong.status_code == 404

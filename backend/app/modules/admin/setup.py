@@ -21,7 +21,7 @@ from app.modules.billing.models import Plan
 from app.modules.billing.service import as_utc, check_limit
 from app.modules.business.models import Branch, Business
 from app.modules.registers.models import Register
-from app.modules.registers.service import MAX_REGISTERS, SHIPPED_CODE_HOURS, issue_code
+from app.modules.registers.service import MAX_REGISTERS, SHIPPED_CODE_HOURS, issue_code, take_away
 from app.modules.sales.models import Sale
 
 Stage = Literal["setup", "shipped", "paired", "live"]
@@ -183,6 +183,21 @@ async def add_registers(
     branch = await _store(session, business_id, branch_id)
     await _make_registers(session, branch, count)
     audit(session, admin, "added_registers", f"{branch.name}: {count}", business)
+    await session.commit()
+    return await shop_setup(session, business_id)
+
+
+async def remove_register(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, register_id: uuid.UUID
+) -> ShopSetup:
+    business = await _business(session, business_id)
+    register = await session.get(Register, register_id)
+    if register is None or register.business_id != business_id or not register.is_active:
+        raise AppError(404, "not_found", "Register not found.")
+    name = register.name
+    deleted = await take_away(session, register)
+    note = "" if deleted else " (turned off, its history stays)"
+    audit(session, admin, "removed_register", f"{name}{note}", business)
     await session.commit()
     return await shop_setup(session, business_id)
 

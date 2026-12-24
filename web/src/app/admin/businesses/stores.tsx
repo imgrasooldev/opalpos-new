@@ -204,7 +204,7 @@ export function StoresCard({
   }, [getJson, url]);
 
   async function send(
-    method: "POST" | "PUT",
+    method: "POST" | "PUT" | "DELETE",
     path: string,
     body: unknown,
     done: string,
@@ -224,6 +224,28 @@ export function StoresCard({
     feedback.toast(done);
     onChange();
     return true;
+  }
+
+  async function removeRegister(register: SetupRegister) {
+    const ok = await feedback.confirm({
+      title: `Remove ${register.name}?`,
+      message: `${
+        register.paired
+          ? "Its device is unpaired and can't sell any more."
+          : register.code_expires_at
+            ? "Its pairing code stops working."
+            : "It has no device yet."
+      } If it was ever used, its sales and drawer history stay, and the shop can turn it on again under Settings → Registers.`,
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    await send(
+      "DELETE",
+      `registers/${register.id}`,
+      undefined,
+      `${register.name} removed.`,
+    );
   }
 
   async function printCodes(store: SetupStore | null) {
@@ -340,7 +362,9 @@ export function StoresCard({
                       key={register.id}
                       className="flex flex-wrap items-center justify-between gap-2 py-2"
                     >
-                      <span className="text-navy">{register.name}</span>
+                      <span className="min-w-0 flex-1 text-navy">
+                        {register.name}
+                      </span>
                       <span
                         className={`text-xs ${register.paired ? "font-semibold text-teal" : "text-muted"}`}
                       >
@@ -352,6 +376,17 @@ export function StoresCard({
                             ? `Code works until ${formatDate(register.code_expires_at)}`
                             : "No device or code yet"}
                       </span>
+                      {canManage && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => removeRegister(register)}
+                          aria-label={`Remove ${register.name}`}
+                          className="rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>

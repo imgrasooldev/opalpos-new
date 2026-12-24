@@ -46,6 +46,7 @@ from app.modules.registers.schemas import (
     TimeEntryUpdate,
     Uncounted,
 )
+from app.modules.sales.models import Sale
 from app.modules.shop_settings.schemas import DrawerSettings
 from app.modules.staff.jobs import choices_for
 from app.modules.team.permissions import can
@@ -396,6 +397,21 @@ async def delete_register(session: AsyncSession, actor: User, register_id: uuid.
         raise AppError(409, "has_history", "This register has cash drawer history. Turn it off instead.")
     await session.delete(register)
     await session.commit()
+
+
+async def take_away(session: AsyncSession, register: Register) -> bool:
+    """For a SaaS admin setting the shop up (not committed). A register that was never used is deleted
+    (True); one with sales or drawer history is unpaired and turned off, so its history keeps its name."""
+    if await _open_session(session, register.id):
+        raise AppError(409, "drawer_open", "This register's cash drawer is open. End the drawer first.")
+    drawers = select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
+    sales = select(Sale.id).where(Sale.register_id == register.id).limit(1)
+    if await session.scalar(drawers) or await session.scalar(sales):
+        _unpair(register)
+        register.is_active = False
+        return False
+    await session.delete(register)
+    return True
 
 
 # ---------- the paired device ----------

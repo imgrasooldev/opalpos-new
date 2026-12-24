@@ -147,6 +147,7 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | GET / PATCH / DELETE | `/api/v1/admin/businesses/{id}` | Details; edit or suspend/activate; delete |
 | PATCH | `/api/v1/admin/businesses/{id}/owner` | Edit the owner |
 | POST | `/api/v1/admin/businesses/{id}/owner/password` | Set a new owner password |
+| DELETE | `/api/v1/admin/businesses/{id}/setup/registers/{register_id}` | Remove a register: deleted if never used, else unpaired and turned off so its sales and drawer history stay |
 | POST | `/api/v1/admin/businesses/{id}/sign-out` | Sign everyone in the shop out |
 | POST | `/api/v1/admin/businesses/{id}/open-as-owner` | 30-min owner session; rows made in it are deleted after 2 h (`ADMIN_TEMP_DATA_HOURS`) |
 | GET | `/api/v1/admin/businesses/{id}/test-data` | How many rows admins added while open as owner are still there |
