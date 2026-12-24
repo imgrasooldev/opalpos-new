@@ -31,12 +31,11 @@ async def customer_export(customer_id: uuid.UUID, user: Privacy, session: Sessio
     )
 
 
-@router.post("/customers/{customer_id}/privacy-delete", status_code=status.HTTP_204_NO_CONTENT)
-async def customer_delete(customer_id: uuid.UUID, user: Privacy, session: SessionDep) -> Response:
+@router.post("/customers/{customer_id}/privacy-delete")
+async def customer_delete(customer_id: uuid.UUID, user: Privacy, session: SessionDep) -> None:
     """Delete the customer and their personal details for good (a "right to delete" request)."""
     customer = await get_customer(session, user, customer_id)
     await service.customer_delete(session, user, customer)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/privacy-requests", response_model=list[service.ShopRequest])

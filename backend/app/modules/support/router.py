@@ -109,7 +109,7 @@ async def edit_canned_reply(
     return await service.save_canned_reply(session, admin, data, reply_id)
 
 
-@router.delete("/admin/tickets/replies/{reply_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/admin/tickets/replies/{reply_id}")
 async def delete_canned_reply(reply_id: uuid.UUID, _: SupportAdmin, session: SessionDep) -> None:
     await service.delete_canned_reply(session, reply_id)
 

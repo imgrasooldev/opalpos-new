@@ -1,18 +1,25 @@
 """One shape for every JSON answer.
 
-Good:  {"success": true, "data": ...}, and for a list with pages {"success": true, "data": [...], "meta": {...}}
-Bad:   {"success": false, "error": {"code": ..., "message": ..., "details": [...]}} (app.core.errors)
+Always the same four keys:
+- success: true or false
+- data: what was asked for (null when there is nothing to give, or on an error)
+- error: null, or {"code", "message", "details"} (app.core.errors); details lists the wrong fields, or is empty
+- meta: null, or for a list with pages {"total", "page", "page_size", "pages", ...}
 
 Routes keep returning their own models; EnvelopeResponse (the app's default response class) wraps them.
-Files (CSV, zip, images) and 204 answers have no JSON body, so they stay as they are.
+Files (CSV, zip, images) stay as they are.
 """
 
+import inspect
 import math
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from fastapi.routing import iter_route_contexts
+
+from app.core.errors import error_body
 
 
 def is_page(content: object) -> bool:
@@ -21,11 +28,11 @@ def is_page(content: object) -> bool:
 
 def envelope(content: Any) -> dict[str, Any]:
     if not is_page(content):
-        return {"success": True, "data": content}
+        return {"success": True, "data": content, "error": None, "meta": None}
     meta = {key: value for key, value in content.items() if key != "items"}
     if meta.get("page_size") and "pages" not in meta:
         meta["pages"] = max(1, math.ceil(meta["total"] / meta["page_size"]))
-    return {"success": True, "data": content["items"], "meta": meta}
+    return {"success": True, "data": content["items"], "error": None, "meta": meta}
 
 
 class EnvelopeResponse(JSONResponse):
@@ -37,18 +44,20 @@ class EnvelopeResponse(JSONResponse):
 
 ERROR_SCHEMA: dict[str, Any] = {
     "type": "object",
-    "required": ["success", "error"],
+    "required": ["success", "data", "error", "meta"],
     "properties": {
         "success": {"type": "boolean", "const": False},
+        "data": {"type": "null"},
+        "meta": {"type": "null"},
         "error": {
             "type": "object",
-            "required": ["code", "message"],
+            "required": ["code", "message", "details"],
             "properties": {
                 "code": {"type": "string", "description": "For the program: never changes for one problem"},
                 "message": {"type": "string", "description": "For the person using the app"},
                 "details": {
                     "type": "array",
-                    "description": "Which fields are wrong (only with validation_error)",
+                    "description": "Which fields are wrong (with validation_error), else empty",
                     "items": {
                         "type": "object",
                         "properties": {"field": {"type": "string"}, "message": {"type": "string"}},
@@ -60,16 +69,13 @@ ERROR_SCHEMA: dict[str, Any] = {
 }
 
 
-def _error_answer(description: str, code: str, message: str, details: Any = None) -> dict[str, Any]:
-    error: dict[str, Any] = {"code": code, "message": message}
-    if details:
-        error["details"] = details
+def _error_answer(description: str, code: str, message: str, **extra: object) -> dict[str, Any]:
     return {
         "description": description,
         "content": {
             "application/json": {
                 "schema": {"$ref": "#/components/schemas/ErrorResponse"},
-                "example": {"success": False, "error": error},
+                "example": error_body(code, message, **extra),
             }
         },
     }
@@ -80,7 +86,7 @@ NOT_VALID = _error_answer(
     "Some fields are not valid",
     "validation_error",
     "Some fields are not valid.",
-    [{"field": "code", "message": "Field required"}],
+    details=[{"field": "code", "message": "Field required"}],
 )
 REFUSED = _error_answer("Refused: see the code and message", "not_found", "Not found.")
 OUR_FAULT = _error_answer(
@@ -92,7 +98,12 @@ FILE = {"application/octet-stream": {"schema": {"type": "string", "format": "bin
 
 
 def _wrapped(schema: dict[str, Any], schemas: dict[str, Any]) -> dict[str, Any]:
-    properties: dict[str, Any] = {"success": {"type": "boolean", "const": True}, "data": schema}
+    properties: dict[str, Any] = {
+        "success": {"type": "boolean", "const": True},
+        "data": schema or {"type": "null"},
+        "error": {"type": "null"},
+        "meta": {"type": "null"},
+    }
     model = schemas.get(schema.get("$ref", "").rsplit("/", 1)[-1], {}).get("properties", {})
     if model.get("items", {}).get("type") == "array" and "total" in model:
         meta = {key: value for key, value in model.items() if key != "items"}
@@ -103,12 +114,25 @@ def _wrapped(schema: dict[str, Any], schemas: dict[str, Any]) -> dict[str, Any]:
     return {"type": "object", "required": list(properties), "properties": properties}
 
 
+def _file_operations(app: FastAPI) -> set[str]:
+    """Routes that build their own answer (a download): they return a Response, not a model."""
+    files = set()
+    for route in iter_route_contexts(app.routes):
+        if route.endpoint is None or not hasattr(route, "unique_id"):
+            continue  # not an API route, e.g. /openapi.json itself
+        answer = inspect.signature(route.endpoint).return_annotation
+        if inspect.isclass(answer) and issubclass(answer, Response):
+            files.add(route.operation_id or route.unique_id)
+    return files
+
+
 def install_openapi(app: FastAPI) -> None:
     def openapi() -> dict[str, Any]:
         if app.openapi_schema:
             return app.openapi_schema
         spec = get_openapi(title=app.title, version=app.version, description=__doc__, routes=app.routes)
         schemas = spec["components"]["schemas"]
+        files = _file_operations(app)
         for path in spec["paths"].values():
             for operation in path.values():
                 answers = operation["responses"]
@@ -116,10 +140,10 @@ def install_openapi(app: FastAPI) -> None:
                     content = answer.get("content", {}).get("application/json")
                     if not status.startswith("2") or content is None:
                         continue
-                    if content["schema"]:
-                        content["schema"] = _wrapped(content["schema"], schemas)
-                    else:
+                    if operation["operationId"] in files:
                         answer["content"] = FILE
+                    else:
+                        content["schema"] = _wrapped(content["schema"], schemas)
                 if "security" in operation:
                     answers["401"] = NOT_LOGGED_IN
                 if "422" in answers:

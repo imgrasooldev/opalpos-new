@@ -55,7 +55,7 @@ async def test_setup_lists(client: AsyncClient) -> None:
 
     # Deleting a parent category keeps its children (they move to the top level).
     gone = await client.delete(f"{API}/categories/{eliquids['id']}", headers=h)
-    assert gone.status_code == 204
+    assert gone.status_code == 200
     left = {c["name"]: c for c in (await client.get(f"{API}/categories", headers=h)).json()}
     assert left["Salt nic"]["parent_id"] is None
 
@@ -384,7 +384,7 @@ async def test_location_price_list(client: AsyncClient) -> None:
     assert (await prices(uptown["id"]))["Mango"] == ("19.99", "19.99")
 
     # Deleting the list sends the location back to normal prices.
-    assert (await client.delete(f"{API}/price-lists/{premium['id']}", headers=h)).status_code == 204
+    assert (await client.delete(f"{API}/price-lists/{premium['id']}", headers=h)).status_code == 200
     branches = {b["name"]: b for b in (await client.get(f"{API}/branches", headers=h)).json()}
     assert branches["Uptown"]["price_list_id"] is None
     # Clearing it again is fine.

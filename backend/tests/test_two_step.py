@@ -59,7 +59,7 @@ async def test_owner_two_step_login(client: AsyncClient) -> None:
         json={"password": REGISTER["password"], "code": codes[1]},
         headers=bearer(owner),
     )
-    assert off.status_code == 204
+    assert off.status_code == 200
     plain = await client.post(f"{API}/auth/login", json=login)
     assert plain.json()["access_token"]
 

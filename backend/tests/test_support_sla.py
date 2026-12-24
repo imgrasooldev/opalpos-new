@@ -78,5 +78,5 @@ async def test_canned_replies_for_support_team(client: AsyncClient) -> None:
         await client.post(REPLIES, headers=billing, json={"title": "x y", "body": "x y"})
     ).status_code == 403
 
-    assert (await client.delete(f"{REPLIES}/{reply_id}", headers=admin)).status_code == 204
+    assert (await client.delete(f"{REPLIES}/{reply_id}", headers=admin)).status_code == 200
     assert (await client.get(REPLIES, headers=admin)).json()["items"] == []

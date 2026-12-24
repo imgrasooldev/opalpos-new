@@ -54,7 +54,7 @@ async def test_hold_and_resume(client: AsyncClient) -> None:
     # Delete one; stock was never touched.
     again = await _call(client, "POST", cashier, "register/held", cart | {"name": " "}, 201, front)
     assert again["name"] is None
-    await _call(client, "DELETE", cashier, f"register/held/{again['id']}", code=204, device=front)
+    await _call(client, "DELETE", cashier, f"register/held/{again['id']}", code=200, device=front)
     assert await _call(client, "GET", cashier, "register/held", device=front) == []
     page = await _call(client, "GET", owner, f"inventory?branch_id={main['id']}")
     assert {r["variant_name"]: r["on_hand"] for r in page["items"]}["Mango"] == "10.000"

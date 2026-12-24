@@ -58,7 +58,7 @@ async def test_server_errors_are_saved_grouped_and_can_be_marked_fixed(client: A
     fixed = await client.post(
         f"/api/v1/admin/monitoring/errors/{group['fingerprint']}/fixed", headers=headers
     )
-    assert fixed.status_code == 204
+    assert fixed.status_code == 200
     assert (await client.get("/api/v1/admin/monitoring/errors", headers=headers)).json() == []
     shown = (await client.get("/api/v1/admin/monitoring/errors?include_fixed=true", headers=headers)).json()
     assert shown[0]["fixed"] is True

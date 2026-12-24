@@ -62,7 +62,7 @@ async def test_admin_fills_library_and_shop_adds_products(client: AsyncClient) -
 
     # Deleting from the library leaves the shop's copy.
     gone = await client.post(f"{LIB}/delete", json={"ids": [bar["id"]]}, headers=headers)
-    assert gone.status_code == 204
+    assert gone.status_code == 200
     assert (await _call(client, "GET", owner, "products"))["total"] == 2
 
 

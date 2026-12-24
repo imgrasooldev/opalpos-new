@@ -135,7 +135,7 @@ async def test_registers_drawer_and_time_clock(client: AsyncClient) -> None:
         owner,
         f"timecards/{open_card['id']}",
         {"clock_in": start.isoformat(), "clock_out": (start + timedelta(hours=2)).isoformat()},
-        204,
+        200,
     )
     await _call(
         client,
@@ -167,7 +167,7 @@ async def test_registers_drawer_and_time_clock(client: AsyncClient) -> None:
     await _call(client, "GET", cashier, "register", code=409, device=device)
     rows = await _call(client, "GET", owner, "registers")
     assert [(r["name"], r["paired"]) for r in rows] == [("Front", False), ("Side", True)]
-    await _call(client, "DELETE", owner, f"registers/{side['id']}", code=204)
+    await _call(client, "DELETE", owner, f"registers/{side['id']}", code=200)
 
 
 async def test_registers_stay_in_their_shop(client: AsyncClient) -> None:

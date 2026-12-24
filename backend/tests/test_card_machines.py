@@ -115,4 +115,4 @@ async def test_card_machine_payments(client: AsyncClient, monkeypatch: pytest.Mo
         200,
     )
     await _call(client, "POST", cashier, "register/card-payments", {"amount": "5"}, 503, device)
-    await _call(client, "DELETE", owner, f"card-terminals/{v['id']}", code=204)
+    await _call(client, "DELETE", owner, f"card-terminals/{v['id']}", code=200)

@@ -332,10 +332,10 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
     ).status_code == 409
     assert (
         await client.delete(f"/api/v1/team/users/{cashier['id']}", headers=bearer(owner))
-    ).status_code == 204
+    ).status_code == 200
     assert (
         await client.delete(f"/api/v1/team/roles/{roles['Cashier']['id']}", headers=bearer(owner))
-    ).status_code == 204
+    ).status_code == 200
 
 
 async def test_owner_is_protected_and_shops_are_separate(client: AsyncClient) -> None:

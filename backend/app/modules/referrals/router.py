@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query
 
 from app.core.errors import AppError
 from app.modules.admin.deps import BillingAdmin, CurrentAdmin
@@ -40,10 +40,9 @@ async def referral_settings(
     return await service.save_settings(session, admin, data)
 
 
-@router.post("/admin/referrals/{referral_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/admin/referrals/{referral_id}")
 async def referral_decide(
     referral_id: uuid.UUID, data: service.Decision, admin: BillingAdmin, session: SessionDep
-) -> Response:
+) -> None:
     """Give the reward now (before the first payment) or reject the referral."""
     await service.decide(session, admin, referral_id, data)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)

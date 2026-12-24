@@ -97,7 +97,7 @@ async def test_customers(client: AsyncClient) -> None:
         "changed"
     ] == 1
     # Deleting a group keeps its customers.
-    assert (await client.delete(f"{API}/customer-groups/{vip['id']}", headers=h)).status_code == 204
+    assert (await client.delete(f"{API}/customer-groups/{vip['id']}", headers=h)).status_code == 200
     assert (await client.get(f"{API}/customers/{ana['id']}", headers=h)).json()["group_ids"] == []
 
 
@@ -178,17 +178,17 @@ async def test_signup_form(client: AsyncClient) -> None:
     assert (await client.put(f"{API}/customers/signup-form", json={"enabled": True}, headers=h)).json()[
         "enabled"
     ]
-    assert (await client.post(f"{API}/stores/{slug}/join", json=form)).status_code == 204
+    assert (await client.post(f"{API}/stores/{slug}/join", json=form)).status_code == 200
     # Under 21: refused. Bots (hidden field filled) are quietly ignored.
     under = await client.post(
         f"{API}/stores/{slug}/join", json=form | {"birthday": teen, "phone": "7375550143"}
     )
     assert under.status_code == 422 and under.json()["error"]["code"] == "under_21"
     bot = await client.post(f"{API}/stores/{slug}/join", json=form | {"phone": "7375550144", "website": "x"})
-    assert bot.status_code == 204
+    assert bot.status_code == 200
     # Joining again doesn't change the name or tell anyone the number was already there.
     again = await client.post(f"{API}/stores/{slug}/join", json=form | {"first_name": "Someone else"})
-    assert again.status_code == 204
+    assert again.status_code == 200
 
     page = (await client.get(f"{API}/customers", headers=h)).json()
     assert [(r["name"], r["source"], r["sms_marketing"]) for r in page["items"]] == [("Dee", "signup", True)]

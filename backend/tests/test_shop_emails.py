@@ -72,7 +72,7 @@ async def test_admin_added_shop_gets_a_set_password_link(
     token = match.group(1)
 
     ok = await client.post("/api/v1/auth/password/set", json={"token": token, "password": "dana-own-pass"})
-    assert ok.status_code == 204, ok.text
+    assert ok.status_code == 200, ok.text
     login = await client.post(
         "/api/v1/auth/login", json={"login": "puff.palace", "password": "dana-own-pass"}
     )

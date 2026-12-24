@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Response, status
+from fastapi import APIRouter, Body, status
 
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.models import User
@@ -34,10 +34,9 @@ async def update_department(
     return await service.update_department(session, user, department_id, data)
 
 
-@router.delete("/departments/{department_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_department(department_id: uuid.UUID, user: EditBranch, session: SessionDep) -> Response:
+@router.delete("/departments/{department_id}")
+async def delete_department(department_id: uuid.UUID, user: EditBranch, session: SessionDep) -> None:
     await service.delete_department(session, user, department_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/team/users/{user_id}/transfer", response_model=MoveOut, status_code=status.HTTP_201_CREATED)
@@ -80,10 +79,9 @@ async def update_job(
     return await jobs.update_job(session, user, job_id, data)
 
 
-@router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_job(job_id: uuid.UUID, user: EditUsers, session: SessionDep) -> Response:
+@router.delete("/jobs/{job_id}")
+async def delete_job(job_id: uuid.UUID, user: EditUsers, session: SessionDep) -> None:
     await jobs.delete_job(session, user, job_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.put("/team/users/{user_id}/jobs", response_model=list[jobs.PersonJob])

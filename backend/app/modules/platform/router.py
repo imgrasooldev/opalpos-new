@@ -79,7 +79,7 @@ async def update_flag(
     return await service.update_flag(session, admin, flag_id, data)
 
 
-@router.delete("/admin/feature-flags/{flag_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["saas admin"])
+@router.delete("/admin/feature-flags/{flag_id}", tags=["saas admin"])
 async def delete_flag(flag_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> None:
     await service.delete_flag(session, admin, flag_id)
 

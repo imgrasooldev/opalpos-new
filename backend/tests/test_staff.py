@@ -111,7 +111,7 @@ async def test_departments_and_transfers(client: AsyncClient) -> None:
     # A department with people can't be deleted; an empty one can.
     await _call(client, "DELETE", owner, f"departments/{glass['id']}", code=409)
     spare = await _call(client, "POST", owner, "departments", {"branch_id": main["id"], "name": "Spare"}, 201)
-    await _call(client, "DELETE", owner, f"departments/{spare['id']}", code=204)
+    await _call(client, "DELETE", owner, f"departments/{spare['id']}", code=200)
 
     # Scheduled: back to Main next week, keeping Uptown access. One waiting transfer at a time.
     later = str(date.today() + timedelta(days=7))

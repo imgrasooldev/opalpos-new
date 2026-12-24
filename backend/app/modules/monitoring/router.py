@@ -35,7 +35,7 @@ async def error_detail(fingerprint: Fingerprint, _: SupportAdmin, session: Sessi
     return await service.error_detail(session, fingerprint)
 
 
-@router.post("/errors/{fingerprint}/fixed", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/errors/{fingerprint}/fixed")
 async def mark_fixed(fingerprint: Fingerprint, admin: SupportAdmin, session: SessionDep) -> None:
     """Hide this error until it happens again."""
     await service.mark_fixed(session, admin, fingerprint)

@@ -151,7 +151,7 @@ async def test_offers_on_a_sale(client: AsyncClient) -> None:
     assert off["status"] == "off"
     q = await _call(client, "POST", cashier, "register/quote", cart, device=front)
     assert q["total"] == "60.00"
-    await _call(client, "DELETE", owner, f"offers/{made['id']}", code=204)
+    await _call(client, "DELETE", owner, f"offers/{made['id']}", code=200)
     assert await _call(client, "GET", owner, "offers") == []
     kept = await _call(client, "GET", owner, f"sales/{sale['id']}")
     assert kept["offers"] == [{"name": "2 for $30", "amount": "10.00"}]

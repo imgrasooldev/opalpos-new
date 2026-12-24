@@ -9,6 +9,7 @@ from app.main import app
 from tests.test_auth import REGISTER
 
 API = "/api/v1"
+KEYS = ["success", "data", "error", "meta"]
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ async def plain() -> AsyncIterator[AsyncClient]:
 
 async def owner(plain: AsyncClient) -> dict[str, str]:
     body = (await plain.post(f"{API}/auth/register", json=REGISTER)).json()
-    assert body["success"] is True and "meta" not in body
+    assert body["success"] is True and body["error"] is None and body["meta"] is None
     return {"Authorization": f"Bearer {body['data']['access_token']}"}
 
 
@@ -34,7 +35,7 @@ async def test_good_answers_have_success_and_data(plain: AsyncClient) -> None:
     )
     code = register.json()["data"]["pair_code"]
     device = (await plain.post(f"{API}/registers/activate", json={"code": code})).json()
-    assert device["success"] is True and set(device) == {"success", "data"}
+    assert device["success"] is True and list(device) == KEYS
     assert device["data"]["device_token"] and device["data"]["register_name"] == "Front"
 
 
@@ -42,7 +43,8 @@ async def test_a_list_with_pages_has_its_rows_in_data_and_the_rest_in_meta(plain
     headers = await owner(plain)
     for path in ("customers", "products", "sales", "drawers"):
         body = (await plain.get(f"{API}/{path}?page_size=10", headers=headers)).json()
-        assert body["success"] is True and body["data"] == [], path
+        assert list(body) == KEYS and body["success"] is True and body["error"] is None, path
+        assert body["data"] == [], path
         assert {k: body["meta"][k] for k in ("total", "page", "page_size", "pages")} == {
             "total": 0,
             "page": 1,
@@ -62,19 +64,22 @@ async def test_every_error_has_success_false_a_code_and_a_message(plain: AsyncCl
     ]
     for answer, status, code in cases:
         body = answer.json()
-        assert set(body) == {"success", "error"} and body["success"] is False
+        assert list(body) == KEYS and body["success"] is False
+        assert body["data"] is None and body["meta"] is None
         assert body["error"]["code"] and body["error"]["message"]
+        assert isinstance(body["error"]["details"], list)
         if code:
             assert (answer.status_code, body["error"]["code"]) == (status, code)
     assert cases[2][0].json()["error"]["details"] == [{"field": "code", "message": "Field required"}]
 
 
-async def test_files_and_empty_answers_are_not_wrapped(plain: AsyncClient) -> None:
+async def test_nothing_to_give_is_null_and_files_are_not_wrapped(plain: AsyncClient) -> None:
     headers = await owner(plain)
     export = await plain.get(f"{API}/products/export", headers=headers)
     assert "text/csv" in export.headers["content-type"] and "success" not in export.text
     out = await plain.post(f"{API}/auth/logout", json={"refresh_token": "x" * 40})
-    assert out.status_code == 204 and out.content == b""
+    assert out.status_code == 200
+    assert out.json() == {"success": True, "data": None, "error": None, "meta": None}
 
 
 async def test_the_api_docs_show_the_same_shapes(plain: AsyncClient) -> None:
@@ -87,12 +92,16 @@ async def test_the_api_docs_show_the_same_shapes(plain: AsyncClient) -> None:
                 if content:
                     schema = content["schema"]
                     if status.startswith("2"):
-                        assert "data" in schema["properties"], f"{method} {path}"
+                        assert list(schema["properties"]) == KEYS, f"{method} {path}"
                     else:
                         assert schema == {"$ref": "#/components/schemas/ErrorResponse"}, f"{method} {path}"
     customers = spec["paths"][f"{API}/customers"]["get"]["responses"]
     page = customers["200"]["content"]["application/json"]["schema"]["properties"]
     assert page["data"]["type"] == "array" and "total" in page["meta"]["properties"]
     assert "401" in customers
+    logout = spec["paths"][f"{API}/auth/logout"]["post"]["responses"]["200"]["content"]
+    assert logout["application/json"]["schema"]["properties"]["data"] == {"type": "null"}
+    export = spec["paths"][f"{API}/products/export"]["get"]["responses"]["200"]["content"]
+    assert "application/octet-stream" in export
     activate = spec["components"]["schemas"]["ActivateIn"]
     assert "store" not in activate["examples"][0] and "store" in activate["properties"]

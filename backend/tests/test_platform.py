@@ -124,7 +124,7 @@ async def test_feature_flags_for_everyone_nobody_or_selected_shops(client: Async
     await client.patch(f"{FLAGS}/{flag['id']}", headers=admin, json={"rollout": "nobody"})
     assert (await client.get("/api/v1/features", headers=first)).json() == {"features": []}
 
-    assert (await client.delete(f"{FLAGS}/{flag['id']}", headers=admin)).status_code == 204
+    assert (await client.delete(f"{FLAGS}/{flag['id']}", headers=admin)).status_code == 200
     assert (await client.get(FLAGS, headers=admin)).json() == []
 
 

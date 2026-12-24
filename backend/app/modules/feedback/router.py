@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Query, Request, status
 
 from app.modules.admin.deps import CurrentAdmin, SuperAdmin, SupportAdmin
 from app.modules.auth.deps import CurrentUser, SessionDep
@@ -21,11 +21,10 @@ async def whats_new(user: CurrentUser, session: SessionDep) -> service.WhatsNew:
     return await service.whats_new(session, user)
 
 
-@router.post("/whats-new/seen", status_code=status.HTTP_204_NO_CONTENT)
-async def whats_new_seen(user: CurrentUser, session: SessionDep, request: Request) -> Response:
+@router.post("/whats-new/seen")
+async def whats_new_seen(user: CurrentUser, session: SessionDep, request: Request) -> None:
     if not _admin_view(request):  # an admin looking around doesn't clear the owner's dot
         await service.mark_seen(session, user)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/nps", response_model=service.NpsAsk)
@@ -33,12 +32,9 @@ async def nps_ask(user: CurrentUser, session: SessionDep, request: Request) -> s
     return service.NpsAsk(ask=await service.should_ask(session, user, _admin_view(request)))
 
 
-@router.post("/nps", status_code=status.HTTP_204_NO_CONTENT)
-async def nps_answer(
-    data: service.NpsIn, user: CurrentUser, session: SessionDep, request: Request
-) -> Response:
+@router.post("/nps")
+async def nps_answer(data: service.NpsIn, user: CurrentUser, session: SessionDep, request: Request) -> None:
     await service.answer(session, user, data, _admin_view(request))
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ---- admin ----
@@ -62,10 +58,9 @@ async def changelog_edit(
     return await service.update_entry(session, admin, entry_id, data)
 
 
-@router.delete("/admin/changelog/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def changelog_delete(entry_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> Response:
+@router.delete("/admin/changelog/{entry_id}")
+async def changelog_delete(entry_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> None:
     await service.delete_entry(session, admin, entry_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/admin/nps", response_model=service.NpsPage)

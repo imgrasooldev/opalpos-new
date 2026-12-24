@@ -32,7 +32,7 @@ async def update_terminal(
     return await service.update_terminal(session, user, terminal_id, data)
 
 
-@router.delete("/card-terminals/{terminal_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/card-terminals/{terminal_id}")
 async def delete_terminal(terminal_id: uuid.UUID, user: Edit, session: SessionDep) -> None:
     await service.delete_terminal(session, user, terminal_id)
 

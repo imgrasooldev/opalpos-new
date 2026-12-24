@@ -96,7 +96,7 @@ async def unpair(register_id: uuid.UUID, user: Edit, session: SessionDep) -> Reg
     return await service.unpair(session, user, register_id)
 
 
-@router.delete("/registers/{register_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/registers/{register_id}")
 async def delete_register(register_id: uuid.UUID, user: Edit, session: SessionDep) -> None:
     await service.delete_register(session, user, register_id)
 
@@ -219,13 +219,13 @@ async def list_timecards(
     )
 
 
-@router.put("/timecards/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.put("/timecards/{entry_id}")
 async def update_timecard(
     entry_id: uuid.UUID, data: TimeEntryUpdate, user: FixTimecards, session: SessionDep
 ) -> None:
     await service.update_time_entry(session, user, entry_id, data)
 
 
-@router.delete("/timecards/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/timecards/{entry_id}")
 async def delete_timecard(entry_id: uuid.UUID, user: FixTimecards, session: SessionDep) -> None:
     await service.delete_time_entry(session, user, entry_id)

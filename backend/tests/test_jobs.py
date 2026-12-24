@@ -92,4 +92,4 @@ async def test_jobs_rates_and_clock_in(client: AsyncClient) -> None:
 
     # A job with shifts can't be deleted (turn it off); an unused one can.
     await _call(client, "DELETE", owner, f"jobs/{lead['id']}", code=409)
-    await _call(client, "DELETE", owner, f"jobs/{stock['id']}", code=204)
+    await _call(client, "DELETE", owner, f"jobs/{stock['id']}", code=200)

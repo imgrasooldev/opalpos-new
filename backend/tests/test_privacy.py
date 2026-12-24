@@ -42,7 +42,7 @@ async def test_customer_download_and_delete(client: AsyncClient) -> None:
     assert body["customer"]["email"] == "maria@gmail.com" and body["shop"] == "Test Mart"
 
     gone = await client.post(f"{API}/customers/{customer['id']}/privacy-delete", headers=h)
-    assert gone.status_code == 204
+    assert gone.status_code == 200
     assert (await client.get(f"{API}/customers/{customer['id']}", headers=h)).status_code == 404
 
     log = (await client.get(f"{API}/privacy-requests", headers=h)).json()

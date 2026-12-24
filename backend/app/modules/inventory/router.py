@@ -268,12 +268,12 @@ async def expiring(
     )
 
 
-@router.patch("/lots/{lot_id}", status_code=204)
+@router.patch("/lots/{lot_id}")
 async def edit_lot(lot_id: uuid.UUID, data: LotEdit, user: WriteOffStock, session: SessionDep) -> None:
     await expiry.edit_lot(session, user, lot_id, data)
 
 
-@router.post("/lots/{lot_id}/write-off", status_code=204)
+@router.post("/lots/{lot_id}/write-off")
 async def write_off(lot_id: uuid.UUID, data: WriteOff, user: WriteOffStock, session: SessionDep) -> None:
     """Take what is left of the batch off stock (reason: expired)."""
     await expiry.write_off(session, user, lot_id, data.note)

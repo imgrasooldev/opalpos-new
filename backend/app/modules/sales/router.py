@@ -67,7 +67,7 @@ async def resume(
     return await held.resume(session, user, token, held_id)
 
 
-@router.delete("/register/held/{held_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/register/held/{held_id}")
 async def delete_held(
     held_id: uuid.UUID, user: CurrentUser, session: SessionDep, token: DeviceToken = None
 ) -> None:
@@ -115,7 +115,7 @@ async def get_sale(sale_id: uuid.UUID, user: CurrentUser, session: SessionDep) -
     return await service.get_sale(session, user, sale_id)
 
 
-@router.post("/sales/{sale_id}/email", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/sales/{sale_id}/email")
 async def email_receipt(
     sale_id: uuid.UUID, data: EmailReceipt, user: CurrentUser, session: SessionDep
 ) -> None:

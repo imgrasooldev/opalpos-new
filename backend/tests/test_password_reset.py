@@ -39,7 +39,7 @@ async def test_reset_with_emailed_code(client: AsyncClient, outbox: list[dict[st
     code = code_in(outbox[0])
 
     reset = await client.post(RESET, json={"login": "owner.one", "code": code, "password": "brand-new-pass"})
-    assert reset.status_code == 204, reset.text
+    assert reset.status_code == 200, reset.text
 
     login = await client.post("/api/v1/auth/login", json={"login": "owner.one", "password": "brand-new-pass"})
     assert login.status_code == 200
@@ -90,4 +90,4 @@ async def test_new_code_replaces_old_one(client: AsyncClient, outbox: list[dict[
         )
         assert old.status_code == 400
     new = await client.post(RESET, json={"login": "owner.one", "code": second, "password": "brand-new-pass"})
-    assert new.status_code == 204
+    assert new.status_code == 200

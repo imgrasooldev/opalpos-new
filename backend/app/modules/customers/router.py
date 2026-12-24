@@ -50,7 +50,7 @@ async def update_group(group_id: uuid.UUID, data: GroupIn, user: Edit, session: 
     return await service.save_group(session, user, data, group_id)
 
 
-@router.delete("/customer-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/customer-groups/{group_id}")
 async def delete_group(group_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     """Customers stay; they just leave the group."""
     await service.delete_group(session, user, group_id)
@@ -150,7 +150,7 @@ async def update_customer(
     return await service.update_customer(session, user, customer_id, data)
 
 
-@router.delete("/customers/{customer_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/customers/{customer_id}")
 async def delete_customer(customer_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.get_customer(session, user, customer_id)
     await service.delete_customers(session, user, [customer_id])

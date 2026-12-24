@@ -106,7 +106,7 @@ async def import_file(data: LibraryImport, admin: SupportAdmin, session: Session
     return result
 
 
-@admin_router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
+@admin_router.post("/delete")
 async def delete(data: LibraryDelete, admin: SupportAdmin, session: SessionDep) -> None:
     """Shops that already added them keep their copies."""
     count = await service.delete_products(session, data.ids)

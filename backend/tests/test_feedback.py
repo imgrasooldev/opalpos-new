@@ -47,10 +47,10 @@ async def test_whats_new_notes_and_the_dot(client: AsyncClient) -> None:
     news = (await client.get(f"{API}/whats-new", headers=owner)).json()
     assert news["unread"] == 1 and news["items"][0]["title"] == "Gift cards"
 
-    assert (await client.post(f"{API}/whats-new/seen", headers=owner)).status_code == 204
+    assert (await client.post(f"{API}/whats-new/seen", headers=owner)).status_code == 200
     assert (await client.get(f"{API}/whats-new", headers=owner)).json()["unread"] == 0
 
-    assert (await client.delete(f"{API}/admin/changelog/{entry['id']}", headers=admin)).status_code == 204
+    assert (await client.delete(f"{API}/admin/changelog/{entry['id']}", headers=admin)).status_code == 200
     assert (await client.get(f"{API}/admin/changelog", headers=admin)).json() == []
     log = (await client.get(f"{API}/admin/audit-log", headers=admin)).json()
     assert {"drafted_note", "published_note", "deleted_note"} <= {e["action"] for e in log["items"]}
@@ -84,7 +84,7 @@ async def test_nps_asks_owners_after_30_days_then_every_90(client: AsyncClient) 
     bad = await client.post(f"{API}/nps", headers=owner, json={"score": 11})
     assert bad.status_code == 422
     sent = await client.post(f"{API}/nps", headers=owner, json={"score": 4, "comment": "Reports are slow"})
-    assert sent.status_code == 204
+    assert sent.status_code == 200
     assert (await client.get(f"{API}/nps", headers=owner)).json() == {"ask": False}
     bell = (await client.get(f"{API}/admin/notifications", headers=admin)).json()
     assert any("Low survey score (4/10)" in n["title"] for n in bell["items"])

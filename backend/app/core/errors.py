@@ -1,4 +1,4 @@
-"""One shape for every API error: {"success": false, "error": {"code": ..., "message": ...}}."""
+"""One shape for every API error (see app.core.responses for all of them)."""
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -18,7 +18,8 @@ HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
 
 
 def error_body(code: str, message: str, **extra: object) -> dict[str, object]:
-    return {"success": False, "error": {"code": code, "message": message, **extra}}
+    error = {"code": code, "message": message, "details": [], **extra}
+    return {"success": False, "data": None, "error": error, "meta": None}
 
 
 def _error(status_code: int, code: str, message: str, **extra: object) -> JSONResponse:

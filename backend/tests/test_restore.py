@@ -30,7 +30,7 @@ async def test_restore_a_deleted_shop(client: AsyncClient) -> None:
         "/api/v1/auth/login", json={"login": me["username"], "password": "secret-pass-1"}
     )
     assert before.status_code == 200
-    assert (await client.delete(f"/api/v1/admin/businesses/{business_id}", headers=admin)).status_code == 204
+    assert (await client.delete(f"/api/v1/admin/businesses/{business_id}", headers=admin)).status_code == 200
     report = (await client.post(CHECK, content=backup, headers={**admin, **ZIP})).json()
     assert report["ok"] is True, report
     assert report["people"] == 1 and any("Forgot password" in w for w in report["warnings"])

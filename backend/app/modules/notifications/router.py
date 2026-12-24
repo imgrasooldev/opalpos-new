@@ -17,12 +17,12 @@ async def my_notifications(user: CurrentUser, session: SessionDep) -> Inbox:
     return await service.inbox(session, user_id=user.id)
 
 
-@router.post("/notifications/read-all", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/notifications/read-all")
 async def read_all(user: CurrentUser, session: SessionDep) -> None:
     await service.mark_read(session, None, user_id=user.id)
 
 
-@router.post("/notifications/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/notifications/{notification_id}/read")
 async def read_one(notification_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> None:
     await service.mark_read(session, notification_id, user_id=user.id)
 
@@ -32,12 +32,12 @@ async def admin_notifications(admin: CurrentAdmin, session: SessionDep) -> Inbox
     return await service.inbox(session, admin_id=admin.id)
 
 
-@router.post("/admin/notifications/read-all", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/admin/notifications/read-all")
 async def admin_read_all(admin: CurrentAdmin, session: SessionDep) -> None:
     await service.mark_read(session, None, admin_id=admin.id)
 
 
-@router.post("/admin/notifications/{notification_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/admin/notifications/{notification_id}/read")
 async def admin_read_one(notification_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> None:
     await service.mark_read(session, notification_id, admin_id=admin.id)
 

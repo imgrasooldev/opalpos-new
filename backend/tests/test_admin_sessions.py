@@ -42,7 +42,7 @@ async def test_sessions_list_and_sign_out(client: AsyncClient) -> None:
     assert (await client.get("/api/v1/admin/security/sessions", headers=helper)).status_code == 403
     assert (
         await client.delete(f"/api/v1/admin/security/sessions/{theirs['id']}", headers=first)
-    ).status_code == 204
+    ).status_code == 200
     assert (await client.get("/api/v1/admin/auth/me", headers=helper)).status_code == 401
 
 
@@ -133,6 +133,6 @@ async def test_working_keeps_the_admin_signed_in(client: AsyncClient) -> None:
 
     # A signed-out browser can't come back.
     await signed_in_since(1)
-    assert (await client.post("/api/v1/admin/auth/logout", headers=newer)).status_code == 204
+    assert (await client.post("/api/v1/admin/auth/logout", headers=newer)).status_code == 200
     assert (await client.post(url, headers=headers)).status_code == 401
     assert (await client.post(url)).status_code == 401

@@ -90,7 +90,7 @@ async def test_two_step_login_flow(client: AsyncClient) -> None:
         json={"password": ADMIN_PASSWORD, "code": totp.now()},
         headers=headers,
     )
-    assert off.status_code == 204
+    assert off.status_code == 200
     plain = (await client.post(LOGIN, json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})).json()
     assert plain["access_token"]
 

@@ -69,7 +69,7 @@ class OpalClient(AsyncClient):
         if response.headers.get("content-type") == "application/json" and response.content:
             body = response.json()
             if isinstance(body, dict) and body.get("success") is True and "data" in body:
-                data = {"items": body["data"], **body["meta"]} if "meta" in body else body["data"]
+                data = {"items": body["data"], **body["meta"]} if body["meta"] else body["data"]
                 response._content = json.dumps(data).encode()
         return response
 

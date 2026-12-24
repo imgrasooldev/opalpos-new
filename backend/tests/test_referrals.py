@@ -87,13 +87,13 @@ async def test_admin_settings_reward_now_and_reject(client: AsyncClient) -> None
     ok = await client.post(
         f"/api/v1/admin/referrals/{by_name['Smoke Hub']}", headers=admin, json={"action": "reward"}
     )
-    assert ok.status_code == 204
+    assert ok.status_code == 200
     no = await client.post(
         f"/api/v1/admin/referrals/{by_name['Vape Corner']}",
         headers=admin,
         json={"action": "reject", "note": "Same owner"},
     )
-    assert no.status_code == 204
+    assert no.status_code == 200
     assert await credit(client, owner) == 2500
     page = (await client.get("/api/v1/referrals", headers=owner)).json()
     assert page["signed_up"] == 1 and page["reward_cents"] == 2500  # rejected ones are hidden

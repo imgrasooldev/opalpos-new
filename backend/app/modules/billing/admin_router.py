@@ -86,7 +86,7 @@ async def record_payment(data: PaymentCreate, admin: BillingAdmin, session: Sess
     return await invoices.record_payment(session, admin, data)
 
 
-@router.delete("/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/payments/{payment_id}")
 async def delete_payment(payment_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> None:
     """Undo a payment recorded by mistake (super admins only)."""
     await invoices.delete_payment(session, admin, payment_id)

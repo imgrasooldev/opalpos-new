@@ -165,7 +165,7 @@ async def test_quick_items(client: AsyncClient) -> None:
     there = await _call(client, "GET", owner, "register/quick-items", device=other)
     assert "Ashtray" not in [i["product_name"] for i in here]
     assert "Ashtray" in [i["product_name"] for i in there]
-    await _call(client, "DELETE", owner, f"products/{ashtray['id']}", code=204)
+    await _call(client, "DELETE", owner, f"products/{ashtray['id']}", code=200)
 
     # Given back: not a best seller. Switched off: not shown.
     back = {
@@ -175,6 +175,6 @@ async def test_quick_items(client: AsyncClient) -> None:
     await _call(client, "POST", owner, f"register/sales/{sold['id']}/return", back, 201, front)
     again = await _call(client, "GET", owner, "register/quick-items", device=front)
     assert again[0]["variant_name"] != "Mint"
-    await _call(client, "DELETE", owner, f"products/{lighter['id']}", code=204)
+    await _call(client, "DELETE", owner, f"products/{lighter['id']}", code=200)
     left = await _call(client, "GET", owner, "register/quick-items", device=front)
     assert [i["product_name"] for i in left] == ["Geek Bar"]

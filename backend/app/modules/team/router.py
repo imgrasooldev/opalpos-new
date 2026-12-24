@@ -69,7 +69,7 @@ async def update_role(role_id: uuid.UUID, data: RoleUpdate, user: EditRole, sess
     return next(r for r in await service.list_roles(session, user) if r.id == role_id)
 
 
-@router.delete("/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/roles/{role_id}")
 async def delete_role(role_id: uuid.UUID, user: DeleteRole, session: SessionDep) -> None:
     await service.delete_role(session, user, role_id)
 
@@ -109,6 +109,6 @@ async def reset_two_step(user_id: uuid.UUID, user: EditUser, session: SessionDep
     return await service.reset_two_step(session, user, user_id)
 
 
-@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/users/{user_id}")
 async def delete_user(user_id: uuid.UUID, user: DeleteUser, session: SessionDep) -> None:
     await service.delete_user(session, user, user_id)

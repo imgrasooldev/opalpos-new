@@ -100,7 +100,7 @@ async def test_admin_forgot_and_reset_password(client: AsyncClient, outbox: list
         "/api/v1/admin/auth/password/reset",
         json={"email": ADMIN_EMAIL, "code": code, "password": "new-admin-pass"},
     )
-    assert ok.status_code == 204, ok.text
+    assert ok.status_code == 200, ok.text
     assert (await client.get("/api/v1/admin/auth/me", headers=old)).status_code == 401  # signed out
     assert (
         await client.post(ADMIN_LOGIN, json={"email": ADMIN_EMAIL, "password": "new-admin-pass"})
@@ -121,7 +121,7 @@ async def test_shop_reset_ends_open_sessions(client: AsyncClient, outbox: list[d
     reset = await client.post(
         "/api/v1/auth/password/reset", json={"login": "owner.one", "code": code, "password": "brand-new-pass"}
     )
-    assert reset.status_code == 204
+    assert reset.status_code == 200
     assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 401
 
 

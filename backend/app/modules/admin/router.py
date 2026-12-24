@@ -119,7 +119,7 @@ async def forgot_password(
     return MessageOut(message="If this is an admin email, we sent a code to it.")
 
 
-@router.post("/auth/password/reset", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/auth/password/reset")
 async def reset_password(data: AdminResetRequest, session: SessionDep) -> None:
     """New password with the emailed code. Every browser is signed out; two-step login stays on."""
     await account.reset_password(session, data.email, data.code, data.password)
@@ -177,12 +177,12 @@ async def my_sessions(
     return await security.open_sessions(session, admin.id, getattr(request.state, "admin_session_id", None))
 
 
-@router.delete("/auth/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/auth/sessions/{session_id}")
 async def end_my_session(session_id: uuid.UUID, admin: CurrentAdmin, session: SessionDep) -> None:
     await security.end_session(session, admin, session_id)
 
 
-@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/auth/logout")
 async def logout(admin: CurrentAdmin, session: SessionDep, request: Request) -> None:
     """Ends this browser's session, so its token stops working even if it was copied."""
     current = getattr(request.state, "admin_session_id", None)
@@ -216,7 +216,7 @@ async def all_sessions(_: SuperAdmin, session: SessionDep, request: Request) -> 
     return await security.open_sessions(session, None, getattr(request.state, "admin_session_id", None))
 
 
-@router.delete("/security/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/security/sessions/{session_id}")
 async def end_any_session(session_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> None:
     await security.end_session(session, admin, session_id, any_admin=True)
 
@@ -337,7 +337,7 @@ async def enable_two_step(data: CodeRequest, admin: CurrentAdmin, session: Sessi
     return RecoveryCodesOut(codes=await account.enable_totp(session, admin, data.code))
 
 
-@router.post("/auth/2fa/disable", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/auth/2fa/disable")
 async def disable_two_step(data: TotpDisable, admin: CurrentAdmin, session: SessionDep) -> None:
     await account.disable_totp(session, admin, data.password, data.code)
 
@@ -661,7 +661,7 @@ async def cancel_deletion(business_id: uuid.UUID, admin: SuperAdmin, session: Se
     return await service.cancel_deletion(session, admin, business_id)
 
 
-@router.delete("/businesses/{business_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/businesses/{business_id}")
 async def delete_business(business_id: uuid.UUID, admin: SuperAdmin, session: SessionDep) -> None:
     await service.delete_business(session, admin, business_id)
 
@@ -673,7 +673,7 @@ async def update_owner(
     return await service.update_owner(session, admin, business_id, data)
 
 
-@router.post("/businesses/{business_id}/owner/password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/businesses/{business_id}/owner/password")
 async def reset_owner_password(
     business_id: uuid.UUID, data: PasswordReset, admin: SupportAdmin, session: SessionDep
 ) -> None:
@@ -681,7 +681,7 @@ async def reset_owner_password(
     await service.reset_owner_password(session, admin, business_id, data.password)
 
 
-@router.post("/businesses/{business_id}/owner/two-step/reset", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/businesses/{business_id}/owner/two-step/reset")
 async def reset_owner_two_step(business_id: uuid.UUID, admin: SupportAdmin, session: SessionDep) -> None:
     """Turn off the owner's two-step login (lost phone and recovery codes). After checking who they are."""
     await service.reset_owner_two_step(session, admin, business_id)

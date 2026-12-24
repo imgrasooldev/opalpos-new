@@ -109,7 +109,7 @@ async def test_payment_marks_invoice_paid_and_shop_active(client: AsyncClient) -
     assert overview["collected_by_month"][-1]["cents"] == 5000
 
     # Undo the last payment: the invoice is open again.
-    assert (await client.delete(f"{BILLING}/payments/{rest.json()['id']}", headers=admin)).status_code == 204
+    assert (await client.delete(f"{BILLING}/payments/{rest.json()['id']}", headers=admin)).status_code == 200
     reopened = (await client.get(f"{BILLING}/invoices", headers=admin, params={"status": "open"})).json()
     assert reopened["items"][0]["paid_cents"] == 2000
 

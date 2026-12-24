@@ -214,4 +214,4 @@ async def test_taxes(client: AsyncClient) -> None:
     ).status_code == 404
     assert (
         await client.delete(f"/api/v1/taxes/{excise.json()['id']}", headers=bearer(owner))
-    ).status_code == 204
+    ).status_code == 200

@@ -60,7 +60,7 @@ async def update_category(
     return await service.save_category(session, user, data, item_id)
 
 
-@router.delete("/categories/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/categories/{item_id}")
 async def delete_category(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_row(session, user, Category, item_id)
 
@@ -80,7 +80,7 @@ async def update_brand(item_id: uuid.UUID, data: BrandIn, user: Edit, session: S
     return await service.save_brand(session, user, data, item_id)
 
 
-@router.delete("/brands/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/brands/{item_id}")
 async def delete_brand(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_row(session, user, Brand, item_id)
 
@@ -100,7 +100,7 @@ async def update_unit(item_id: uuid.UUID, data: UnitIn, user: Edit, session: Ses
     return await service.save_unit(session, user, data, item_id)
 
 
-@router.delete("/units/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/units/{item_id}")
 async def delete_unit(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_row(session, user, Unit, item_id)
 
@@ -120,7 +120,7 @@ async def update_option(item_id: uuid.UUID, data: OptionIn, user: Edit, session:
     return await service.save_option(session, user, data, item_id)
 
 
-@router.delete("/item-options/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/item-options/{item_id}")
 async def delete_option(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_row(session, user, ItemOption, item_id)
 
@@ -142,7 +142,7 @@ async def update_price_list(
     return await service.save_price_list(session, user, data, item_id)
 
 
-@router.delete("/price-lists/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/price-lists/{item_id}")
 async def delete_price_list(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_row(session, user, PriceList, item_id)
 
@@ -229,7 +229,7 @@ async def update_product(
     return await service.update_product(session, user, product_id, data)
 
 
-@router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/products/{product_id}")
 async def delete_product(product_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_product(session, user, product_id)
 

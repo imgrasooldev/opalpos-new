@@ -32,6 +32,6 @@ async def update_offer(offer_id: uuid.UUID, data: OfferIn, user: Edit, session: 
     return await service.save_offer(session, user, data, offer_id)
 
 
-@router.delete("/{offer_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{offer_id}")
 async def delete_offer(offer_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
     await service.delete_offer(session, user, offer_id)

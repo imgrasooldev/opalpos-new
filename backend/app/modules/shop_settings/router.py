@@ -51,7 +51,7 @@ async def update_tax(
     return await service.update_tax(session, user, tax_id, data)
 
 
-@router.delete("/taxes/{tax_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/taxes/{tax_id}")
 async def delete_tax(tax_id: uuid.UUID, user: EditSettings, session: SessionDep) -> None:
     """Needs settings.edit."""
     await service.delete_tax(session, user, tax_id)

@@ -37,7 +37,7 @@ async def test_admins_hear_about_new_shops_and_can_mark_read(client: AsyncClient
     assert item["link"].startswith("/admin/businesses/")
 
     read = await client.post(f"/api/v1/admin/notifications/{item['id']}/read", headers=admin)
-    assert read.status_code == 204
+    assert read.status_code == 200
     assert (await client.get("/api/v1/admin/notifications", headers=admin)).json()["unread"] == 0
 
 
@@ -73,7 +73,7 @@ async def test_ended_trial_tells_owner_and_billing_admins(client: AsyncClient, m
     inbox = (await client.get("/api/v1/notifications", headers=headers)).json()
     assert inbox["items"][0]["kind"] == "trial_ended"
     assert ("owner@example.com", "Your free trial has ended") in sent
-    assert (await client.post("/api/v1/notifications/read-all", headers=headers)).status_code == 204
+    assert (await client.post("/api/v1/notifications/read-all", headers=headers)).status_code == 200
 
     kinds = [
         n["kind"] for n in (await client.get("/api/v1/admin/notifications", headers=admin)).json()["items"]

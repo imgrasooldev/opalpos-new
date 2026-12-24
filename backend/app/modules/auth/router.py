@@ -112,7 +112,7 @@ async def two_step_enable(
     return RecoveryCodes(codes=await two_step.enable(session, me, data.code))
 
 
-@router.post("/two-step/disable", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/two-step/disable")
 async def two_step_disable(
     data: TwoStepOff, user: CurrentUser, session: SessionDep, request: Request
 ) -> None:
@@ -134,7 +134,7 @@ async def refresh(data: RefreshRequest, session: SessionDep) -> TokenResponse:
     return await service.refresh(session, data.refresh_token)
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/logout")
 async def logout(data: RefreshRequest, session: SessionDep) -> None:
     await service.logout(session, data.refresh_token)
 
@@ -154,13 +154,13 @@ async def forgot_password(
     return MessageOut(message="If this account has an email, we sent a code to it.")
 
 
-@router.post("/password/reset", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/password/reset")
 async def reset_password(data: ResetPasswordRequest, session: SessionDep) -> None:
     """Set a new password with the emailed code. Every device is signed out."""
     await service.reset_password(session, data.login, data.code, data.password)
 
 
-@router.post("/password/set", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/password/set")
 async def set_password(data: SetPasswordRequest, session: SessionDep) -> None:
     """Set a password with the one-time link from the invite email (shops a SaaS admin added)."""
     await service.set_password_with_link(session, data.token, data.password)

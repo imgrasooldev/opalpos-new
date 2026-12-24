@@ -71,9 +71,9 @@ async def test_expiry_batches(client: AsyncClient) -> None:
         owner,
         f"inventory/lots/{lot['id']}",
         {"expires_on": lot["expires_on"], "lot_code": "A1-x"},
-        204,
+        200,
     )
-    await _call(client, "POST", owner, f"inventory/lots/{lot['id']}/write-off", {"note": "Binned"}, 204)
+    await _call(client, "POST", owner, f"inventory/lots/{lot['id']}/write-off", {"note": "Binned"}, 200)
     await _call(client, "POST", owner, f"inventory/lots/{lot['id']}/write-off", {}, 409)
     stock = await _call(client, "GET", owner, "inventory")
     assert _at(stock, mango, uptown) == 0

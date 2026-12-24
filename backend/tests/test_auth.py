@@ -203,7 +203,7 @@ async def test_logout_with_a_token_just_replaced_ends_the_new_session(client: As
     old = (await register(client))["refresh_token"]
     new = (await refresh(client, old)).json()["refresh_token"]
 
-    assert (await client.post("/api/v1/auth/logout", json={"refresh_token": old})).status_code == 204
+    assert (await client.post("/api/v1/auth/logout", json={"refresh_token": old})).status_code == 200
 
     assert (await refresh(client, new)).status_code == 401
     assert await open_tokens() == 0
@@ -212,7 +212,7 @@ async def test_logout_with_a_token_just_replaced_ends_the_new_session(client: As
 async def test_logout_revokes_refresh_token(client: AsyncClient) -> None:
     tokens = await register(client)
     response = await client.post("/api/v1/auth/logout", json={"refresh_token": tokens["refresh_token"]})
-    assert response.status_code == 204
+    assert response.status_code == 200
     again = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert again.status_code == 401
 

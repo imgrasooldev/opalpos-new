@@ -81,7 +81,7 @@ async def test_reset_password_signs_owner_out(client: AsyncClient) -> None:
     reset = await client.post(
         f"{API}/{business_id}/owner/password", json={"password": "New-Pass-2026"}, headers=headers
     )
-    assert reset.status_code == 204
+    assert reset.status_code == 200
 
     old = await client.post(
         "/api/v1/auth/login", json={"login": "owner.one", "password": REGISTER["password"]}
@@ -146,7 +146,7 @@ async def test_cannot_open_suspended_business(client: AsyncClient) -> None:
 async def test_delete_business(client: AsyncClient) -> None:
     headers, business_id, _ = await setup(client)
     response = await client.delete(f"{API}/{business_id}", headers=headers)
-    assert response.status_code == 204
+    assert response.status_code == 200
     assert (await client.get(f"{API}/{business_id}", headers=headers)).status_code == 404
     assert (await client.get(API, headers=headers)).json()["total"] == 0
     login = await client.post(
