@@ -18,7 +18,6 @@ from app.core.config import get_settings
 
 NAVY = "#171a20"
 ACCENT = "#0c7a8d"
-ACCENT_2 = "#0b6c7e"
 TEXT = "#3c4350"
 MUTED = "#596170"
 PAGE = "#edf0f4"
@@ -181,9 +180,9 @@ def render(subject: str, body: str) -> str:
     year = datetime.now(UTC).year
     preheader = html.escape(" ".join(body.split())[:140])
     logo = (
-        f'<td style="width:34px;height:34px;border-radius:10px;background:{ACCENT_2};'
-        f"background-image:linear-gradient(135deg,{ACCENT_2},{ACCENT});text-align:center;"
-        f'color:#ffffff;font-size:17px;line-height:34px;">&#9670;</td>'
+        # Shown at 34px. With pictures blocked, the name beside it still says who wrote.
+        f'<td style="width:34px;"><img src="{app}/logo-email.png" width="34" height="34" alt=""'
+        f' style="display:block;border:0;"></td>'
         f'<td style="padding-left:10px;font-family:{FONT};font-size:19px;font-weight:700;color:#ffffff;">'
         f'Opal<span style="color:#7fd6e3;">POS</span></td>'
     )

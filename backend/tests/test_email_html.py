@@ -16,6 +16,7 @@ def test_links_become_buttons_and_lists_and_text_is_escaped() -> None:
     assert 'href="https://app.example.com/set-password?token=abc"' in page
     assert "How to log in" in page and "Username: dana (or your email)" in page
     assert "Help &amp; support" in page  # the footer
+    assert '/logo-email.png"' in page  # the logo, from web/public
 
 
 def test_reset_code_is_shown_large() -> None:
