@@ -1,4 +1,4 @@
-"""One error shape for every API error: {"error": {"code": ..., "message": ...}}."""
+"""One shape for every API error: {"success": false, "error": {"code": ..., "message": ...}}."""
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -14,11 +14,15 @@ class AppError(Exception):
         self.message = message
 
 
-def _error(status_code: int, code: str, message: str, details: object | None = None) -> JSONResponse:
-    body: dict[str, object] = {"code": code, "message": message}
-    if details is not None:
-        body["details"] = details
-    return JSONResponse(status_code=status_code, content={"error": body})
+HTTP_CODES = {404: "not_found", 405: "method_not_allowed"}
+
+
+def error_body(code: str, message: str, **extra: object) -> dict[str, object]:
+    return {"success": False, "error": {"code": code, "message": message, **extra}}
+
+
+def _error(status_code: int, code: str, message: str, **extra: object) -> JSONResponse:
+    return JSONResponse(status_code=status_code, content=error_body(code, message, **extra))
 
 
 def register_error_handlers(app: FastAPI) -> None:
@@ -28,11 +32,11 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
-        return _error(exc.status_code, "http_error", str(exc.detail))
+        return _error(exc.status_code, HTTP_CODES.get(exc.status_code, "http_error"), str(exc.detail))
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         details = [
             {"field": ".".join(str(p) for p in e["loc"][1:]), "message": e["msg"]} for e in exc.errors()
         ]
-        return _error(422, "validation_error", "Some fields are not valid.", details)
+        return _error(422, "validation_error", "Some fields are not valid.", details=details)

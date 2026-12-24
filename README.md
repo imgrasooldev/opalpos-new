@@ -62,6 +62,18 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 
 ## API so far
 
+Every JSON answer has one shape (`app/core/responses.py`, `app/core/errors.py`; also in the Swagger page):
+
+```json
+{ "success": true, "data": { } }
+{ "success": true, "data": [ ], "meta": { "total": 120, "page": 1, "page_size": 25, "pages": 5 } }
+{ "success": false, "error": { "code": "bad_code", "message": "This code is wrong or has expired." } }
+```
+
+`code` is for programs and stays the same; `message` is for people. `validation_error` (422) adds `details` with each
+wrong field. The HTTP status is right too (200, 201, 400, 401, 403, 404, 409, 422, 429, 500). A 204 has no body, and
+files (CSV, zip, SVG) come as they are. The web app unwraps the data in one place: `web/src/lib/backend.ts`.
+
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/health` | API + database check |
@@ -440,6 +452,6 @@ Like Square / Clover / Lightspeed:
 - **API traffic:** requests, error rate, average and slowest-5% time for the last hour. Kept in memory, per API process.
 - **Background jobs:** every Celery job records its last run in `job_runs`. Add new jobs to `JOBS` in
   `app/modules/monitoring/jobs.py` and run them through `run_recorded`.
-- **Server errors:** any unhandled error returns `{"error": {"code": "server_error", "id": ...}}` and is saved in
+- **Server errors:** any unhandled error returns `{"success": false, "error": {"code": "server_error", "id": ...}}` and is saved in
   `error_events` with the shop it happened in. Errors are grouped by cause and deleted after 30 days.
 - **Shop activity:** shops and staff active today / this week, and shops quiet for 14+ days.

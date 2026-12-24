@@ -1005,7 +1005,9 @@ async def list_drawers(
             .limit(page_size)
         )
     )
-    return DrawerPage(items=await _drawer_rows(session, drawers), total=total or 0)
+    return DrawerPage(
+        items=await _drawer_rows(session, drawers), total=total or 0, page=page, page_size=page_size
+    )
 
 
 async def drawer_detail(session: AsyncSession, actor: User, drawer_id: uuid.UUID) -> DrawerOut:

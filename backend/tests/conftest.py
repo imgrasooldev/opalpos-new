@@ -1,7 +1,9 @@
 """Tests run against DATABASE_URL. Locally that defaults to a SQLite file; CI uses PostgreSQL 17."""
 
+import json
 import os
 from collections.abc import AsyncIterator
+from typing import Any
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("NEW_SHOPS_NEED_APPROVAL", "false")  # test_approval.py turns it on
@@ -9,7 +11,7 @@ os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-characters-
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///./test.sqlite3")
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Request, Response
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
@@ -58,9 +60,23 @@ async def clean_database() -> AsyncIterator[None]:
     yield
 
 
+class OpalClient(AsyncClient):
+    """response.json() is the data itself, as the web app reads it (web/src/lib/backend.ts).
+    test_responses.py checks the shape around it with a plain client."""
+
+    async def send(self, request: Request, **options: Any) -> Response:
+        response = await super().send(request, **options)
+        if response.headers.get("content-type") == "application/json" and response.content:
+            body = response.json()
+            if isinstance(body, dict) and body.get("success") is True and "data" in body:
+                data = {"items": body["data"], **body["meta"]} if "meta" in body else body["data"]
+                response._content = json.dumps(data).encode()
+        return response
+
+
 @pytest.fixture
 async def client() -> AsyncIterator[AsyncClient]:
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+    async with OpalClient(transport=ASGITransport(app=app), base_url="http://test") as http:
         yield http
 
 

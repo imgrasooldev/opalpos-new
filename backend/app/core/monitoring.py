@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.core.errors import error_body
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -141,13 +143,9 @@ def install_monitoring(app: FastAPI) -> None:
             error_id = await record_error(request, exc)
             return JSONResponse(
                 status_code=500,
-                content={
-                    "error": {
-                        "code": "server_error",
-                        "message": "Something went wrong on our side. Our team has been told.",
-                        "id": error_id,
-                    }
-                },
+                content=error_body(
+                    "server_error", "Something went wrong on our side. Our team has been told.", id=error_id
+                ),
             )
         if not request.url.path.startswith(NOT_COUNTED_PREFIX):
             stats.add((time.perf_counter() - started) * 1000, response.status_code)

@@ -7,6 +7,7 @@ from app.core.errors import register_error_handlers
 from app.core.input_guard import InputGuard
 from app.core.logging import configure_logging
 from app.core.monitoring import install_monitoring
+from app.core.responses import EnvelopeResponse, install_openapi
 from app.modules.addons.admin_router import router as addons_admin_router
 from app.modules.addons.router import router as addons_router
 from app.modules.admin.router import router as admin_router
@@ -59,6 +60,7 @@ def create_app() -> FastAPI:
         version="0.1.0",
         docs_url=None,
         redoc_url=None,
+        default_response_class=EnvelopeResponse,
     )
     # Added before CORS so error responses from it still get CORS headers.
     install_monitoring(app)
@@ -112,6 +114,7 @@ def create_app() -> FastAPI:
     install_docs(app, live=settings.is_production)
     app.include_router(health_router)
     app.include_router(api_v1)
+    install_openapi(app)
     return app
 
 

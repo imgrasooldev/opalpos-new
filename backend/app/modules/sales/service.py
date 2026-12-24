@@ -1094,6 +1094,8 @@ async def list_sales(
             methods[sale_id].append(name)
     returned = set(await session.scalars(select(Sale.original_id).where(Sale.original_id.in_(ids))))
     return SalePage(
+        page=page,
+        page_size=page_size,
         items=[
             SaleRow(
                 id=s.id,

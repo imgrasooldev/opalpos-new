@@ -240,6 +240,8 @@ class DrawerOut(BaseModel):
 class DrawerPage(BaseModel):
     items: list[DrawerOut]
     total: int
+    page: int
+    page_size: int
 
 
 class ClockIn(BaseModel):

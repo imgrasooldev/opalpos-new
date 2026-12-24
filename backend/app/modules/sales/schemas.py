@@ -224,6 +224,8 @@ class SaleRow(BaseModel):
 class SalePage(BaseModel):
     items: list[SaleRow]
     total: int
+    page: int
+    page_size: int
     # Over everything that matches: sales minus returns.
     net: Decimal
     count_sales: int
