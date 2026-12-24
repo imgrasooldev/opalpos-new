@@ -256,7 +256,7 @@ export default function MonitoringPage() {
             : [0, 1, 2, 3, 4, 5].map((i) => (
                 <div
                   key={i}
-                  className="h-24 animate-pulse rounded-2xl bg-white/70"
+                  className="h-24 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200/70"
                 />
               ))}
         </div>
@@ -293,7 +293,7 @@ function StatusBanner({
   auto: boolean;
 }) {
   if (!data) {
-    return <div className="h-20 animate-pulse rounded-2xl bg-white/70" />;
+    return <div className="h-20 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200/70" />;
   }
   const problems =
     data.checks.filter((c) => c.status !== "ok").length +

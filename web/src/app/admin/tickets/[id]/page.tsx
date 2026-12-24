@@ -108,7 +108,7 @@ function AdminTicketView() {
           </div>
         </Card>
       ) : !ticket ? (
-        <div className="h-72 animate-pulse rounded-2xl bg-white/70" />
+        <div className="h-72 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200/70" />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
           <Card

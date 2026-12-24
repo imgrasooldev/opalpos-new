@@ -151,7 +151,7 @@ function CustomerView() {
           </p>
         </Card>
       ) : !c ? (
-        <div className="h-64 animate-pulse rounded-2xl bg-white/60" />
+        <div className="h-64 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200/70" />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
           <div className="space-y-6">

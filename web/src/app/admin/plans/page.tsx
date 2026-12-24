@@ -115,7 +115,7 @@ export default function PlansPage() {
           [0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-72 animate-pulse rounded-2xl bg-white/70"
+              className="h-72 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200/70"
             />
           ))}
         {plans?.map((plan, index) => (

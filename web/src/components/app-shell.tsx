@@ -292,7 +292,7 @@ export function AppShell({
 
       <div className={`flex min-w-0 flex-1 flex-col transition-[padding] ${mini ? "lg:pl-[84px]" : "lg:pl-[270px]"}`}>
         {notice}
-        <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-200/70 bg-white/80 px-4 backdrop-blur-xl sm:px-8">
+        <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-200/70 bg-white px-4 sm:px-8">
           <button
             onClick={() => setOpen(true)}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"

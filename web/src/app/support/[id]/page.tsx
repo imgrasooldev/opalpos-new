@@ -111,7 +111,7 @@ function TicketView() {
           </div>
         </Card>
       ) : !ticket ? (
-        <div className="h-72 animate-pulse rounded-2xl bg-white/70" />
+        <div className="h-72 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200/70" />
       ) : (
         <Card
           title="Conversation"
