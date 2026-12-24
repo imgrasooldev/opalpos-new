@@ -55,6 +55,19 @@ async def _signed_in(
     )
 
 
+async def renew(
+    session: AsyncSession, admin: PlatformAdmin, session_id: uuid.UUID | None
+) -> AdminLoginResponse:
+    """A newer token for the same signed-in browser, asked for while the admin is working."""
+    minutes = await security.renew_session(session, session_id)
+    return AdminLoginResponse(
+        access_token=create_admin_token(
+            admin.id, admin.token_version, session_id=session_id, minutes=minutes
+        ),
+        expires_in=minutes * 60,
+    )
+
+
 async def login(
     session: AsyncSession, email: str, password: str, ip: str = "", request: Request | None = None
 ) -> AdminLoginResponse:

@@ -120,6 +120,7 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | GET, POST | `/api/v1/stores/{slug}/join` | Public: the shop's sign-up form (21+, no login) |
 | POST | `/api/v1/admin/auth/login` | SaaS admin login; 5 wrong passwords lock it for 15 min; returns `mfa_required` when two-step login is on |
 | GET | `/api/v1/admin/auth/me` | Current admin |
+| POST | `/api/v1/admin/auth/renew` | Newer token while the admin works: signed out after 2 idle hours, or 12 hours after the log-in |
 | POST | `/api/v1/admin/auth/mfa` | Second step: 6-digit app code or a recovery code |
 | POST | `/api/v1/admin/auth/password` | Change own password (signs out other sessions) |
 | POST | `/api/v1/admin/auth/2fa/{setup,enable,disable,recovery-codes}` | Two-step login (authenticator app) |

@@ -551,6 +551,31 @@ export function useAdmin() {
   return { admin, getJson, logout, refreshAdmin };
 }
 
+const RENEW_EVERY_MS = 5 * 60_000;
+let renewedAt = 0;
+
+/**
+ * Working (clicks, keys, scrolling) keeps the admin signed in; an idle page is signed out after
+ * 2 hours. Pages also load things by themselves (the bell, tickets), so that must not count.
+ */
+function useStaySignedIn() {
+  useEffect(() => {
+    const renew = () => {
+      if (Date.now() - renewedAt < RENEW_EVERY_MS) return;
+      renewedAt = Date.now();
+      // If it fails, the next page load says whether to log in again.
+      fetch("/api/admin/renew", { method: "POST" }).catch(() => null);
+    };
+    const events = ["pointerdown", "keydown", "wheel"] as const;
+    const options = { capture: true, passive: true };
+    events.forEach((name) => window.addEventListener(name, renew, options));
+    return () =>
+      events.forEach((name) =>
+        window.removeEventListener(name, renew, options),
+      );
+  }, []);
+}
+
 /** Suspend or activate after our confirm dialog. Returns the updated row, or null if cancelled or failed. */
 export async function toggleBusiness(
   business: BusinessRow,
@@ -632,6 +657,7 @@ export function AdminShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  useStaySignedIn();
   return (
     <AppShell
       headerTools={<NotificationBell base="/api/admin" />}

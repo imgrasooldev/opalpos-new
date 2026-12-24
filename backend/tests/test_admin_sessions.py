@@ -1,3 +1,6 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from httpx import AsyncClient
 
@@ -96,3 +99,40 @@ async def test_new_device_email_and_admin_login_history(
     assert [h["success"] for h in history[:2]] == [False, True]
     every = (await client.get("/api/v1/admin/security/logins", headers=admin)).json()
     assert all(h["login"] != "nobody@example.com" for h in every)  # not an admin: not kept
+
+
+async def test_working_keeps_the_admin_signed_in(client: AsyncClient) -> None:
+    from app.core.database import SessionLocal
+    from app.modules.admin.models import AdminSession
+
+    headers = await admin_headers(client)
+    url = "/api/v1/admin/auth/renew"
+    sid = uuid.UUID((await client.get("/api/v1/admin/auth/sessions", headers=headers)).json()[0]["id"])
+
+    async def signed_in_since(hours: float) -> None:
+        async with SessionLocal() as session:
+            row = await session.get(AdminSession, sid)
+            assert row is not None
+            row.created_at = datetime.now(UTC) - timedelta(hours=hours)
+            await session.commit()
+
+    # Same browser, two more hours.
+    renewed = await client.post(url, headers=headers)
+    assert renewed.status_code == 200 and renewed.json()["expires_in"] == 120 * 60
+    newer = auth(renewed.json()["access_token"])
+    mine = (await client.get("/api/v1/admin/auth/sessions", headers=newer)).json()
+    assert len(mine) == 1 and mine[0]["current"]
+
+    # Never past 12 hours after the log-in.
+    await signed_in_since(11.5)
+    late = await client.post(url, headers=newer)
+    assert late.status_code == 200 and 28 * 60 <= late.json()["expires_in"] <= 30 * 60
+    await signed_in_since(12)
+    over = await client.post(url, headers=newer)
+    assert over.status_code == 401 and over.json()["error"]["code"] == "session_ended"
+
+    # A signed-out browser can't come back.
+    await signed_in_since(1)
+    assert (await client.post("/api/v1/admin/auth/logout", headers=newer)).status_code == 204
+    assert (await client.post(url, headers=headers)).status_code == 401
+    assert (await client.post(url)).status_code == 401

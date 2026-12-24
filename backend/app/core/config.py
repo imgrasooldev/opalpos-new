@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     # A page sends several requests at once, all with the same refresh token. For this long after it was
     # replaced, the old token still gets the session that replaced it, so nobody is logged out by a race.
     refresh_grace_seconds: int = 30
+    # An admin is signed out after this long without doing anything: working renews the token, but never
+    # past admin_session_hours after the log-in.
     admin_token_minutes: int = 120
+    admin_session_hours: int = 12
     # A new shop can't be used until a super admin approves it; its free trial starts then.
     new_shops_need_approval: bool = True
     # "Open as owner": how long the SaaS admin's shop session lasts (no refresh), and how long

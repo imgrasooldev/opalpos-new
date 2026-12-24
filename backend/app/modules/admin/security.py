@@ -70,6 +70,24 @@ async def check_session(session: AsyncSession, admin_id: uuid.UUID, session_id: 
     return row
 
 
+async def renew_session(session: AsyncSession, session_id: uuid.UUID | None) -> int:
+    """The admin is working: keep this browser signed in for another admin_token_minutes, but not past
+    admin_session_hours after the log-in. Returns how many minutes the new token works."""
+    settings = get_settings()
+    row = await session.get(AdminSession, session_id) if session_id else None
+    stamp = now()
+    minutes = 0
+    if row is not None:
+        last = _utc(row.created_at) + timedelta(hours=settings.admin_session_hours)
+        minutes = min(settings.admin_token_minutes, int((last - stamp).total_seconds() // 60))
+    if row is None or minutes < 1:
+        raise AppError(401, "session_ended", "Please log in again.")
+    row.last_seen_at = stamp
+    row.expires_at = stamp + timedelta(minutes=minutes)
+    await session.commit()
+    return minutes
+
+
 class SessionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

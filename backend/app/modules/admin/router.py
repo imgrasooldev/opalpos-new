@@ -190,6 +190,12 @@ async def logout(admin: CurrentAdmin, session: SessionDep, request: Request) -> 
         await security.end_session(session, admin, current, quiet=True)
 
 
+@router.post("/auth/renew", response_model=AdminLoginResponse)
+async def renew(admin: CurrentAdmin, session: SessionDep, request: Request) -> AdminLoginResponse:
+    """A newer token while the admin is working, up to 12 hours after the log-in."""
+    return await account.renew(session, admin, getattr(request.state, "admin_session_id", None))
+
+
 @router.post("/auth/sessions/sign-out-others", response_model=MessageOut)
 async def end_my_other_sessions(admin: CurrentAdmin, session: SessionDep, request: Request) -> MessageOut:
     count = await security.end_other_sessions(
