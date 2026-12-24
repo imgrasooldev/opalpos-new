@@ -113,8 +113,14 @@ def trial_is_over(business: Business, now: datetime | None = None) -> bool:
     )
 
 
+async def on_free_plan(session: AsyncSession, business: Business) -> bool:
+    """A plan that costs nothing has nothing to pay for, so its shops keep running after the trial."""
+    plan = await session.get(Plan, business.plan_id) if business.plan_id else None
+    return plan is not None and plan.price_monthly_cents == 0
+
+
 async def refresh_status(session: AsyncSession, business: Business) -> None:
-    """Turn an ended trial into expired straight away (the hourly job does the same for all)."""
+    """End a trial that is over straight away (the hourly job does the same for all)."""
     if trial_is_over(business):
         outbox = Outbox()
         await _end_trial(session, business, outbox)
@@ -123,11 +129,26 @@ async def refresh_status(session: AsyncSession, business: Business) -> None:
 
 
 async def _end_trial(session: AsyncSession, business: Business, outbox: Outbox) -> None:
+    """The shop is blocked until it has a plan; on a free plan it simply stays open."""
     before = await history.snapshot(session, business)
-    business.subscription_status = SubscriptionStatus.Expired
+    free = await on_free_plan(session, business)
+    business.subscription_status = SubscriptionStatus.Active if free else SubscriptionStatus.Expired
     await history.record(session, business, before)
     ends = as_utc(business.trial_ends_at)
     day = f"{ends:%Y%m%d}" if ends else "none"
+    if free:
+        await notify_owners(
+            session,
+            business.id,
+            kind="trial_ended",
+            title="Your free trial has ended, your shop stays open",
+            body="You are on a free plan, so nothing is due. Add-ons you did not turn on are off now.",
+            link="/settings/plan",
+            key=f"trial_ended:{day}",
+            email=True,
+            outbox=outbox,
+        )
+        return
     await notify_owners(
         session,
         business.id,
@@ -152,24 +173,26 @@ async def _end_trial(session: AsyncSession, business: Business, outbox: Outbox) 
 
 
 def live_status(now: datetime) -> ColumnElement[str]:
-    """The plan status as of now. A trial whose end has passed counts as expired straight away,
-    not only after the hourly job has caught up with it."""
+    """The plan status as of now. A trial whose end has passed counts as expired (or active, on a free
+    plan) straight away, not only after the hourly job has caught up with it."""
+    over = and_(
+        Business.subscription_status == SubscriptionStatus.Trialing,
+        Business.trial_ends_at.is_not(None),
+        Business.trial_ends_at <= now,
+    )
+    free = Business.plan_id.in_(select(Plan.id).where(Plan.price_monthly_cents == 0))
     return case(
-        (
-            and_(
-                Business.subscription_status == SubscriptionStatus.Trialing,
-                Business.trial_ends_at.is_not(None),
-                Business.trial_ends_at <= now,
-            ),
-            SubscriptionStatus.Expired.value,
-        ),
+        (and_(over, free), SubscriptionStatus.Active.value),
+        (over, SubscriptionStatus.Expired.value),
         else_=Business.subscription_status,
     )
 
 
-def shown_status(business: Business) -> SubscriptionStatus:
-    """live_status for one shop already loaded."""
+def shown_status(business: Business, plan: Plan | None) -> SubscriptionStatus:
+    """live_status for one shop already loaded, with its plan."""
     if trial_is_over(business):
+        if plan is not None and plan.price_monthly_cents == 0:
+            return SubscriptionStatus.Active
         return SubscriptionStatus.Expired
     return SubscriptionStatus(business.subscription_status)
 
@@ -217,13 +240,19 @@ async def remind_trials_ending(session: AsyncSession) -> int:
         ends = as_utc(business.trial_ends_at)
         assert ends is not None
         days = max(1, -(-int((ends - now).total_seconds()) // 86400))
+        free = await on_free_plan(session, business)
         sent += await notify_owners(
             session,
             business.id,
             kind="trial_ending",
             level="warning",
             title=f"Your free trial ends in {days} day{'s' if days > 1 else ''}",
-            body=f"It ends on {ends:%B %d}. Choose a plan so your shop keeps running.",
+            body=f"It ends on {ends:%B %d}. "
+            + (
+                "Your shop stays open on its free plan. Turn on the add-ons you want to keep."
+                if free
+                else "Choose a plan so your shop keeps running."
+            ),
             link="/settings/plan",
             key=f"trial_ending:{ends:%Y%m%d}",
             email=True,
@@ -285,6 +314,7 @@ async def brief(session: AsyncSession, business: Business) -> SubscriptionBrief:
         days_left=days_left,
         blocked=is_blocked(business),
         pending=business.approved_at is None,
+        free_plan=plan is not None and plan.price_monthly_cents == 0,
     )
 
 

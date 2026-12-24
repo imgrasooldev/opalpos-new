@@ -61,6 +61,8 @@ class SubscriptionBrief(BaseModel):
     blocked: bool
     # Waiting for a super admin to approve the shop.
     pending: bool = False
+    # The plan costs nothing: the shop stays open when the trial ends.
+    free_plan: bool = False
 
 
 class Usage(BaseModel):

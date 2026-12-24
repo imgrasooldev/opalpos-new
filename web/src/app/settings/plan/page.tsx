@@ -162,7 +162,9 @@ export default function PlanPage() {
                     {sub.days_left === 0
                       ? "Your free trial ends today."
                       : `${sub.days_left} day${sub.days_left === 1 ? "" : "s"} left in your free trial.`}{" "}
-                    No card needed until then.
+                    {sub.free_plan
+                      ? "Your shop stays open on this plan after it. Turn on the add-ons you want to keep."
+                      : "No card needed until then."}
                   </p>
                 )}
                 {ended && (

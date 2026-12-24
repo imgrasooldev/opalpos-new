@@ -204,7 +204,9 @@ Admin roles: **super admin** (everything, incl. the admin team and deleting busi
   *Admin → Plans*. A limit left empty means unlimited.
 - Limits are checked with `billing.service.check_limit(session, business_id, "branches" | "users" | "products")`.
   Call it before creating any limited thing (products in milestone 3, staff accounts later).
-- When a trial ends (hourly `expire_trials` job, or straight away on the next request) the shop gets HTTP 402
+- A shop on a plan that costs **$0** is never blocked by the end of its trial: it becomes *Paying* with nothing to pay,
+  and only the add-ons it did not turn on stop.
+- When any other trial ends (hourly `expire_trials` job, or straight away on the next request) the shop gets HTTP 402
   `trial_ended` on everything except `/auth/me` and `/subscription*`, and the web app shows a "choose a plan" screen.
   An admin can extend the trial or set the shop to *Paying* on the business page. Online payment (Stripe) comes later.
 - Shops made before plans existed are *Paying* with no plan, which means no limits.

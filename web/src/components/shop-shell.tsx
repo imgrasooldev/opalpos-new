@@ -63,6 +63,8 @@ export type Subscription = {
   blocked: boolean;
   /** Waiting for OpalPOS to approve the shop. */
   pending: boolean;
+  /** The plan costs nothing: the shop stays open when the trial ends. */
+  free_plan: boolean;
 };
 
 const PLAN_PAGE = "/settings/plan";
@@ -731,11 +733,12 @@ function PlanBanner({
   let text: string;
   let urgent = false;
   if (status === "trialing" && left !== null) {
-    urgent = left <= 3;
+    urgent = left <= 3 && !subscription.free_plan;
     text =
       left === 0
         ? "Your free trial ends today."
         : `Free trial: ${left} day${left === 1 ? "" : "s"} left${plan ? ` on ${plan}` : ""}.`;
+    if (subscription.free_plan) text += " Your shop stays open after it.";
   } else if (status === "past_due") {
     urgent = true;
     text = "A bill is overdue. Please pay it to keep using OpalPOS.";

@@ -106,6 +106,11 @@ export function PlanPicker({
                 {upTo(plan.max_users, "user", "users")} ·{" "}
                 {upTo(plan.max_products, "product", "products")}
               </span>
+              {room && plan.price_monthly_cents === 0 && (
+                <span className="mt-0.5 block text-xs font-semibold text-teal">
+                  Stays free after the trial
+                </span>
+              )}
               {!room && (
                 <span className="mt-0.5 block text-xs font-semibold text-rose-600">
                   Too small for {stores} stores

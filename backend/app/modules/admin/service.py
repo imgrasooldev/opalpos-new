@@ -644,7 +644,7 @@ async def rows(session: AsyncSession, businesses: list[Business]) -> list[Busine
             created_at=b.created_at,
             plan_id=b.plan_id,
             plan_name=plans[b.plan_id].name if b.plan_id in plans else None,
-            subscription_status=shown_status(b),
+            subscription_status=shown_status(b, plans.get(b.plan_id) if b.plan_id else None),
             trial_ends_at=as_utc(b.trial_ends_at),
             delete_after=as_utc(b.delete_after),
         )
