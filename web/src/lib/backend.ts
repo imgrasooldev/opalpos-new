@@ -114,7 +114,10 @@ export async function callApiAsUser(
     body: JSON.stringify({ refresh_token: refresh }),
   });
   if (!refreshed.ok) {
-    await clearTokens();
+    // Only when the API refuses the session: a server error or a restart must not log the shop out.
+    if (refreshed.status === 401 || refreshed.status === 403) {
+      await clearTokens();
+    }
     return refreshed;
   }
   const tokens = (await refreshed.json()) as TokenResponse;

@@ -157,6 +157,10 @@ async def test_pin_switch_on_a_device(client: AsyncClient) -> None:
     kim_tokens = await pin(client, owner, "2222")
     refreshed = await client.post("/api/v1/auth/refresh", json={"refresh_token": kim_tokens["refresh_token"]})
     assert (await me(client, refreshed.json()))["device_admin"] == "Owner One"
+    # So does a second request that raced with that refresh.
+    raced = await client.post("/api/v1/auth/refresh", json={"refresh_token": kim_tokens["refresh_token"]})
+    assert raced.json()["refresh_token"] == refreshed.json()["refresh_token"]
+    assert (await me(client, raced.json()))["device_admin"] == "Owner One"
 
     # Five wrong PINs lock the device's PIN pad.
     for _ in range(5):

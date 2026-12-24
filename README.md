@@ -67,7 +67,7 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 | GET | `/health` | API + database check |
 | POST | `/api/v1/auth/register` | New business, main branch, owner; returns tokens |
 | POST | `/api/v1/auth/login` | Username, email or phone + password; `store` (slug) limits it to that store's accounts |
-| POST | `/api/v1/auth/refresh` | Rotates the refresh token |
+| POST | `/api/v1/auth/refresh` | Rotates the refresh token. Parallel requests with the same token get the same new one for 30 s; then it is refused |
 | POST | `/api/v1/auth/logout` | Revokes the refresh token |
 | POST | `/api/v1/auth/password/forgot` | Email a 6-digit reset code (same answer for unknown accounts) |
 | POST | `/api/v1/auth/password/reset` | New password with the code; signs out every device |

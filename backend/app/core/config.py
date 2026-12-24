@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 30
+    # A page sends several requests at once, all with the same refresh token. For this long after it was
+    # replaced, the old token still gets the session that replaced it, so nobody is logged out by a race.
+    refresh_grace_seconds: int = 30
     admin_token_minutes: int = 120
     # A new shop can't be used until a super admin approves it; its free trial starts then.
     new_shops_need_approval: bool = True

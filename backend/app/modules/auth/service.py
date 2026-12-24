@@ -19,6 +19,7 @@ from app.core.security import (
     hash_password_async,
     hash_refresh_token,
     new_refresh_token,
+    next_refresh_token,
 )
 from app.modules.admin.models import AdminRole
 from app.modules.auth import two_step
@@ -228,10 +229,10 @@ async def login_with_code(session: AsyncSession, data: TwoStepLogin) -> tuple[To
 
 
 async def refresh(session: AsyncSession, token: str) -> TokenResponse:
-    stored = await session.scalar(
-        select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(token))
-    )
-    if stored is None or stored.revoked_at is not None or _as_utc(stored.expires_at) <= datetime.now(UTC):
+    """Replace the refresh token (rotation). Requests racing with the same token all get the one session
+    that replaced it, for refresh_grace_seconds; after that, or once that session ended, it is refused."""
+    stored = await _stored_token(session, token)
+    if stored is None or _as_utc(stored.expires_at) <= datetime.now(UTC):
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
     user = await session.get(User, stored.user_id)
     if user is None or not user.is_active:
@@ -242,19 +243,52 @@ async def refresh(session: AsyncSession, token: str) -> TokenResponse:
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
     if via is None and await team.is_pin_only(session, user):
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
-    stored.revoked_at = datetime.now(UTC)
-    tokens = await _issue_tokens(session, user, stored.device_name, via=via)
-    await session.commit()
-    return tokens
+    successor = next_refresh_token(token)
+    if await _revoke(session, token):
+        tokens = await _issue_tokens(session, user, stored.device_name, via=via, refresh_token=successor)
+        await session.commit()
+        return tokens
+    # Already revoked: fine only if a refresh did it just now and the session it started is still open.
+    # A log-out, a password reset or "sign out everywhere" leaves no open successor.
+    replacement = await _stored_token(session, successor)
+    if not await _just_revoked(session, token) or replacement is None or replacement.revoked_at is not None:
+        raise AppError(401, "invalid_refresh_token", "Please log in again.")
+    return _token_response(user, successor, via)
 
 
 async def logout(session: AsyncSession, token: str) -> None:
-    stored = await session.scalar(
-        select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(token))
+    """End the session, also when a parallel request replaced its token a moment ago."""
+    while not await _revoke(session, token) and await _just_revoked(session, token):
+        token = next_refresh_token(token)
+    await session.commit()
+
+
+async def _stored_token(session: AsyncSession, token: str) -> RefreshToken | None:
+    """Read from the database again, not from the session: another request may have changed it."""
+    return await session.scalar(
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == hash_refresh_token(token))
+        .execution_options(populate_existing=True)
     )
-    if stored is not None and stored.revoked_at is None:
-        stored.revoked_at = datetime.now(UTC)
-        await session.commit()
+
+
+async def _revoke(session: AsyncSession, token: str) -> bool:
+    """True for exactly one caller: the others wait for its commit and then match no row."""
+    result = await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.token_hash == hash_refresh_token(token), RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )
+    return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def _just_revoked(session: AsyncSession, token: str) -> bool:
+    stored = await _stored_token(session, token)
+    if stored is None or stored.revoked_at is None:
+        return False
+    grace = timedelta(seconds=get_settings().refresh_grace_seconds)
+    return datetime.now(UTC) - _as_utc(stored.revoked_at) < grace
 
 
 async def pin_switch(
@@ -270,19 +304,27 @@ async def pin_switch(
 
 
 async def _issue_tokens(
-    session: AsyncSession, user: User, device_name: str | None, *, via: User | None = None
+    session: AsyncSession,
+    user: User,
+    device_name: str | None,
+    *,
+    via: User | None = None,
+    refresh_token: str | None = None,
 ) -> TokenResponse:
-    settings = get_settings()
-    refresh_token, token_hash = new_refresh_token()
+    refresh_token = refresh_token or new_refresh_token()
     session.add(
         RefreshToken(
             user_id=user.id,
-            token_hash=token_hash,
+            token_hash=hash_refresh_token(refresh_token),
             device_name=device_name,
             via_user_id=via.id if via else None,
-            expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
+            expires_at=datetime.now(UTC) + timedelta(days=get_settings().refresh_token_days),
         )
     )
+    return _token_response(user, refresh_token, via)
+
+
+def _token_response(user: User, refresh_token: str, via: User | None) -> TokenResponse:
     return TokenResponse(
         access_token=create_access_token(
             user.id,
@@ -292,7 +334,7 @@ async def _issue_tokens(
             version=user.token_version,
         ),
         refresh_token=refresh_token,
-        expires_in=settings.access_token_minutes * 60,
+        expires_in=get_settings().access_token_minutes * 60,
     )
 
 

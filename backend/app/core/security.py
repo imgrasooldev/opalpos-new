@@ -4,7 +4,9 @@ Passwords are hashed with argon2. Old bcrypt hashes (from the previous system) s
 and are re-hashed to argon2 on the next successful login.
 """
 
+import base64
 import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -138,10 +140,17 @@ def decode_admin_token(token: str, kind: str = "admin", *, verify_exp: bool = Tr
     return payload
 
 
-def new_refresh_token() -> tuple[str, str]:
-    """Return (token for the client, sha256 hash to store)."""
-    token = secrets.token_urlsafe(48)
-    return token, hash_refresh_token(token)
+def new_refresh_token() -> str:
+    """For the client; only its hash_refresh_token is stored."""
+    return secrets.token_urlsafe(48)
+
+
+def next_refresh_token(token: str) -> str:
+    """The token that replaces this one. Always the same for the same token, so parallel refreshes
+    (also on different API processes) agree on it, though only hashes are stored. Needs the server's secret."""
+    key = get_settings().jwt_secret.encode()
+    digest = hmac.new(key, b"next-refresh-token:" + token.encode(), hashlib.sha512).digest()
+    return base64.urlsafe_b64encode(digest[:48]).decode()
 
 
 def hash_refresh_token(token: str) -> str:

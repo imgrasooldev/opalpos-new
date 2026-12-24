@@ -64,7 +64,8 @@ class User(IdMixin, TimestampMixin, Base):
 
 
 class RefreshToken(IdMixin, TimestampMixin, Base):
-    """Only the sha256 hash of a token is stored. Each refresh replaces the old token (rotation)."""
+    """Only the sha256 hash of a token is stored. Each refresh replaces the old token (rotation);
+    see app.modules.auth.service.refresh for requests that race with the same one."""
 
     __tablename__ = "refresh_tokens"
 

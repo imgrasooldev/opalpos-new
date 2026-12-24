@@ -1,8 +1,11 @@
-from httpx import AsyncClient
-from sqlalchemy import select
+import asyncio
+from datetime import UTC, datetime, timedelta
+
+from httpx import AsyncClient, Response
+from sqlalchemy import select, update
 
 from app.core.database import SessionLocal
-from app.models import Branch, User
+from app.models import Branch, RefreshToken, User
 
 REGISTER = {
     "business_name": "Test Mart",
@@ -113,8 +116,97 @@ async def test_refresh_rotates_token(client: AsyncClient) -> None:
     assert first.status_code == 200
     assert first.json()["refresh_token"] != tokens["refresh_token"]
 
-    reused = await client.post("/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
-    assert reused.status_code == 401
+
+async def refresh(client: AsyncClient, token: str) -> Response:
+    return await client.post("/api/v1/auth/refresh", json={"refresh_token": token})
+
+
+async def open_tokens() -> int:
+    async with SessionLocal() as session:
+        rows = await session.scalars(select(RefreshToken).where(RefreshToken.revoked_at.is_(None)))
+        return len(rows.all())
+
+
+async def rotated_earlier(seconds: int) -> None:
+    async with SessionLocal() as session:
+        for row in await session.scalars(select(RefreshToken).where(RefreshToken.revoked_at.is_not(None))):
+            assert row.revoked_at is not None
+            row.revoked_at -= timedelta(seconds=seconds)
+        await session.commit()
+
+
+async def test_parallel_refreshes_of_one_token_share_the_new_session(client: AsyncClient) -> None:
+    """A page sends several requests at once after the access token expired."""
+    old = (await register(client))["refresh_token"]
+
+    answers = await asyncio.gather(*(refresh(client, old) for _ in range(6)))
+
+    assert [a.status_code for a in answers] == [200] * 6
+    assert len({a.json()["refresh_token"] for a in answers}) == 1
+    assert await open_tokens() == 1
+    for answer in answers:
+        me = await client.get(
+            "/api/v1/auth/me", headers={"Authorization": f"Bearer {answer.json()['access_token']}"}
+        )
+        assert me.status_code == 200
+
+
+async def test_replaced_token_is_refused_after_the_grace_period(client: AsyncClient) -> None:
+    old = (await register(client))["refresh_token"]
+    new = (await refresh(client, old)).json()["refresh_token"]
+
+    await rotated_earlier(seconds=29)
+    assert (await refresh(client, old)).json()["refresh_token"] == new
+    await rotated_earlier(seconds=2)
+    assert (await refresh(client, old)).status_code == 401
+    assert (await refresh(client, new)).status_code == 200
+
+
+async def test_replaced_token_is_refused_once_the_new_session_ended(client: AsyncClient) -> None:
+    """Logged out, or replaced by a PIN switch (the web logs the old session out)."""
+    old = (await register(client))["refresh_token"]
+    new = (await refresh(client, old)).json()["refresh_token"]
+
+    await client.post("/api/v1/auth/logout", json={"refresh_token": new})
+
+    assert (await refresh(client, old)).status_code == 401
+    assert await open_tokens() == 0
+
+
+async def test_replaced_token_is_refused_after_a_password_reset_or_for_an_inactive_user(
+    client: AsyncClient,
+) -> None:
+    old = (await register(client))["refresh_token"]
+    assert (await refresh(client, old)).status_code == 200
+
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User))
+        assert user is not None
+        user.is_active = False
+        await session.commit()
+    assert (await refresh(client, old)).status_code == 401
+
+    async with SessionLocal() as session:
+        user = await session.scalar(select(User))
+        assert user is not None
+        user.is_active = True
+        # What a password reset and every "sign out" do.
+        await session.execute(
+            update(RefreshToken).where(RefreshToken.revoked_at.is_(None)).values(revoked_at=datetime.now(UTC))
+        )
+        await session.commit()
+    assert (await refresh(client, old)).status_code == 401
+
+
+async def test_logout_with_a_token_just_replaced_ends_the_new_session(client: AsyncClient) -> None:
+    """Log out raced with a refresh: the browser still sent the old token."""
+    old = (await register(client))["refresh_token"]
+    new = (await refresh(client, old)).json()["refresh_token"]
+
+    assert (await client.post("/api/v1/auth/logout", json={"refresh_token": old})).status_code == 204
+
+    assert (await refresh(client, new)).status_code == 401
+    assert await open_tokens() == 0
 
 
 async def test_logout_revokes_refresh_token(client: AsyncClient) -> None:
