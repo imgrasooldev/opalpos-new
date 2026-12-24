@@ -219,7 +219,7 @@ const ACTION_LABELS: Record<string, string> = {
   removed_register: "Removed a register",
   devices_shipped: "Marked devices as shipped",
   devices_not_shipped: "Marked devices as not shipped",
-  printed_pairing_codes: "Made pairing codes",
+  printed_pairing_codes: "Made activation codes",
   signed_in: "Signed in",
   changed_own_password: "Changed own password",
   added_admin: "Added an admin",

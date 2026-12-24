@@ -74,6 +74,8 @@ class RefreshToken(IdMixin, TimestampMixin, Base):
     device_name: Mapped[str | None] = mapped_column(String(100))
     # Set for a PIN switch: the password user who opened this device.
     via_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # Set for a PIN log-in on a register nobody opened with a password: registers.device_token_hash.
+    device_hash: Mapped[str | None] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

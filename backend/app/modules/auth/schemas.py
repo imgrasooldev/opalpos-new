@@ -142,5 +142,7 @@ class UserOut(BaseModel):
     password_login: bool = True
     # Set after a PIN switch: who opened this device with a password.
     device_admin: str | None = None
+    # Set after a PIN log-in on a register nobody opened with a password: the register's name.
+    device_register: str | None = None
     admin_view: AdminView | None = None
     subscription: SubscriptionBrief | None = None

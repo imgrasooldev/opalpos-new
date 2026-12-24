@@ -1,4 +1,4 @@
-"""Setting up a shop for its owner: its locations and registers, and the pairing codes sent with the devices.
+"""Setting up a shop for its owner: its locations and registers, and the activation codes sent with the devices.
 
 What is made here belongs to the shop for good. (Rows made while "opened as owner" are test data and
 are removed after two hours.) Codes are only kept hashed, so a sheet can't be shown twice: printing
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.modules.admin.audit import audit
 from app.modules.admin.models import PlatformAdmin
@@ -20,6 +21,7 @@ from app.modules.admin.schemas import StoreSetup
 from app.modules.billing.models import Plan
 from app.modules.billing.service import as_utc, check_limit
 from app.modules.business.models import Branch, Business
+from app.modules.business.stores import store_url
 from app.modules.registers.models import Register
 from app.modules.registers.service import MAX_REGISTERS, SHIPPED_CODE_HOURS, issue_code, take_away
 from app.modules.sales.models import Sale
@@ -72,6 +74,8 @@ class SheetCode(BaseModel):
 
 class CodeSheet(BaseModel):
     business: str
+    # Where the codes are typed on the devices.
+    activate_url: str
     expires_at: datetime
     codes: list[SheetCode]
 
@@ -246,7 +250,10 @@ async def pairing_codes(
         raise AppError(409, "nothing_to_pair", "Every register here already has its device.")
     audit(session, admin, "printed_pairing_codes", f"registers: {len(codes)}", business)
     await session.commit()
-    return CodeSheet(business=business.name, expires_at=expires, codes=codes)
+    address = store_url(business.slug) or get_settings().app_url
+    return CodeSheet(
+        business=business.name, activate_url=f"{address}/activate", expires_at=expires, codes=codes
+    )
 
 
 async def shop_setup(session: AsyncSession, business_id: uuid.UUID) -> ShopSetup:

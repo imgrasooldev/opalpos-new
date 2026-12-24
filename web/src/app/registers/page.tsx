@@ -490,10 +490,10 @@ function PairForm({ onPaired }: { onPaired: () => Promise<void> }) {
   }
 
   return (
-    <Card title="Pair this device">
+    <Card title="Set up this device">
       <form onSubmit={submit} className="max-w-md space-y-4">
         <p className="text-sm text-muted">
-          Ask the owner or a manager for a pairing code from{" "}
+          Ask the owner or a manager for an activation code from{" "}
           <span className="font-semibold text-navy">Settings → Registers</span>.
           After that, anyone allowed at that location switches in here with
           their PIN.
@@ -504,7 +504,7 @@ function PairForm({ onPaired }: { onPaired: () => Promise<void> }) {
           </p>
         )}
         <TextInput
-          label="Pairing code"
+          label="Activation code"
           name="code"
           required
           minLength={8}
@@ -520,7 +520,7 @@ function PairForm({ onPaired }: { onPaired: () => Promise<void> }) {
           maxLength={100}
           placeholder="e.g. Counter iPad"
         />
-        <SaveButton busy={busy}>Pair device</SaveButton>
+        <SaveButton busy={busy}>Set up device</SaveButton>
       </form>
     </Card>
   );

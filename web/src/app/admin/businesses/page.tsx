@@ -563,7 +563,7 @@ function AddBusinessDialog({
           <h2 className="text-lg font-bold text-navy">Set up business</h2>
           <p className="mt-1 text-sm text-muted">
             The shop starts on the free trial, with its owner, stores and
-            registers. Next you print the pairing codes for its devices.
+            registers. Next you print the activation codes for its devices.
           </p>
         </div>
         {error && (

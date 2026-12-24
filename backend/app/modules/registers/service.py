@@ -12,6 +12,7 @@ from sqlalchemy import Select, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import throttle
 from app.core.errors import AppError
 from app.core.periods import zone as shop_zone
 from app.modules.auth.logins import device_of
@@ -20,9 +21,12 @@ from app.modules.business.models import Branch, Business
 from app.modules.registers import approval
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
 from app.modules.registers.schemas import (
+    Activated,
+    ActivateIn,
     ClockResult,
     ClockState,
     CountResult,
+    DeviceInfo,
     DrawerCount,
     DrawerEnd,
     DrawerEventOut,
@@ -54,7 +58,7 @@ from app.modules.team.permissions import can
 MAX_REGISTERS = 50
 PAIR_CODE_HOURS = 24
 # Codes printed by OpalPOS for devices that are shipped to the shop.
-SHIPPED_CODE_HOURS = 14 * 24
+SHIPPED_CODE_HOURS = 7 * 24
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
 MAX_SHIFT = timedelta(hours=24)
 CENT = Decimal("0.01")
@@ -373,7 +377,7 @@ def _unpair(register: Register) -> None:
 
 
 async def new_code(session: AsyncSession, actor: User, register_id: uuid.UUID) -> RegisterOut:
-    """A fresh pairing code. The device paired now keeps working until another one uses the code."""
+    """A fresh activation code. The device paired now keeps working until another one uses the code."""
     register = await _register(session, actor, register_id)
     if not register.is_active:
         raise AppError(422, "register_off", "Turn this register on first.")
@@ -424,19 +428,92 @@ async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
             Register.pair_code_hash == _sha(_clean_code(data.code)),
         )
     )
-    expires = register.pair_code_expires_at if register else None
-    if register is None or not register.is_active or expires is None or _as_utc(expires) < datetime.now(UTC):
-        raise AppError(
-            400, "bad_code", "This code is wrong or has expired. Make a new one under Settings → Registers."
-        )
+    if register is None or not _code_works(register):
+        raise BAD_CODE
+    token = _claim(register, data.device_name)
+    await session.commit()
+    return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
+
+
+BAD_CODE = AppError(
+    400, "bad_code", "This code is wrong or has expired. Make a new one under Settings → Registers."
+)
+
+
+def _code_works(register: Register) -> bool:
+    expires = register.pair_code_expires_at
+    return register.is_active and expires is not None and _as_utc(expires) >= datetime.now(UTC)
+
+
+def _claim(register: Register, device_name: str | None) -> str:
+    """This device is the register from now on: returns its secret; the code can't be used again."""
     token = secrets.token_urlsafe(32)
     register.device_token_hash = _sha(token)
-    register.device_name = (data.device_name or "").strip() or None
+    register.device_name = (device_name or "").strip() or None
     register.paired_at = register.last_seen_at = datetime.now(UTC)
     register.pair_code_hash = None
     register.pair_code_expires_at = None
+    return token
+
+
+async def activate(session: AsyncSession, data: ActivateIn, ip: str, user_agent: str | None) -> Activated:
+    """Pair with the code alone, nobody logged in: a device OpalPOS shipped, or a manager's new one.
+    The owners are told, so a code in the wrong hands doesn't go unseen."""
+    from app.modules.auth.deps import ensure_active, refuse_if_blocked
+    from app.modules.notifications.service import notify_owners
+
+    await throttle.attempt(session, throttle.ACTIVATE_IP, ip)
+    register = await session.scalar(
+        select(Register).where(Register.pair_code_hash == _sha(_clean_code(data.code)))
+    )
+    if register is None or not _code_works(register):
+        raise BAD_CODE
+    business = await session.get(Business, register.business_id)
+    if business is None or (data.store and data.store != business.slug):
+        raise BAD_CODE
+    # The code is right, so it may say why; and it stays unused until the shop is open.
+    ensure_active(business)
+    refuse_if_blocked(business)
+    token = _claim(register, data.device_name)
+    info = await _device_info(session, register)
+    device = device_of(user_agent)
+    await notify_owners(
+        session,
+        business.id,
+        kind="register_activated",
+        title=f"{register.name} was set up on a device",
+        body=f"{device}, with its activation code. Not you or your team? Unpair it now.",
+        link="/settings/registers",
+    )
+    await throttle.forgive(session, throttle.ACTIVATE_IP, ip)
     await session.commit()
-    return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
+    return Activated(device_token=token, **info.model_dump())
+
+
+async def _device_info(session: AsyncSession, register: Register) -> DeviceInfo:
+    branch = await session.get(Branch, register.branch_id)
+    business = await session.get(Business, register.business_id)
+    return DeviceInfo(
+        register_name=register.name,
+        branch_name=branch.name if branch else "",
+        shop_name=business.name if business else "",
+    )
+
+
+async def register_of_device(session: AsyncSession, token: str | None) -> Register:
+    """The register this device is, before anyone logged in."""
+    register = (
+        await session.scalar(select(Register).where(Register.device_token_hash == _sha(token)))
+        if token
+        else None
+    )
+    if register is None or not register.is_active:
+        raise AppError(409, "not_paired", "This device isn't a register yet. Set it up with a code.")
+    return register
+
+
+async def device_info(session: AsyncSession, token: str | None) -> DeviceInfo:
+    return await _device_info(session, await register_of_device(session, token))
 
 
 async def device_register(session: AsyncSession, user: User, token: str | None) -> Register:

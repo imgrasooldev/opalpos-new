@@ -72,6 +72,7 @@ def create_access_token(
     version: int = 0,
     admin_version: int | None = None,
     setup: bool = False,
+    device_hash: str | None = None,
 ) -> str:
     """Shop access token. impersonator_id marks a SaaS admin who opened the shop as this user;
     setup: to fill the shop for its owner, so what they add stays."""
@@ -93,6 +94,8 @@ def create_access_token(
             payload["setup"] = True
     if via_user_id is not None:
         payload["via"] = str(via_user_id)  # PIN switch on a device this user opened
+    if device_hash is not None:
+        payload["dev"] = device_hash  # PIN log-in on a register: ends when the device is unpaired
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 

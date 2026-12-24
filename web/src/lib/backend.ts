@@ -79,6 +79,17 @@ export async function saveTokens(tokens: TokenResponse): Promise<void> {
   });
 }
 
+/** This browser is a register from now on; its secret stays in an httpOnly cookie. */
+export async function saveRegister(deviceToken: string): Promise<void> {
+  (await cookies()).set(REGISTER_COOKIE, deviceToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365 * 5,
+  });
+}
+
 export async function clearTokens(): Promise<void> {
   const jar = await cookies();
   jar.delete(ACCESS_COOKIE);

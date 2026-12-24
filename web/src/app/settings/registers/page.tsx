@@ -235,7 +235,7 @@ export default function RegistersPage() {
                               onClick={() => act(r, "code")}
                               className={`${BUTTON} text-accent`}
                             >
-                              {r.paired ? "New code" : "Pairing code"}
+                              {r.paired ? "New code" : "Activation code"}
                             </button>
                           )}
                           {r.paired && (
@@ -428,8 +428,8 @@ function RegisterDialog({
         )}
         {!register && (
           <p className="text-xs text-muted">
-            You get a pairing code next. Type it on the device to make it this
-            register.
+            You get an activation code next. Type it on the device to make it
+            this register.
           </p>
         )}
         <div className="flex justify-end gap-3 pt-1">
@@ -471,12 +471,12 @@ function CodeDialog({
       />
       <div className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-center shadow-2xl">
         <h2 className="text-lg font-bold text-navy">
-          Pair a device as {register.name}
+          Set up a device as {register.name}
         </h2>
         <p className="text-sm text-muted">
-          On the device, log in and open{" "}
-          <span className="font-semibold text-navy">{origin}/registers</span>,
-          then type this code:
+          On the device, open{" "}
+          <span className="font-semibold text-navy">{origin}/activate</span> and
+          type this code. After that, staff log in there with their PIN.
         </p>
         <p className="rounded-2xl bg-slate-50 py-5 font-mono text-3xl font-bold tracking-[0.2em] text-navy ring-1 ring-slate-200">
           {register.pair_code}

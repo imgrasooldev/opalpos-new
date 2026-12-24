@@ -8,6 +8,7 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.admin_temp import ADMIN_TEMP_KEY
@@ -20,6 +21,7 @@ from app.modules.auth.models import Role, User
 from app.modules.billing.models import SubscriptionStatus
 from app.modules.billing.service import is_blocked, refresh_status
 from app.modules.business.models import Business
+from app.modules.registers.models import Register
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -49,6 +51,9 @@ async def get_current_user(
     request.state.user_id = user.id
     request.state.admin_view = None
     request.state.via_user_id = uuid.UUID(str(payload["via"])) if "via" in payload else None
+    request.state.device_hash = payload.get("dev")
+    if "dev" in payload and await paired_register(session, user.business_id, str(payload["dev"])) is None:
+        raise AppError(401, "device_unpaired", "This device is no longer a register. Set it up again.")
     if "imp" in payload:
         await _start_admin_view(request, session, payload)
     else:
@@ -67,30 +72,42 @@ OPEN_WHEN_BLOCKED = {
 }
 
 
+async def paired_register(session: AsyncSession, business_id: uuid.UUID, device_hash: str) -> Register | None:
+    """The register a PIN log-in was made on, while that device is still paired as it."""
+    register: Register | None = await session.scalar(
+        select(Register).where(
+            Register.device_token_hash == device_hash, Register.business_id == business_id, Register.is_active
+        )
+    )
+    return register
+
+
 async def _check_subscription(request: Request, session: AsyncSession, user: User) -> None:
     business = await session.get(Business, user.business_id)
     if business is None:
         return
     await refresh_status(session, business)
     path = request.url.path
-    if is_blocked(business) and path not in OPEN_WHEN_BLOCKED and not path.startswith("/api/v1/support/"):
-        if business.approved_at is None:
-            raise AppError(
-                403, "pending_approval", "Your shop is waiting for approval. We'll email you when it opens."
-            )
-        if business.subscription_status == SubscriptionStatus.Expired:
-            raise AppError(
-                402, "trial_ended", "Your free trial has ended. Choose a plan to keep using OpalPOS."
-            )
-        if business.subscription_status == SubscriptionStatus.Unpaid:
-            raise AppError(
-                402,
-                "subscription_unpaid",
-                "Your OpalPOS bill is overdue, so the shop is paused. Pay it to start again.",
-            )
+    if path not in OPEN_WHEN_BLOCKED and not path.startswith("/api/v1/support/"):
+        refuse_if_blocked(business)
+
+
+def refuse_if_blocked(business: Business) -> None:
+    if not is_blocked(business):
+        return
+    if business.approved_at is None:
         raise AppError(
-            402, "subscription_ended", "Your OpalPOS plan has ended. Choose a plan to start again."
+            403, "pending_approval", "Your shop is waiting for approval. We'll email you when it opens."
         )
+    if business.subscription_status == SubscriptionStatus.Expired:
+        raise AppError(402, "trial_ended", "Your free trial has ended. Choose a plan to keep using OpalPOS.")
+    if business.subscription_status == SubscriptionStatus.Unpaid:
+        raise AppError(
+            402,
+            "subscription_unpaid",
+            "Your OpalPOS bill is overdue, so the shop is paused. Pay it to start again.",
+        )
+    raise AppError(402, "subscription_ended", "Your OpalPOS plan has ended. Choose a plan to start again.")
 
 
 async def _start_admin_view(request: Request, session: AsyncSession, payload: dict[str, object]) -> None:
@@ -122,7 +139,10 @@ async def _start_admin_view(request: Request, session: AsyncSession, payload: di
 
 
 async def ensure_business_active(session: AsyncSession, user: User) -> None:
-    business = await session.get(Business, user.business_id)
+    ensure_active(await session.get(Business, user.business_id))
+
+
+def ensure_active(business: Business | None) -> None:
     if business is None or not business.is_active:
         raise AppError(403, "business_suspended", "This business is suspended. Contact support.")
 

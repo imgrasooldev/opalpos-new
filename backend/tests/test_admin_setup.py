@@ -52,7 +52,7 @@ async def test_set_up_three_stores_with_nine_registers(client: AsyncClient) -> N
     old = (await client.post(f"{url}/codes", json={}, headers=headers)).json()
     assert len({c["code"] for c in old["codes"]}) == 9
     left = datetime.fromisoformat(old["expires_at"]).replace(tzinfo=UTC) - datetime.now(UTC)
-    assert timedelta(days=13) < left <= timedelta(days=14)
+    assert timedelta(days=6) < left <= timedelta(days=7)
     sheet = (await client.post(f"{url}/codes", json={"branch_id": first}, headers=headers)).json()
     assert [c["store"] for c in sheet["codes"]] == ["Store 1"] * 3
 

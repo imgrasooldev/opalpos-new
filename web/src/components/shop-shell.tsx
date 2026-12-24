@@ -43,6 +43,8 @@ export type Me = {
   password_login: boolean;
   /** Set after a PIN switch: who opened this device with a password. */
   device_admin: string | null;
+  /** Set after a PIN log-in on a register nobody opened with a password: its name. */
+  device_register: string | null;
   admin_view: {
     admin_name: string;
     ends_at: string;
@@ -199,7 +201,7 @@ function searchPages(me: Me | null): SearchPage[] {
       ...SETTINGS_PAGES.filter((p) => !pages.some((q) => q.href === p.href)),
     );
   }
-  if (me?.password_login && !me.device_admin && !me.admin_view) {
+  if (me && ownLogin(me)) {
     pages.push({
       label: "Your account",
       href: "/account",
@@ -480,6 +482,16 @@ export function useShop() {
 
 export type Shop = ReturnType<typeof useShop>;
 
+/** In with their own password: not a PIN, nor a SaaS admin viewing the shop. */
+export function ownLogin(me: Me): boolean {
+  return (
+    me.password_login &&
+    !me.device_admin &&
+    !me.device_register &&
+    !me.admin_view
+  );
+}
+
 export function ShopShell({
   shop,
   active,
@@ -510,11 +522,8 @@ export function ShopShell({
         me
           ? {
               name: me.name,
-              detail: `@${me.username} · ${me.role_name}${me.device_admin ? ` · ${me.device_admin}'s device` : ""}`,
-              accountHref:
-                me.password_login && !me.device_admin && !me.admin_view
-                  ? "/account"
-                  : undefined,
+              detail: `@${me.username} · ${me.role_name}${me.device_admin ? ` · ${me.device_admin}'s device` : me.device_register ? ` · ${me.device_register}` : ""}`,
+              accountHref: ownLogin(me) ? "/account" : undefined,
             }
           : null
       }

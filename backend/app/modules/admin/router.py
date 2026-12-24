@@ -504,7 +504,7 @@ async def store_shipped(
 async def pairing_codes(
     business_id: uuid.UUID, data: setup.CodesFor, admin: SupportAdmin, session: SessionDep
 ) -> setup.CodeSheet:
-    """New 14-day pairing codes for every register without a device, to print. Older codes stop working."""
+    """New 7-day activation codes for every register without a device, to print. Older codes stop working."""
     return await setup.pairing_codes(session, admin, business_id, data.branch_id)
 
 

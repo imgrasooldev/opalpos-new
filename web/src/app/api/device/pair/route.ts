@@ -1,8 +1,6 @@
-import { cookies } from "next/headers";
+import { callApiAsUser, saveRegister } from "@/lib/backend";
 
-import { callApiAsUser, REGISTER_COOKIE } from "@/lib/backend";
-
-/** Make this browser a register with the code from Settings → Registers; its secret goes in an httpOnly cookie. */
+/** Make this browser a register with its activation code, while someone is logged in on it. */
 export async function POST(request: Request): Promise<Response> {
   const body = (await request.json().catch(() => ({}))) as {
     code?: unknown;
@@ -16,12 +14,6 @@ export async function POST(request: Request): Promise<Response> {
   if (!response.ok) {
     return Response.json(json, { status: response.status });
   }
-  (await cookies()).set(REGISTER_COOKIE, json.device_token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 365 * 5,
-  });
+  await saveRegister(json.device_token);
   return Response.json({ device: json.device });
 }

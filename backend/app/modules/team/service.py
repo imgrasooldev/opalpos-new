@@ -6,6 +6,8 @@ Rules:
 - A role with pin_login has no password login: its people come in with their PIN on a device
   that an "admin" (a password user) opened, and only if that admin is one of their assigned admins
   (or is the owner). Anyone with a PIN, the admin included, can switch back in with their own PIN.
+- A paired register needs nobody's password: everyone who works at its location comes in with their
+  PIN (device_pin_target). Not the owner: 4 digits are too weak for the account that may do everything.
 """
 
 import hashlib
@@ -25,8 +27,8 @@ from app.modules.auth.models import RefreshToken, Role, User
 from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch
 from app.modules.notifications.models import Notification
-from app.modules.registers.models import UserBranch
-from app.modules.registers.service import branch_ids_for, set_user_branches
+from app.modules.registers.models import Register, UserBranch
+from app.modules.registers.service import branch_ids_for, set_user_branches, works_at
 from app.modules.staff.jobs import forget_person, jobs_of
 from app.modules.staff.models import Department, StaffMove
 from app.modules.staff.service import department_staff_of
@@ -555,4 +557,24 @@ async def pin_target(
     if person is None or not allowed:
         raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this device.")
     await throttle.clear(session, throttle.PIN, str(admin.id))
+    await throttle.forgive(session, throttle.PIN_DAY, str(admin.id))
     return person, admin
+
+
+async def device_pin_target(session: AsyncSession, register: Register, pin: str) -> User:
+    """Who this PIN lets in on a register that was set up with an activation code."""
+    subject = f"register:{register.id}"
+    await throttle.attempt(session, throttle.PIN_DAY, subject)
+    await throttle.attempt(session, throttle.PIN, subject)
+    person: User | None = await session.scalar(
+        select(User).where(
+            User.business_id == register.business_id,
+            User.pin_hash == pin_digest(register.business_id, pin),
+            User.is_active,
+        )
+    )
+    if person is None or person.role == Role.Owner or not await works_at(session, person, register.branch_id):
+        raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this register.")
+    await throttle.clear(session, throttle.PIN, subject)
+    await throttle.forgive(session, throttle.PIN_DAY, subject)
+    return person

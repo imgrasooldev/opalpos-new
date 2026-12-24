@@ -10,9 +10,11 @@ import {
   Field,
   SubmitButton,
 } from "@/components/auth-card";
+import { PinKeys } from "@/components/pin-switch";
 import { postForm } from "@/lib/form";
 
 type Store = { slug: string; name: string };
+type Device = { register_name: string; branch_name: string; shop_name: string };
 
 export default function LoginPage() {
   return (
@@ -34,6 +36,21 @@ function LoginView() {
   const [store, setStore] = useState<Store | null | "missing" | undefined>(
     undefined,
   );
+
+  // The register this browser is: staff log in with their PIN. undefined: still checking.
+  const [device, setDevice] = useState<Device | null | undefined>(undefined);
+  const [withPassword, setWithPassword] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/device")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => active && setDevice(data?.device ?? null))
+      .catch(() => active && setDevice(null));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -128,6 +145,32 @@ function LoginView() {
     );
   }
 
+  if (device === undefined) {
+    // One quick check, so a register doesn't flash the password form before its PIN screen.
+    return <main className="min-h-screen flex-1 bg-white" aria-busy="true" />;
+  }
+
+  if (device && !withPassword && !justReset) {
+    return (
+      <AuthCard
+        title={device.shop_name}
+        subtitle={`${device.register_name}${device.register_name.includes(device.branch_name) ? "" : ` · ${device.branch_name}`}. Type your 4-digit PIN.`}
+      >
+        <PinKeys
+          url="/api/auth/device-pin"
+          onDone={() => router.replace("/sell")}
+        />
+        <button
+          type="button"
+          onClick={() => setWithPassword(true)}
+          className="mt-6 w-full text-sm font-semibold text-accent hover:underline"
+        >
+          Owner or manager? Log in with a password
+        </button>
+      </AuthCard>
+    );
+  }
+
   if (ticket) {
     return (
       <AuthCard
@@ -210,6 +253,25 @@ function LoginView() {
         </div>
         <SubmitButton busy={busy}>Log in</SubmitButton>
       </form>
+      {device ? (
+        <button
+          type="button"
+          onClick={() => setWithPassword(false)}
+          className="mt-6 w-full text-sm font-semibold text-accent hover:underline"
+        >
+          Back to the PIN screen
+        </button>
+      ) : (
+        <p className="mt-6 text-center text-sm text-muted">
+          New register?{" "}
+          <Link
+            href="/activate"
+            className="font-semibold text-accent hover:underline"
+          >
+            Set it up with an activation code
+          </Link>
+        </p>
+      )}
     </AuthCard>
   );
 }

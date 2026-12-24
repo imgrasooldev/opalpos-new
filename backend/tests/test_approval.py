@@ -5,7 +5,7 @@ from httpx import AsyncClient
 
 from app.core.config import get_settings
 from tests.test_admin import admin_headers
-from tests.test_admin_setup import API, _body, _call
+from tests.test_admin_setup import API, STORES, _body, _call
 
 
 async def test_new_shop_waits_for_approval(client: AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,3 +42,20 @@ async def test_new_shop_waits_for_approval(client: AsyncClient, monkeypatch: pyt
     # Approving again changes nothing.
     again = (await client.post(f"{shop}/approve", headers=headers)).json()
     assert again["trial_ends_at"] == approved.json()["trial_ends_at"]
+
+
+async def test_activation_code_waits_for_approval(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "new_shops_need_approval", True)
+    headers = await admin_headers(client)
+    made = (await client.post(API, json=_body(stores=[STORES[0]]), headers=headers)).json()
+    sheet = (await client.post(f"{API}/{made['id']}/setup/codes", json={}, headers=headers)).json()
+    assert sheet["activate_url"].endswith("/activate")
+    typed = {"code": sheet["codes"][0]["code"]}
+
+    early = await client.post("/api/v1/registers/activate", json=typed)
+    assert early.status_code == 403 and early.json()["error"]["code"] == "pending_approval"
+    # The code was not used up: it works once the shop is approved.
+    await client.post(f"{API}/{made['id']}/approve", headers=headers)
+    assert (await client.post("/api/v1/registers/activate", json=typed)).status_code == 200

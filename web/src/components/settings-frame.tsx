@@ -53,7 +53,7 @@ export const SECTIONS: {
     href: "/settings/registers",
     label: "Registers",
     icon: "cart",
-    hint: "Shop devices, pairing codes, cash drawers",
+    hint: "Shop devices, activation codes, cash drawers",
     keywords: [
       "device",
       "register",

@@ -23,7 +23,7 @@ from app.core.security import (
 )
 from app.modules.admin.models import AdminRole
 from app.modules.auth import two_step
-from app.modules.auth.deps import ensure_business_active
+from app.modules.auth.deps import ensure_business_active, paired_register
 from app.modules.auth.models import PasswordResetCode, RefreshToken, Role, User
 from app.modules.auth.schemas import LoginRequest, RegisterRequest, TokenResponse, TwoStepLogin, TwoStepNeeded
 from app.modules.billing.models import Plan
@@ -33,6 +33,7 @@ from app.modules.business.stores import check_new_slug, find_store, unique_slug
 from app.modules.notifications import shop_emails
 from app.modules.notifications.service import Outbox, notify_admins
 from app.modules.platform.service import platform_status
+from app.modules.registers.models import Register
 from app.modules.team import service as team
 from app.modules.team.permissions import default_roles
 
@@ -241,11 +242,16 @@ async def refresh(session: AsyncSession, token: str) -> TokenResponse:
     via = await session.get(User, stored.via_user_id) if stored.via_user_id else None
     if stored.via_user_id and (via is None or not via.is_active):
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
-    if via is None and await team.is_pin_only(session, user):
+    device = stored.device_hash
+    if device and await paired_register(session, user.business_id, device) is None:
+        raise AppError(401, "invalid_refresh_token", "Please log in again.")
+    if via is None and device is None and await team.is_pin_only(session, user):
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
     successor = next_refresh_token(token)
     if await _revoke(session, token):
-        tokens = await _issue_tokens(session, user, stored.device_name, via=via, refresh_token=successor)
+        tokens = await _issue_tokens(
+            session, user, stored.device_name, via=via, refresh_token=successor, device_hash=device
+        )
         await session.commit()
         return tokens
     # Already revoked: fine only if a refresh did it just now and the session it started is still open.
@@ -253,7 +259,7 @@ async def refresh(session: AsyncSession, token: str) -> TokenResponse:
     replacement = await _stored_token(session, successor)
     if not await _just_revoked(session, token) or replacement is None or replacement.revoked_at is not None:
         raise AppError(401, "invalid_refresh_token", "Please log in again.")
-    return _token_response(user, successor, via)
+    return _token_response(user, successor, via, device)
 
 
 async def logout(session: AsyncSession, token: str) -> None:
@@ -303,6 +309,16 @@ async def pin_switch(
     return tokens, person
 
 
+async def device_pin(session: AsyncSession, register: Register, pin: str) -> tuple[TokenResponse, User]:
+    """Log in on a register with a PIN: the paired device itself is what a password log-in would be."""
+    person = await team.device_pin_target(session, register, pin)
+    await ensure_business_active(session, person)
+    person.last_login_at = datetime.now(UTC)
+    tokens = await _issue_tokens(session, person, register.name, device_hash=register.device_token_hash)
+    await session.commit()
+    return tokens, person
+
+
 async def _issue_tokens(
     session: AsyncSession,
     user: User,
@@ -310,6 +326,7 @@ async def _issue_tokens(
     *,
     via: User | None = None,
     refresh_token: str | None = None,
+    device_hash: str | None = None,
 ) -> TokenResponse:
     refresh_token = refresh_token or new_refresh_token()
     session.add(
@@ -318,13 +335,16 @@ async def _issue_tokens(
             token_hash=hash_refresh_token(refresh_token),
             device_name=device_name,
             via_user_id=via.id if via else None,
+            device_hash=device_hash,
             expires_at=datetime.now(UTC) + timedelta(days=get_settings().refresh_token_days),
         )
     )
-    return _token_response(user, refresh_token, via)
+    return _token_response(user, refresh_token, via, device_hash)
 
 
-def _token_response(user: User, refresh_token: str, via: User | None) -> TokenResponse:
+def _token_response(
+    user: User, refresh_token: str, via: User | None, device_hash: str | None
+) -> TokenResponse:
     return TokenResponse(
         access_token=create_access_token(
             user.id,
@@ -332,6 +352,7 @@ def _token_response(user: User, refresh_token: str, via: User | None) -> TokenRe
             user.role.value,
             via_user_id=via.id if via else None,
             version=user.token_version,
+            device_hash=device_hash,
         ),
         refresh_token=refresh_token,
         expires_in=get_settings().access_token_minutes * 60,

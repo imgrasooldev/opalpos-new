@@ -124,6 +124,8 @@ type ShopSetup = { stores: SetupStore[] };
 
 type Sheet = {
   business: string;
+  /** Where the codes are typed on the devices. */
+  activate_url: string;
   expires_at: string;
   codes: {
     store: string;
@@ -168,7 +170,7 @@ function Stages({ stage }: { stage: SetupStore["stage"] }) {
   );
 }
 
-/** Business page: every store with its registers, how far it is, and the pairing codes to print. */
+/** Business page: every store with its registers, how far it is, and the activation codes to print. */
 export function StoresCard({
   businessId,
   getJson,
@@ -233,7 +235,7 @@ export function StoresCard({
         register.paired
           ? "Its device is unpaired and can't sell any more."
           : register.code_expires_at
-            ? "Its pairing code stops working."
+            ? "Its activation code stops working."
             : "It has no device yet."
       } If it was ever used, its sales and drawer history stay, and the shop can turn it on again under Settings → Registers.`,
       confirmLabel: "Remove",
@@ -254,7 +256,7 @@ export function StoresCard({
     );
     if (mine.some((r) => r.code_expires_at)) {
       const ok = await feedback.confirm({
-        title: "Make new pairing codes?",
+        title: "Make new activation codes?",
         message:
           "Codes already printed or given out for these registers stop working. Devices already paired are not affected.",
         confirmLabel: "Make new codes",
@@ -501,8 +503,11 @@ function CodeSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
               {row.code}
             </p>
             <p className="text-xs text-muted">
-              Turn on and connect to Wi-Fi. Open {window.location.host}
-              /login and log in, go to Registers, then type this code.
+              Turn on and connect to Wi-Fi. Open{" "}
+              <span className="font-semibold">
+                {sheet.activate_url.replace(/^https?:\/\//, "")}
+              </span>{" "}
+              and type this code. Staff then log in with their PIN.
             </p>
           </div>
         ))}
@@ -514,7 +519,7 @@ function CodeSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
       className="fixed inset-0 z-[70] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Pairing codes"
+      aria-label="Activation codes"
     >
       <style>{`
         @media print {
@@ -533,7 +538,7 @@ function CodeSheet({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
       <div className="absolute inset-0 bg-overlay backdrop-blur-sm" />
       <div className="dialog-in relative flex max-h-[90vh] w-full max-w-2xl flex-col gap-4 rounded-2xl bg-white p-6 shadow-2xl">
         <div>
-          <h2 className="text-lg font-bold text-navy">Pairing codes</h2>
+          <h2 className="text-lg font-bold text-navy">Activation codes</h2>
           <p className="mt-1 text-sm text-muted">
             Print them now: these codes can&apos;t be shown again. Put each
             label in the box of its device.

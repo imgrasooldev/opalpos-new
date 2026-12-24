@@ -84,6 +84,7 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
             "reports.view",
             "branches.edit",
             "users.view",
+            "users.add",
             "products.view",
             "products.add",
             "products.edit",

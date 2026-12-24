@@ -48,6 +48,8 @@ FORGOT = Rule("forgot", 3, HOUR, HOUR, "Too many reset emails. Try again in {min
 LOGIN_IP = Rule("login-ip", 60, 15 * MINUTE, 15 * MINUTE)
 FORGOT_IP = Rule("forgot-ip", 10, HOUR, HOUR)
 SIGNUP_IP = Rule("signup-ip", 10, HOUR, HOUR)
+# Activation codes work without a log-in, so guessing them is slowed down hard.
+ACTIVATE_IP = Rule("activate-ip", 10, HOUR, HOUR, ADMIN_CODE.message)
 
 
 def client_ip(request: Request) -> str:
@@ -96,6 +98,15 @@ async def attempt(session: AsyncSession, rule: Rule, subject: str) -> None:
         await session.commit()
         raise _locked(rule, until, now)
     await session.commit()
+
+
+async def forgive(session: AsyncSession, rule: Rule, subject: str) -> None:
+    """A success under a rule that counts for a long time: take back this one try, keep the wrong ones."""
+    await session.execute(
+        update(AuthThrottle)
+        .where(AuthThrottle.key == _key(rule, subject), AuthThrottle.hits > 0)
+        .values(hits=AuthThrottle.hits - 1)
+    )
 
 
 async def clear(session: AsyncSession, rule: Rule, subject: str) -> None:

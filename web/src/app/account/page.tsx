@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
-import { ShopShell, useShop, type Me } from "@/components/shop-shell";
+import { ownLogin, ShopShell, useShop, type Me } from "@/components/shop-shell";
 import { TwoStepCard } from "@/components/two-step-card";
 
 export default function AccountPage() {
@@ -26,7 +26,7 @@ export default function AccountPage() {
     };
   }, []);
 
-  const own = me && me.password_login && !me.device_admin && !me.admin_view;
+  const own = me && ownLogin(me);
 
   return (
     <ShopShell
@@ -43,7 +43,7 @@ export default function AccountPage() {
               <p className="text-sm text-muted">
                 {me.admin_view
                   ? "Only the owner can change this, from their own log-in."
-                  : me.device_admin
+                  : me.device_admin || (me.device_register && me.password_login)
                     ? "Log in with your own password (not a PIN switch) to change this."
                     : "You log in with a PIN on the shop's device, so two-step login doesn't apply."}
               </p>

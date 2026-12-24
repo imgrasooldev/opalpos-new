@@ -1,6 +1,8 @@
+import uuid
+from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, BackgroundTasks, Request, status
+from fastapi import APIRouter, BackgroundTasks, Header, Request, status
 
 from app.core import two_step as totp
 from app.core.config import get_settings
@@ -8,7 +10,7 @@ from app.core.errors import AppError
 from app.core.mailer import send_email
 from app.core.throttle import client_ip
 from app.modules.auth import logins, service, two_step
-from app.modules.auth.deps import CurrentUser, SessionDep
+from app.modules.auth.deps import CurrentUser, SessionDep, paired_register
 from app.modules.auth.models import Role, User
 from app.modules.auth.schemas import (
     AdminView,
@@ -32,6 +34,8 @@ from app.modules.billing import service as billing
 from app.modules.business.models import Business
 from app.modules.notifications import shop_emails
 from app.modules.notifications.service import Outbox
+from app.modules.registers import service as registers
+from app.modules.registers.models import Register
 from app.modules.team import service as team
 from app.modules.team.models import BusinessRole
 from app.modules.team.permissions import permissions_of
@@ -85,7 +89,8 @@ async def login_code(data: TwoStepLogin, session: SessionDep, request: Request) 
 
 async def _own_account(session: SessionDep, user: User, request: Request) -> User:
     """Only on your own password log-in: not after a PIN switch, nor a SaaS admin viewing the shop."""
-    if getattr(request.state, "via_user_id", None) or getattr(request.state, "admin_view", None):
+    state = request.state
+    if any(getattr(state, name, None) for name in ("via_user_id", "device_hash", "admin_view")):
         raise AppError(403, "own_login", "Log in with your own password to change this.")
     if await team.is_pin_only(session, user):
         raise AppError(403, "pin_only", "You log in with a PIN, so two-step login doesn't apply.")
@@ -167,18 +172,52 @@ async def pin_login(
 ) -> TokenResponse:
     """Switch the person on this device with a 4-digit PIN. Needs the device's current session."""
     try:
-        tokens, person = await service.pin_switch(
-            session, user, getattr(request.state, "via_user_id", None), data.pin, data.device_name
-        )
+        register = await _device_of(request, session, user)
+        if register is not None:
+            tokens, person = await service.device_pin(session, register, data.pin)
+        else:
+            tokens, person = await service.pin_switch(
+                session, user, getattr(request.state, "via_user_id", None), data.pin, data.device_name
+            )
     except AppError as error:
-        await logins.record(
-            request,
-            login="PIN",
-            method="pin",
-            success=False,
-            reason="wrong_pin" if error.code == "invalid_pin" else error.code,
-            business_id=user.business_id,
-        )
+        await _wrong_pin(request, error, user.business_id)
+        raise
+    await logins.record(
+        request, login=person.username or person.name, method="pin", success=True, user=person
+    )
+    return tokens
+
+
+async def _device_of(request: Request, session: SessionDep, user: User) -> Register | None:
+    device = getattr(request.state, "device_hash", None)
+    return await paired_register(session, user.business_id, device) if device else None
+
+
+async def _wrong_pin(request: Request, error: AppError, business_id: uuid.UUID) -> None:
+    await logins.record(
+        request,
+        login="PIN",
+        method="pin",
+        success=False,
+        reason="wrong_pin" if error.code == "invalid_pin" else error.code,
+        business_id=business_id,
+    )
+
+
+@router.post("/device-pin", response_model=TokenResponse)
+async def device_pin_login(
+    data: PinLogin,
+    request: Request,
+    session: SessionDep,
+    token: Annotated[str | None, Header(alias="X-Register-Token")] = None,
+) -> TokenResponse:
+    """Log in with a 4-digit PIN on a paired register; nobody has to log in with a password first.
+    For staff who work at the register's location. The owner uses their password."""
+    register = await registers.register_of_device(session, token)
+    try:
+        tokens, person = await service.device_pin(session, register, data.pin)
+    except AppError as error:
+        await _wrong_pin(request, error, register.business_id)
         raise
     await logins.record(
         request, login=person.username or person.name, method="pin", success=True, user=person
@@ -199,6 +238,8 @@ async def me(user: CurrentUser, request: Request, session: SessionDep) -> UserOu
     via_id = getattr(request.state, "via_user_id", None)
     via = await session.get(User, via_id) if via_id else None
     out.device_admin = via.name if via else None
+    register = await _device_of(request, session, user)
+    out.device_register = register.name if register else None
     business = await session.get(Business, user.business_id)
     out.subscription = await billing.brief(session, business) if business else None
     view = getattr(request.state, "admin_view", None)

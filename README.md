@@ -73,6 +73,7 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | POST | `/api/v1/auth/password/reset` | New password with the code; signs out every device |
 | GET | `/api/v1/auth/me` | Current user with `role_name`, `permissions`, `device_admin` (after a PIN switch); `admin_view` when a SaaS admin opened the shop |
 | POST | `/api/v1/auth/pin` | 4-digit PIN switch on this device (needs the device's session); returns tokens for that person |
+| POST | `/api/v1/auth/device-pin` | PIN log-in on a paired register (`X-Register-Token`): staff of its location, not the owner; no password log-in needed first |
 | GET | `/api/v1/team/permissions` | Every permission a role can have, by module |
 | GET / POST | `/api/v1/team/roles` | Shop's own roles (`roles.view` or `users.view`); add one (`roles.add`). `PATCH` / `DELETE .../{id}` |
 | GET / POST | `/api/v1/team/users` | Shop's people with role, commission and assigned admins (`users.view`); add (`users.add`). `PATCH` / `DELETE .../{id}` |
@@ -108,8 +109,10 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 | POST | `/api/v1/customers/bulk` | Delete, add to / remove from a group |
 | GET, POST | `/api/v1/customers/export`, `/api/v1/customers/import` | CSV with Square's column names (`customers.edit`) |
 | GET, PUT | `/api/v1/customers/signup-form` | Public sign-up form on / off; `GET /customers/qr?url=` gives its QR code (SVG) |
-| GET, POST | `/api/v1/registers` | Registers (shop devices) with paired device and open drawer (`registers.view`; add `registers.edit`, comes back with a pairing code) |
-| PATCH, DELETE | `/api/v1/registers/{id}` | Rename, move, turn off; `POST .../code` new pairing code, `POST .../unpair` |
+| GET, POST | `/api/v1/registers` | Registers (shop devices) with paired device and open drawer (`registers.view`; add `registers.edit`, comes back with an activation code) |
+| PATCH, DELETE | `/api/v1/registers/{id}` | Rename, move, turn off; `POST .../code` new activation code, `POST .../unpair` |
+| POST | `/api/v1/registers/activate` | Make this device a register with its activation code alone, no log-in; 10 wrong codes an hour lock the address. The owner is notified |
+| GET | `/api/v1/registers/device` | Which register this device is, before anyone logged in (`X-Register-Token`) |
 | POST | `/api/v1/registers/pair` | Make this device a register with a code (any shop user); returns the device token |
 | GET | `/api/v1/register` | On a paired device (`X-Register-Token`): register, open drawer, may I work here, my clock |
 | POST | `/api/v1/register/drawer/start`, `/move`, `/end` | Cash drawer: starting cash, pay in / out, end with counted cash (`drawer.use`) |
@@ -338,6 +341,9 @@ features should call `app.modules.admin.audit.audit(session, admin, "action", "d
   Inactive filter); inactive people are signed out everywhere, can't log in or use their PIN, and stay in the list.
   The owner and your own account can't be turned off. Changing someone's role also signs them out. The plan's user
   limit counts active people.
+- **Registers need no password**: a device is set up at `/activate` with its code (24 hours from Settings, 7 days when
+  OpalPOS prints it) and shows a PIN screen from then on. Everyone who works at its location comes in with their PIN,
+  except the owner. Unpairing the register, or using a new code, ends its log-ins at once.
 - **PIN switch** (*Switch user* in the header): an admin logs in with a password on a shop device; then a PIN person
   comes in with their PIN if that admin is one of their assigned admins (the owner's devices let anyone in). Anyone
   with a PIN, the admin included, can switch back to themself. The session remembers who opened the device. PINs are
@@ -415,7 +421,7 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 Like Square / Clover / Lightspeed:
 
 - **Every device is its own register** at one location, with its own cash drawer. Add it under Settings → Registers,
-  then open `/registers` on the device and type the 8-letter pairing code (works once, 24 hours). The device keeps a
+  then open `/activate` on the device and type the 8-letter activation code (works once, 24 hours). The device keeps a
   secret token in the httpOnly cookie `opalpos_register`; the web proxy sends it to the API as `X-Register-Token`.
 - **People are not tied to a device.** Anyone switches in with their PIN on any register at a location they may work
   at (Users → Works at; empty = every location; the owner always everywhere).

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon } from "@/components/icons";
@@ -30,60 +30,13 @@ export function PinSwitch() {
 }
 
 function PinPad({ onClose }: { onClose: () => void }) {
-  const [pin, setPin] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = useCallback(async (code: string) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/auth/pin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: code }),
-      });
-      if (response.ok) {
-        rememberPinSwitch();
-        window.location.reload();
-        return;
-      }
-      const json = await response.json().catch(() => null);
-      setError(json?.error?.message ?? "Wrong PIN.");
-    } catch {
-      setError("Cannot reach the server. Check your connection.");
-    }
-    setPin("");
-    setBusy(false);
-  }, []);
-
-  const press = useCallback(
-    (key: string) => {
-      if (busy) return;
-      if (key === "back") {
-        setPin((value) => value.slice(0, -1));
-        return;
-      }
-      if (!/^[0-9]$/.test(key)) return;
-      setPin((value) => {
-        if (value.length >= 4) return value;
-        const next = value + key;
-        if (next.length === 4) void submit(next);
-        return next;
-      });
-    },
-    [busy, submit],
-  );
-
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
-      else if (event.key === "Backspace") press("back");
-      else press(event.key);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, press]);
+  }, [onClose]);
 
   return (
     <div
@@ -98,40 +51,7 @@ function PinPad({ onClose }: { onClose: () => void }) {
       <div className="dialog-in relative w-full max-w-xs rounded-2xl bg-white p-6 text-center shadow-2xl">
         <h2 className="text-lg font-bold text-navy">Switch user</h2>
         <p className="mt-1 text-sm text-muted">Type your 4-digit PIN.</p>
-        <div
-          className="my-5 flex justify-center gap-3"
-          aria-label={`${pin.length} of 4 digits`}
-        >
-          {[0, 1, 2, 3].map((i) => (
-            <span
-              key={i}
-              className={`h-3.5 w-3.5 rounded-full ${i < pin.length ? "bg-accent" : "bg-slate-200"}`}
-            />
-          ))}
-        </div>
-        {error && (
-          <p className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">
-            {error}
-          </p>
-        )}
-        <div className="grid grid-cols-3 gap-2">
-          {KEYS.map((key) =>
-            key === "" ? (
-              <span key="blank" />
-            ) : (
-              <button
-                key={key}
-                type="button"
-                disabled={busy}
-                onClick={() => press(key)}
-                className="h-14 rounded-xl bg-slate-50 text-xl font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-100 disabled:opacity-50"
-                aria-label={key === "back" ? "Delete last digit" : key}
-              >
-                {key === "back" ? "⌫" : key}
-              </button>
-            ),
-          )}
-        </div>
+        <PinKeys url="/api/auth/pin" onDone={() => window.location.reload()} />
         <button
           type="button"
           onClick={onClose}
@@ -141,5 +61,97 @@ function PinPad({ onClose }: { onClose: () => void }) {
         </button>
       </div>
     </div>
+  );
+}
+
+/** Four dots and a number pad (the keyboard works too); sends the PIN by itself after the 4th digit. */
+export function PinKeys({ url, onDone }: { url: string; onDone: () => void }) {
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(code: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: code }),
+      });
+      if (response.ok) {
+        rememberPinSwitch();
+        onDone();
+        return;
+      }
+      const json = await response.json().catch(() => null);
+      setError(json?.error?.message ?? "Wrong PIN.");
+    } catch {
+      setError("Cannot reach the server. Check your connection.");
+    }
+    setPin("");
+    setBusy(false);
+  }
+
+  function press(key: string) {
+    if (busy) return;
+    if (key === "back") {
+      setPin(pin.slice(0, -1));
+    } else if (/^[0-9]$/.test(key) && pin.length < 4) {
+      const next = pin + key;
+      setPin(next);
+      if (next.length === 4) void submit(next);
+    }
+  }
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    press(event.key === "Backspace" ? "back" : event.key);
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onKey(event);
+    document.addEventListener("keydown", listen);
+    return () => document.removeEventListener("keydown", listen);
+  }, []);
+
+  return (
+    <>
+      <div
+        className="my-5 flex justify-center gap-3"
+        aria-label={`${pin.length} of 4 digits`}
+      >
+        {[0, 1, 2, 3].map((i) => (
+          <span
+            key={i}
+            className={`h-3.5 w-3.5 rounded-full ${i < pin.length ? "bg-accent" : "bg-slate-200"}`}
+          />
+        ))}
+      </div>
+      {error && (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600"
+        >
+          {error}
+        </p>
+      )}
+      <div className="grid grid-cols-3 gap-2">
+        {KEYS.map((key) =>
+          key === "" ? (
+            <span key="blank" />
+          ) : (
+            <button
+              key={key}
+              type="button"
+              disabled={busy}
+              onClick={() => press(key)}
+              className="h-14 rounded-xl bg-slate-50 text-xl font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-100 disabled:opacity-50"
+              aria-label={key === "back" ? "Delete last digit" : key}
+            >
+              {key === "back" ? "⌫" : key}
+            </button>
+          ),
+        )}
+      </div>
+    </>
   );
 }

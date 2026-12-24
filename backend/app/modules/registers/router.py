@@ -1,17 +1,22 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, status
+from fastapi import APIRouter, Header, Request, status
 
 from app.core.periods import SafeDate
 from app.core.sorting import PageParam, PageSizeParam
+from app.core.throttle import client_ip
 from app.modules.auth.deps import CurrentUser, SessionDep
+from app.modules.auth.logins import user_agent_of
 from app.modules.auth.models import User
 from app.modules.registers import service
 from app.modules.registers.schemas import (
+    Activated,
+    ActivateIn,
     ClockIn,
     ClockResult,
     CountResult,
+    DeviceInfo,
     DrawerCount,
     DrawerEnd,
     DrawerMove,
@@ -51,7 +56,7 @@ async def list_registers(user: View, session: SessionDep) -> list[RegisterOut]:
 
 @router.post("/registers", response_model=RegisterOut, status_code=status.HTTP_201_CREATED)
 async def create_register(data: RegisterIn, user: Edit, session: SessionDep) -> RegisterOut:
-    """Comes back with a one-time pairing code (valid 24 hours) to type on the device."""
+    """Comes back with a one-time activation code (valid 24 hours) to type on the device."""
     return await service.create_register(session, user, data)
 
 
@@ -59,6 +64,19 @@ async def create_register(data: RegisterIn, user: Edit, session: SessionDep) -> 
 async def pair(data: PairIn, user: CurrentUser, session: SessionDep) -> Paired:
     """Make this device a register with the code from Settings → Registers."""
     return await service.pair(session, user, data)
+
+
+@router.post("/registers/activate", response_model=Activated)
+async def activate(data: ActivateIn, session: SessionDep, request: Request) -> Activated:
+    """Make this device a register with its activation code alone, no log-in: staff then use their PIN
+    (POST /auth/device-pin). 10 wrong codes an hour from one address lock it."""
+    return await service.activate(session, data, client_ip(request), user_agent_of(request))
+
+
+@router.get("/registers/device", response_model=DeviceInfo)
+async def device(session: SessionDep, token: DeviceToken = None) -> DeviceInfo:
+    """Which register this device is, for its PIN screen (409 when it isn't one)."""
+    return await service.device_info(session, token)
 
 
 @router.patch("/registers/{register_id}", response_model=RegisterOut)

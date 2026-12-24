@@ -106,6 +106,24 @@ class PairIn(BaseModel):
     device_name: str | None = Field(default=None, max_length=100)
 
 
+class ActivateIn(PairIn):
+    store: str | None = Field(
+        default=None, max_length=40, description="Store address (slug) the code is typed at; must match"
+    )
+
+
+class DeviceInfo(BaseModel):
+    """What a paired device may know before anyone logs in."""
+
+    register_name: str
+    branch_name: str
+    shop_name: str
+
+
+class Activated(DeviceInfo):
+    device_token: str
+
+
 class Paired(BaseModel):
     device_token: str
     device: RegisterOut
