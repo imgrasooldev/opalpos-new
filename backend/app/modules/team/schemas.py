@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.core.phones import Phone
 from app.modules.staff.jobs import PersonJob
@@ -103,5 +103,7 @@ class UserRow(BaseModel):
 
 
 class PinLogin(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"pin": "1234"}]})
+
     pin: str = Field(pattern=PIN)
     device_name: str | None = Field(default=None, max_length=100)

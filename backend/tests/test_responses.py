@@ -94,3 +94,5 @@ async def test_the_api_docs_show_the_same_shapes(plain: AsyncClient) -> None:
     page = customers["200"]["content"]["application/json"]["schema"]["properties"]
     assert page["data"]["type"] == "array" and "total" in page["meta"]["properties"]
     assert "401" in customers
+    activate = spec["components"]["schemas"]["ActivateIn"]
+    assert "store" not in activate["examples"][0] and "store" in activate["properties"]

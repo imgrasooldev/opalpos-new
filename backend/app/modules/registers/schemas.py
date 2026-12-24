@@ -5,7 +5,7 @@ from decimal import Decimal
 from ipaddress import ip_address
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Cash = Annotated[Decimal, Field(ge=0, le=1_000_000, decimal_places=2)]
 CashMoved = Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=2)]
@@ -107,6 +107,11 @@ class PairIn(BaseModel):
 
 
 class ActivateIn(PairIn):
+    # Without store: "Try it out" would send "string" for it, and that refuses even a right code.
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"code": "ABCD-EFGH", "device_name": "Counter 1"}]}
+    )
+
     store: str | None = Field(
         default=None, max_length=40, description="Store address (slug) the code is typed at; must match"
     )
