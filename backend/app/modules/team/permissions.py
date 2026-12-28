@@ -116,6 +116,23 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
         True,
     ),
 ]
+# The owner after a PIN log-in on a register: everything at the counter, nothing that runs the shop.
+# Four digits can be seen over a shoulder, so the rest needs their password (see auth.deps).
+OWNER_ON_REGISTER_KEY = "owner_on_register"
+OWNER_ON_REGISTER = [
+    "sales.sell",
+    "sales.discount",
+    "sales.refund",
+    "sales.view",
+    "products.view",
+    "inventory.view",
+    "customers.view",
+    "customers.add",
+    "registers.view",
+    "drawer.use",
+    "approvals.give",
+    "timecards.view",
+]
 _LEGACY = {Role.Manager: DEFAULT_ROLES[0][1], Role.Cashier: DEFAULT_ROLES[1][1]}
 
 
@@ -128,6 +145,8 @@ def default_roles(business_id: object) -> list[BusinessRole]:
 
 async def permissions_of(session: AsyncSession, user: User) -> list[str]:
     if user.role == Role.Owner:
+        if session.info.get(OWNER_ON_REGISTER_KEY) == user.id:
+            return list(OWNER_ON_REGISTER)
         return list(ALL_PERMISSIONS)
     if user.role_id is None:
         return list(_LEGACY.get(user.role, []))

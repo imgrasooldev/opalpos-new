@@ -781,7 +781,7 @@ function UserDialog({
                 : pinLogin
                   ? "They log in with this PIN on a shop device."
                   : user?.is_owner
-                    ? "Optional: to switch back in quickly on a shop device."
+                    ? "Optional: to log in at a register. Settings and staff still need your password."
                     : "To switch in quickly on a shop device. Every user has one."
             }
           />

@@ -562,7 +562,8 @@ async def pin_target(
 
 
 async def device_pin_target(session: AsyncSession, register: Register, pin: str) -> User:
-    """Who this PIN lets in on a register that was set up with an activation code."""
+    """Who this PIN lets in on a register that was set up with an activation code: anyone who works there.
+    The owner gets the counter only (permissions.OWNER_ON_REGISTER)."""
     subject = f"register:{register.id}"
     await throttle.attempt(session, throttle.PIN_DAY, subject)
     await throttle.attempt(session, throttle.PIN, subject)
@@ -573,7 +574,7 @@ async def device_pin_target(session: AsyncSession, register: Register, pin: str)
             User.is_active,
         )
     )
-    if person is None or person.role == Role.Owner or not await works_at(session, person, register.branch_id):
+    if person is None or not await works_at(session, person, register.branch_id):
         raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this register.")
     await throttle.clear(session, throttle.PIN, subject)
     await throttle.forgive(session, throttle.PIN_DAY, subject)

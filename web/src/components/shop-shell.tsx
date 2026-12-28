@@ -528,6 +528,7 @@ export function ShopShell({
           : null
       }
       onLogout={shop.logout}
+      lock={Boolean(me?.device_register)}
       title={title}
       subtitle={subtitle}
       breadcrumb={breadcrumb}

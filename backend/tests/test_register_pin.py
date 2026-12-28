@@ -55,12 +55,12 @@ async def test_code_then_pin_without_any_password(client: AsyncClient) -> None:
     bell = (await _call(client, "GET", owner, "notifications"))["items"]
     assert any("Front was set up on a device" in n["title"] for n in bell)
 
-    # Sam works here. Kim works uptown, and the owner needs the password: both are refused.
+    # Sam works here. Kim works uptown, so her PIN is refused.
     sam = (await pin_in(client, device, "1111")).json()
     seen = await me(client, sam)
     assert seen["username"] == "sam" and seen["device_register"] == "Front" and seen["device_admin"] is None
     await _call(client, "POST", sam, "register/drawer/start", {"opening_cash": "100"}, 200, device)
-    for wrong in ("2222", "7777", "0000"):
+    for wrong in ("2222", "0000"):
         assert (await pin_in(client, device, wrong)).status_code == 400
     assert (await pin_in(client, "x" * 40, "1111")).status_code == 409
 
@@ -73,6 +73,42 @@ async def test_code_then_pin_without_any_password(client: AsyncClient) -> None:
     again = await client.post(f"{API}/auth/refresh", json={"refresh_token": fresh.json()["refresh_token"]})
     assert again.status_code == 401
     assert (await pin_in(client, device, "1111")).status_code == 409
+
+
+async def test_owner_pin_opens_the_counter_not_the_shop(client: AsyncClient) -> None:
+    owner, main, front = await shop(client)
+    my_id = (await me(client, owner))["id"]
+    mine = await client.patch(f"{API}/team/users/{my_id}", json={"pin": "7777"}, headers=bearer(owner))
+    assert mine.status_code == 200, mine.text
+    device = (await activate(client, front["pair_code"])).json()["device_token"]
+    here = (await pin_in(client, device, "7777")).json()
+    seen = await me(client, here)
+    assert seen["role"] == "owner" and "sales.sell" in seen["permissions"]
+    assert not {"users.edit", "settings.edit", "billing.view", "registers.edit"} & set(seen["permissions"])
+    await _call(client, "POST", here, "register/drawer/start", {"opening_cash": "100"}, 200, device)
+    await _call(client, "POST", here, "register/drawer/end", {"counted_cash": "100"}, 200, device)
+
+    # Whoever saw the PIN can't take the shop over with it, also not after a refresh or a PIN switch.
+    fresh = (await client.post(f"{API}/auth/refresh", json={"refresh_token": here["refresh_token"]})).json()
+    switched = (await client.post(f"{API}/auth/pin", json={"pin": "7777"}, headers=bearer(fresh))).json()
+    for who in (fresh, switched):
+        for method, path, body in (
+            ("PATCH", f"team/users/{my_id}", {"password": "new-secret-1"}),
+            ("PATCH", f"team/users/{my_id}", {"email": "other@example.com"}),
+            ("PATCH", f"registers/{front['id']}", {"is_active": False}),
+            ("PATCH", "business", {"name": "Mine now"}),
+            ("PUT", "addons/rewards", {"on": True}),
+            ("POST", "auth/two-step/setup", None),
+            ("GET", "business/export", None),
+            ("GET", "customers/export", None),
+            ("GET", "subscription/invoices", None),
+        ):
+            answer = await client.request(method, f"{API}/{path}", json=body, headers=bearer(who))
+            assert answer.status_code == 403, (path, answer.text)
+
+    # With the password everything still works.
+    assert "settings.edit" in (await me(client, owner))["permissions"]
+    await _call(client, "PATCH", owner, f"registers/{front['id']}", {"name": main["name"]})
 
 
 async def test_manager_adds_a_cashier_who_switches_in(client: AsyncClient) -> None:

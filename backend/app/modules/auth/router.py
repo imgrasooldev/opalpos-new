@@ -212,7 +212,8 @@ async def device_pin_login(
     token: Annotated[str | None, Header(alias="X-Register-Token")] = None,
 ) -> TokenResponse:
     """Log in with a 4-digit PIN on a paired register; nobody has to log in with a password first.
-    For staff who work at the register's location. The owner uses their password."""
+    For everyone who works at the register's location. The owner gets the counter only: the rest of
+    the shop needs their password."""
     register = await registers.register_of_device(session, token)
     try:
         tokens, person = await service.device_pin(session, register, data.pin)

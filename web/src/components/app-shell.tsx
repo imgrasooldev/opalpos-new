@@ -101,6 +101,7 @@ export function AppShell({
   active,
   user,
   onLogout,
+  lock,
   title,
   subtitle,
   breadcrumb,
@@ -117,6 +118,8 @@ export function AppShell({
   active: string;
   user: { name: string; detail?: string; accountHref?: string } | null;
   onLogout: () => void;
+  /** A register opened with a PIN: nobody logs out there, it locks and waits for the next PIN. */
+  lock?: boolean;
   title: string;
   subtitle?: string;
   breadcrumb: string[];
@@ -282,10 +285,13 @@ export function AppShell({
           <button
             onClick={onLogout}
             className={`rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-rose-600 ${hideMini}`}
-            aria-label="Log out"
-            title="Log out"
+            aria-label={lock ? "Lock" : "Log out"}
+            title={lock ? "Lock" : "Log out"}
           >
-            <Icon name="logout" className="h-[18px] w-[18px]" />
+            <Icon
+              name={lock ? "lock" : "logout"}
+              className="h-[18px] w-[18px]"
+            />
           </button>
         </div>
       </aside>
@@ -322,7 +328,12 @@ export function AppShell({
           )}
           <div className="ml-auto flex items-center gap-2">
             {headerTools}
-            <UserMenu user={user} initials={initials} onLogout={onLogout} />
+            <UserMenu
+              user={user}
+              initials={initials}
+              onLogout={onLogout}
+              lock={lock}
+            />
           </div>
         </header>
 
@@ -372,10 +383,13 @@ function UserMenu({
   user,
   initials,
   onLogout,
+  lock,
 }: {
   user: { name: string; detail?: string; accountHref?: string } | null;
   initials: string;
   onLogout: () => void;
+  /** A register opened with a PIN: nobody logs out there, it locks and waits for the next PIN. */
+  lock?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -435,8 +449,11 @@ function UserMenu({
             onClick={onLogout}
             className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-rose-50 hover:text-rose-600"
           >
-            <Icon name="logout" className="h-[18px] w-[18px]" />
-            Log out
+            <Icon
+              name={lock ? "lock" : "logout"}
+              className="h-[18px] w-[18px]"
+            />
+            {lock ? "Lock" : "Log out"}
           </button>
         </div>
       )}
