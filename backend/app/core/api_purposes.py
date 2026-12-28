@@ -24,6 +24,7 @@ GROUPS = {
     "customers": "The shop's customers, their groups and the sign-up form.",
     "registers": "Counters: setting up a device, its cash drawer, and the time clock.",
     "sales": "Selling at the register: price the cart, take the money, hold, return.",
+    "offline": "What a register keeps on the device, to sell while the internet is down.",
     "offers": "Automatic discounts and deals.",
     "reports": "Sales figures for the shop.",
     "card machines": "Card payments on the machine next to the register.",
@@ -310,6 +311,8 @@ POST /drawers/{drawer_id}/count | Add the cash count to a drawer that closed by 
 GET /timecards | See the hours people worked
 PUT /timecards/{entry_id} | Correct someone's clock-in or clock-out time
 DELETE /timecards/{entry_id} | Delete a wrong time entry
+GET /register/offline | Offline: get the settings, taxes, offers, people and item list to keep on the device
+POST /register/offline/items | Offline: get the new and changed items, with their prices here
 POST /register/quote | Work out the total of a cart with tax and discounts; nothing is saved
 POST /register/sales | Finish the sale: take the payment and make the receipt
 GET /register/quick-items | Get the one-tap items for the selling screen

@@ -13,7 +13,7 @@ from app.modules.customers.models import Customer
 from app.modules.registers.models import Register
 from app.modules.sales.models import HeldSale
 from app.modules.sales.schemas import CartIn, HeldSaleOut, HoldIn
-from app.modules.sales.service import _branch, _can_sell, _register, build_cart, rules_of
+from app.modules.sales.service import _can_sell, _register, build_cart, open_branch, rules_of
 
 # A location can keep this many on hold at once (a busy counter needs a handful, not hundreds).
 MAX_HELD = 50
@@ -73,7 +73,7 @@ async def list_held(session: AsyncSession, user: User, token: str | None) -> lis
 async def hold(session: AsyncSession, user: User, token: str | None, data: HoldIn) -> HeldSaleOut:
     await _can_sell(session, user)
     register = await _register(session, user, token)
-    branch = await _branch(session, register)
+    branch = await open_branch(session, register)
     count = len(
         list(
             await session.scalars(

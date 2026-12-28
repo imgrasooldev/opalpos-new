@@ -147,7 +147,7 @@ class Priced:
         return self.gross - self.discount
 
 
-async def _rates(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID) -> list[TaxRate]:
+async def rates_at(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID) -> list[TaxRate]:
     here = select(TaxRateBranch.tax_rate_id).where(TaxRateBranch.branch_id == branch_id)
     found = await session.scalars(
         select(TaxRate)
@@ -348,7 +348,7 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
             raise AppError(422, "reward_too_big", "That reward is more than the sale. Use fewer points.")
         _share(lines, reward)
 
-    rates = await _rates(session, user.business_id, branch.id)
+    rates = await rates_at(session, user.business_id, branch.id)
     exempt = bool(customer and customer.tax_exempt)
     parts: dict[str, Decimal] = {}
     for line in lines:
@@ -431,7 +431,7 @@ def _person(customer: Customer | None) -> str | None:
     return name or customer.phone or customer.email or "Customer"
 
 
-async def _branch(session: AsyncSession, register: Register) -> Branch:
+async def open_branch(session: AsyncSession, register: Register) -> Branch:
     branch = await session.get(Branch, register.branch_id)
     if branch is None or not branch.is_active:
         raise AppError(409, "location_closed", "This register's location is closed.")
@@ -447,7 +447,7 @@ async def quote(session: AsyncSession, user: User, token: str | None, data: Cart
     await _can_sell(session, user)
     register = await _register(session, user, token)
     rules = await rules_of(session, user.business_id)
-    return (await build_cart(session, user, await _branch(session, register), data, rules)).quote
+    return (await build_cart(session, user, await open_branch(session, register), data, rules)).quote
 
 
 QUICK_ITEMS = 24
@@ -596,7 +596,7 @@ def _take_payments(
 async def checkout(session: AsyncSession, user: User, token: str | None, data: CheckoutIn) -> SaleOut:
     await _can_sell(session, user)
     register = await _register(session, user, token)
-    branch = await _branch(session, register)
+    branch = await open_branch(session, register)
     rules = await rules_of(session, user.business_id)
     cart = await build_cart(session, user, branch, data, rules)
     q = cart.quote
@@ -868,7 +868,7 @@ async def _sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sale:
     return sale
 
 
-def _receipt(business: Business | None, branch: Branch, rules: ReceiptSettings) -> ReceiptShop:
+def receipt_shop(business: Business | None, branch: Branch, rules: ReceiptSettings) -> ReceiptShop:
     city = ", ".join(filter(None, [branch.city, " ".join(filter(None, [branch.state, branch.postal_code]))]))
     return ReceiptShop(
         name=business.name if business else "",
@@ -981,7 +981,7 @@ async def get_sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sal
             )
             for p in payments
         ],
-        receipt=_receipt(business, branch, rules.receipt),
+        receipt=receipt_shop(business, branch, rules.receipt),
     )
 
 
