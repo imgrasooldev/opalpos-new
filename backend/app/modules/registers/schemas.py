@@ -109,7 +109,7 @@ class PairIn(BaseModel):
 class ActivateIn(PairIn):
     # Without store: "Try it out" would send "string" for it, and that refuses even a right code.
     model_config = ConfigDict(
-        json_schema_extra={"examples": [{"code": "ABCD-EFGH", "device_name": "Counter 1"}]}
+        json_schema_extra={"examples": [{"code": "1234-5678", "device_name": "Counter 1"}]}
     )
 
     store: str | None = Field(

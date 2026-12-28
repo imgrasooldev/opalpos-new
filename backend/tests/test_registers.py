@@ -1,5 +1,6 @@
 """Registers: pairing a device, the shared cash drawer, the time clock and user locations."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -33,7 +34,7 @@ async def test_registers_drawer_and_time_clock(client: AsyncClient) -> None:
     uptown = await _call(client, "POST", owner, "branches", {"name": "Uptown"}, 201)
 
     front = await _call(client, "POST", owner, "registers", {"name": "Front", "branch_id": main["id"]}, 201)
-    assert front["pair_code"] and len(front["pair_code"]) == 9 and not front["paired"]
+    assert re.fullmatch(r"\d{4}-\d{4}", front["pair_code"]) and not front["paired"]
     await _call(client, "POST", owner, "registers", {"name": "front", "branch_id": main["id"]}, code=409)
     side = await _call(client, "POST", owner, "registers", {"name": "Side", "branch_id": uptown["id"]}, 201)
 
@@ -47,7 +48,7 @@ async def test_registers_drawer_and_time_clock(client: AsyncClient) -> None:
         "POST",
         cashier,
         "registers/pair",
-        {"code": front["pair_code"].lower(), "device_name": "iPad 1"},
+        {"code": front["pair_code"].replace("-", ""), "device_name": "iPad 1"},
     )
     device = paired["device_token"]
     assert paired["device"]["paired"] and paired["device"]["device_name"] == "iPad 1"

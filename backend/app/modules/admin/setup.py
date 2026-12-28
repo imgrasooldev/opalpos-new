@@ -241,7 +241,7 @@ async def pairing_codes(
     codes = []
     expires: datetime | None = None
     for register, branch in (await session.execute(query)).all():
-        code = issue_code(register, SHIPPED_CODE_HOURS)
+        code = await issue_code(session, register, SHIPPED_CODE_HOURS)
         expires = register.pair_code_expires_at
         codes.append(
             SheetCode(store=branch.name, address=_address(branch), register_name=register.name, code=code)

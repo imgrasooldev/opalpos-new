@@ -511,8 +511,9 @@ function PairForm({ onPaired }: { onPaired: () => Promise<void> }) {
           maxLength={12}
           autoFocus
           autoComplete="off"
-          placeholder="ABCD-EFGH"
-          className="[&_input]:font-mono [&_input]:uppercase [&_input]:tracking-widest"
+          inputMode="numeric"
+          placeholder="1234-5678"
+          className="[&_input]:font-mono [&_input]:tracking-widest"
         />
         <TextInput
           label="Device name (optional)"
