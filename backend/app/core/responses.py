@@ -14,6 +14,8 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
+from app.core.api_purposes import GROUPS, purpose_of
+
 
 def is_page(content: object) -> bool:
     return isinstance(content, dict) and isinstance(content.get("items"), list) and "total" in content
@@ -109,8 +111,10 @@ def install_openapi(app: FastAPI) -> None:
             return app.openapi_schema
         spec = get_openapi(title=app.title, version=app.version, description=__doc__, routes=app.routes)
         schemas = spec["components"]["schemas"]
-        for path in spec["paths"].values():
-            for operation in path.values():
+        spec["tags"] = [{"name": name, "description": text} for name, text in GROUPS.items()]
+        for address, path in spec["paths"].items():
+            for method, operation in path.items():
+                operation["summary"] = purpose_of(method, address) or operation["summary"]
                 answers = operation["responses"]
                 for status, answer in answers.items():
                     content = answer.get("content", {}).get("application/json")
