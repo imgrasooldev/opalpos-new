@@ -206,6 +206,27 @@ async def remove_register(
     return await shop_setup(session, business_id)
 
 
+async def register_code(
+    session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, register_id: uuid.UUID
+) -> CodeSheet:
+    """For a shop on the phone: its device lost the app, or was replaced. The device paired now keeps
+    working until the code is used, and the owner is told when it is."""
+    business = await _business(session, business_id)
+    register = await session.get(Register, register_id)
+    if register is None or register.business_id != business_id or not register.is_active:
+        raise AppError(404, "not_found", "Register not found.")
+    branch = await _store(session, business_id, register.branch_id)
+    code = await issue_code(session, register)
+    expires = register.pair_code_expires_at
+    assert expires is not None
+    audit(session, admin, "made_register_code", register.name, business)
+    await session.commit()
+    row = SheetCode(store=branch.name, address=_address(branch), register_name=register.name, code=code)
+    return CodeSheet(
+        business=business.name, activate_url=_activate_url(business), expires_at=expires, codes=[row]
+    )
+
+
 async def set_shipped(
     session: AsyncSession, admin: PlatformAdmin, business_id: uuid.UUID, branch_id: uuid.UUID, shipped: bool
 ) -> ShopSetup:
@@ -216,6 +237,10 @@ async def set_shipped(
         audit(session, admin, "devices_shipped" if shipped else "devices_not_shipped", branch.name, business)
         await session.commit()
     return await shop_setup(session, business_id)
+
+
+def _activate_url(business: Business) -> str:
+    return f"{store_url(business.slug) or get_settings().app_url}/activate"
 
 
 async def pairing_codes(
@@ -250,9 +275,8 @@ async def pairing_codes(
         raise AppError(409, "nothing_to_pair", "Every register here already has its device.")
     audit(session, admin, "printed_pairing_codes", f"registers: {len(codes)}", business)
     await session.commit()
-    address = store_url(business.slug) or get_settings().app_url
     return CodeSheet(
-        business=business.name, activate_url=f"{address}/activate", expires_at=expires, codes=codes
+        business=business.name, activate_url=_activate_url(business), expires_at=expires, codes=codes
     )
 
 

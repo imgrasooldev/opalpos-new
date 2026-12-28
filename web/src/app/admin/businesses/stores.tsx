@@ -191,6 +191,7 @@ export function StoresCard({
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState<StoreDraft | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const [phoneCode, setPhoneCode] = useState<Sheet | null>(null);
   const url = `businesses/${businessId}/setup`;
 
   useEffect(() => {
@@ -248,6 +249,34 @@ export function StoresCard({
       undefined,
       `${register.name} removed.`,
     );
+  }
+
+  /** The shop is on the phone: its app was removed, or the device was replaced. */
+  async function newCode(register: SetupRegister) {
+    const ok = await feedback.confirm({
+      title: `New code for ${register.name}?`,
+      message: `Give it only to the owner or a manager you know: whoever types it gets this register. ${
+        register.paired
+          ? "The device it has now stops being this register when the code is used."
+          : register.code_expires_at
+            ? "The code it has now stops working."
+            : ""
+      }`.trim(),
+      confirmLabel: "Make code",
+    });
+    if (!ok) return;
+    setBusy(true);
+    const { data, error } = await sendAdmin<Sheet>(
+      "POST",
+      `${url}/registers/${register.id}/code`,
+    );
+    setBusy(false);
+    if (!data) {
+      feedback.toast(error ?? "Could not make the code.", "error");
+      return;
+    }
+    setPhoneCode(data);
+    getJson<ShopSetup>(url).then((fresh) => fresh && setShop(fresh));
   }
 
   async function printCodes(store: SetupStore | null) {
@@ -382,6 +411,17 @@ export function StoresCard({
                         <button
                           type="button"
                           disabled={busy}
+                          onClick={() => newCode(register)}
+                          aria-label={`New code for ${register.name}`}
+                          className="rounded-lg px-2 py-1 text-xs font-semibold text-accent hover:bg-accent/5 disabled:opacity-50"
+                        >
+                          New code
+                        </button>
+                      )}
+                      {canManage && (
+                        <button
+                          type="button"
+                          disabled={busy}
                           onClick={() => removeRegister(register)}
                           aria-label={`Remove ${register.name}`}
                           className="rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
@@ -479,7 +519,46 @@ export function StoresCard({
         </div>
       )}
       {sheet && <CodeSheet sheet={sheet} onClose={() => setSheet(null)} />}
+      {phoneCode && (
+        <PhoneCode sheet={phoneCode} onClose={() => setPhoneCode(null)} />
+      )}
     </Card>
+  );
+}
+
+/** One code to read out. */
+function PhoneCode({ sheet, onClose }: { sheet: Sheet; onClose: () => void }) {
+  const [row] = sheet.codes;
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Activation code"
+    >
+      <div className="absolute inset-0 bg-overlay backdrop-blur-sm" />
+      <div className="dialog-in relative w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl">
+        <h2 className="text-lg font-bold text-navy">{row.register_name}</h2>
+        <p className="mt-1 text-sm text-muted">{sheet.business}</p>
+        <p className="my-5 rounded-xl bg-slate-50 py-4 font-mono text-3xl font-bold tracking-widest text-navy">
+          {row.code}
+        </p>
+        <p className="text-sm text-muted">
+          They type it in the OpalPOS app on the device, or at{" "}
+          <span className="font-semibold text-navy">
+            {sheet.activate_url.replace(/^https?:\/\//, "")}
+          </span>
+          . It works once, for 24 hours, and can&apos;t be shown again.
+        </p>
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-5 h-10 w-full rounded-xl bg-accent text-sm font-semibold text-white hover:bg-accent/90"
+        >
+          Done
+        </button>
+      </div>
+    </div>
   );
 }
 

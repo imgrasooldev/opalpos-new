@@ -107,6 +107,7 @@ GET /admin/businesses/{business_id}/setup | See a shop's stores and registers, a
 POST /admin/businesses/{business_id}/setup/stores | Set up a shop: add a store with its registers
 POST /admin/businesses/{business_id}/setup/stores/{branch_id}/registers | Set up a shop: add more registers to a store
 DELETE /admin/businesses/{business_id}/setup/registers/{register_id} | Set up a shop: remove a register
+POST /admin/businesses/{business_id}/setup/registers/{register_id}/code | Make a new activation code for one register, for a shop on the phone
 PUT /admin/businesses/{business_id}/setup/stores/{branch_id}/shipped | Mark a store's devices as shipped, or not shipped
 POST /admin/businesses/{business_id}/setup/codes | Make the activation codes to print and send with the devices
 GET /admin/businesses/{business_id} | Open one shop: owner, plan, usage and status
