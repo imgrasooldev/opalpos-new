@@ -116,6 +116,8 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
         True,
     ),
 ]
+# Set for everyone in with a PIN: no passwords, log-in emails or new password log-ins (see team.service).
+PIN_SESSION_KEY = "pin_session"
 # The owner after a PIN log-in on a register: everything at the counter, nothing that runs the shop.
 # Four digits can be seen over a shoulder, so the rest needs their password (see auth.deps).
 OWNER_ON_REGISTER_KEY = "owner_on_register"

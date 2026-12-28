@@ -154,6 +154,52 @@ async def test_manager_adds_a_cashier_who_switches_in(client: AsyncClient) -> No
     assert (await pin_in(client, device, "1111")).status_code == 429
 
 
+async def test_a_manager_pin_gives_no_way_to_a_password(client: AsyncClient) -> None:
+    owner, _, front = await shop(client)
+    roles = await roles_by_name(client, owner)
+    manager, cashier = roles["Manager"]["id"], roles["Cashier"]["id"]
+    everything = [*roles["Manager"]["permissions"], "users.edit", "roles.view", "roles.edit"]  # type: ignore[misc]
+    await _call(client, "PATCH", owner, f"team/roles/{manager}", {"permissions": everything})
+    login = {"role_id": manager, "password": "manager-pass-1"}
+    mia = await add(client, owner, username="mia", name="Mia", pin="8888", email="mia@example.com", **login)
+    lee = await add(client, owner, username="lee", name="Lee", pin="9999", **login)
+    sam = await add(client, owner, username="sam", name="Sam", pin="1111", role_id=cashier)
+    device = (await activate(client, front["pair_code"])).json()["device_token"]
+    at_counter = (await pin_in(client, device, "8888")).json()
+    # The same on a browser the owner opened with a password.
+    switched = (await client.post(f"{API}/auth/pin", json={"pin": "8888"}, headers=bearer(owner))).json()
+
+    secret = {"password": "stolen-pass-1"}
+    for who in (at_counter, switched):
+        for method, path, body in (
+            ("PATCH", f"team/users/{mia['id']}", secret),
+            ("PATCH", f"team/users/{mia['id']}", {"email": "thief@example.com"}),
+            ("PATCH", f"team/users/{mia['id']}", {"email": None}),
+            ("PATCH", f"team/users/{lee['id']}", secret),
+            ("PATCH", f"team/users/{lee['id']}", {"email": "thief@example.com"}),
+            ("PATCH", f"team/users/{sam['id']}", secret),
+            ("PATCH", f"team/users/{sam['id']}", {"role_id": manager}),
+            ("PATCH", f"team/roles/{cashier}", {"pin_login": False}),
+            ("POST", f"team/users/{lee['id']}/reset-two-step", None),
+            ("POST", "team/users", {"username": "new", "name": "New", "pin": "3333", **login}),
+        ):
+            answer = await client.request(method, f"{API}/{path}", json=body, headers=bearer(who))
+            assert answer.status_code == 403, (path, body, answer.text)
+            assert answer.json()["error"]["code"] == "own_login", (path, body)
+
+    # What a manager does at the counter still works, and saving a form with the same email is fine.
+    same = {"name": "Mia B", "email": "Mia@example.com", "phone": None, "role_id": manager}
+    await _call(client, "PATCH", at_counter, f"team/users/{mia['id']}", same)
+    await _call(
+        client, "PATCH", at_counter, f"team/users/{sam['id']}", {"email": "sam@example.com", "pin": "1212"}
+    )
+    await add(client, at_counter, username="kim", name="Kim", role_id=cashier, pin="2222")
+
+    # With her own password she changes it.
+    own = await client.post(f"{API}/auth/login", json={"login": "mia", "password": "manager-pass-1"})
+    await _call(client, "PATCH", own.json(), f"team/users/{mia['id']}", {"password": "manager-pass-2"})
+
+
 async def test_good_pins_never_lock_a_device_opened_with_a_password(client: AsyncClient) -> None:
     owner, _, _ = await shop(client)
     roles = await roles_by_name(client, owner)

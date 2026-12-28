@@ -34,7 +34,7 @@ from app.modules.staff.models import Department, StaffMove
 from app.modules.staff.service import department_staff_of
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
-from app.modules.team.permissions import ALL_PERMISSIONS, permissions_of
+from app.modules.team.permissions import ALL_PERMISSIONS, PIN_SESSION_KEY, permissions_of
 from app.modules.team.schemas import PersonRef, RoleIn, RoleOut, RoleUpdate, UserIn, UserRow, UserUpdate
 
 PIN_MAX_FAILURES = 5
@@ -137,6 +137,8 @@ async def update_role(
         await _check_grant(session, actor, [p for p in data.permissions if p not in role.permissions])
         role.permissions = [p for p in ALL_PERMISSIONS if p in data.permissions]
     if data.pin_login is not None and data.pin_login != role.pin_login:
+        if not data.pin_login:
+            _needs_password_login(session)
         members = (await session.scalars(select(User).where(User.role_id == role.id))).all()
         if data.pin_login and any(m.pin_hash is None for m in members):
             raise AppError(
@@ -336,9 +338,18 @@ async def _sign_out(session: AsyncSession, user: User) -> None:
     )
 
 
+def _needs_password_login(session: AsyncSession) -> None:
+    """Whoever saw a manager's 4-digit PIN must not get a way in from anywhere with it: no new password,
+    log-in email or person with a password. All of that takes a log-in with their own password."""
+    if session.info.get(PIN_SESSION_KEY):
+        raise AppError(403, "own_login", "Log in with your password to do this.")
+
+
 async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserRow:
     role = await _role(session, actor, data.role_id)
     await _check_grant(session, actor, role.permissions)
+    if data.password or not role.pin_login:
+        _needs_password_login(session)
     username = data.username.lower()
     email = data.email.lower() if data.email else None
     phone = data.phone.strip() if data.phone else None
@@ -412,6 +423,7 @@ async def reset_two_step(session: AsyncSession, actor: User, user_id: uuid.UUID)
         raise AppError(403, "forbidden", "The owner's two-step login can only be reset by OpalPOS support.")
     if user.id == actor.id:
         raise AppError(403, "own_account", "Turn your own off in Your account.")
+    _needs_password_login(session)
     if user.role_id:
         current = await session.get(BusinessRole, user.role_id)
         await _check_grant(session, actor, current.permissions if current else [])
@@ -436,6 +448,10 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
         raise AppError(403, "own_account", "You can't change your own role or turn off your own account.")
     if owner and ({"role_id", "admin_ids", "is_active"} & fields or data.branch_ids):
         raise AppError(403, "forbidden", "The owner has no role and can't be turned off.")
+    # "Forgot password" goes to the email, so it counts as the password.
+    new_email = "email" in fields and (data.email or "").lower() != (user.email or "")
+    if data.password or (new_email and not await is_pin_only(session, user)):
+        _needs_password_login(session)
 
     await _check_unique(
         session,
@@ -459,6 +475,8 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
     if data.role_id is not None and data.role_id != user.role_id:
         role = await _role(session, actor, data.role_id)
         await _check_grant(session, actor, role.permissions)
+        if not role.pin_login:
+            _needs_password_login(session)
         user.role_id = role.id
         user.role = Role.Cashier if role.pin_login else Role.Manager
         await _sign_out(session, user)

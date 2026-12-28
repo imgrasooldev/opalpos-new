@@ -54,6 +54,10 @@ async def get_current_user(
     request.state.device_hash = payload.get("dev")
     if "dev" in payload and await paired_register(session, user.business_id, str(payload["dev"])) is None:
         raise AppError(401, "device_unpaired", "This device is no longer a register. Set it up again.")
+    if "dev" in payload or "via" in payload:
+        from app.modules.team.permissions import PIN_SESSION_KEY
+
+        session.info[PIN_SESSION_KEY] = True
     if "dev" in payload and user.role == Role.Owner:
         _limit_owner_on_register(request, session, user)
     if "imp" in payload:

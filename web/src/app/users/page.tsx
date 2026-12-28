@@ -462,6 +462,8 @@ export default function UsersPage() {
                             </Link>
                           )}
                           {canEdit &&
+                            !me?.device_register &&
+                            !me?.device_admin &&
                             user.two_step &&
                             !user.is_owner &&
                             !self && (
@@ -617,6 +619,9 @@ function UserDialog({
   const limited = Boolean(user?.is_owner) || (self && !can(me, "users.edit"));
   const role = roles.find((r) => r.id === roleId);
   const pinLogin = !user?.is_owner && Boolean(role?.pin_login);
+  // In with a PIN: passwords and log-in emails need their own password log-in (the API refuses them).
+  const byPin = Boolean(me.device_register || me.device_admin);
+  const emailLocked = byPin && Boolean(user) && !user?.pin_login;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -631,9 +636,9 @@ function UserDialog({
       ((form.get(key) as string | null) ?? "").trim();
     const body: Record<string, unknown> = {
       name: text("name"),
-      email: text("email") || null,
       phone: text("phone") || null,
     };
+    if (!emailLocked) body.email = text("email") || null;
     if (text("password")) body.password = text("password");
     if (text("pin")) body.pin = text("pin");
     if (form.get("remove_pin")) body.remove_pin = true;
@@ -710,6 +715,12 @@ function UserDialog({
             name="email"
             type="email"
             defaultValue={user?.email ?? ""}
+            disabled={emailLocked}
+            hint={
+              emailLocked
+                ? "To change the email or password, log in with your password."
+                : undefined
+            }
           />
           <TextInput
             label="Phone"
@@ -729,7 +740,11 @@ function UserDialog({
                 className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10 disabled:bg-slate-50 disabled:text-muted"
               >
                 {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
+                  <option
+                    key={r.id}
+                    value={r.id}
+                    disabled={byPin && !r.pin_login && r.id !== user?.role_id}
+                  >
                     {r.name} {r.pin_login ? "(PIN login)" : "(password login)"}
                   </option>
                 ))}
@@ -749,7 +764,7 @@ function UserDialog({
               placeholder="e.g. 2.5"
             />
           )}
-          {!pinLogin && (
+          {!pinLogin && !byPin && (
             <TextInput
               label={user ? "New password" : "Password"}
               name="password"
