@@ -97,6 +97,8 @@ class RegisterOut(BaseModel):
     device_name: str | None
     device_serial: str | None = None
     device_serial_kind: SerialKind | None = None
+    # Too many wrong PINs (log-in or manager approval): until then, or until someone unlocks it.
+    pin_locked_until: datetime | None = None
     paired_at: datetime | None
     last_seen_at: datetime | None
     # Shown once, right after it is made.

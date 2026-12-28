@@ -621,6 +621,7 @@ function UserDialog({
   const pinLogin = !user?.is_owner && Boolean(role?.pin_login);
   // In with a PIN: passwords and log-in emails need their own password log-in (the API refuses them).
   const byPin = Boolean(me.device_register || me.device_admin);
+  const pinLocked = byPin && !can(me, "users.edit");
   const emailLocked = byPin && Boolean(user) && !user?.pin_login;
 
   useEffect(() => {
@@ -718,7 +719,7 @@ function UserDialog({
             disabled={emailLocked}
             hint={
               emailLocked
-                ? "To change the email or password, log in with your password."
+                ? "To change the email, password or your own PIN, log in with your password."
                 : undefined
             }
           />
@@ -780,26 +781,28 @@ function UserDialog({
               }
             />
           )}
-          <TextInput
-            label={user?.has_pin ? "New 4-digit PIN" : "4-digit PIN"}
-            name="pin"
-            minLength={4}
-            title="Exactly 4 digits"
-            inputMode="numeric"
-            pattern="[0-9]{4}"
-            maxLength={4}
-            required={!user?.is_owner && !user?.has_pin}
-            autoComplete="off"
-            hint={
-              user?.has_pin
-                ? "Leave empty to keep the current PIN."
-                : pinLogin
-                  ? "They log in with this PIN on a shop device."
-                  : user?.is_owner
-                    ? "Optional: to log in at a register. Settings and staff still need your password."
-                    : "To switch in quickly on a shop device. Every user has one."
-            }
-          />
+          {!pinLocked && (
+            <TextInput
+              label={user?.has_pin ? "New 4-digit PIN" : "4-digit PIN"}
+              name="pin"
+              minLength={4}
+              title="Exactly 4 digits"
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              required={!user?.is_owner && !user?.has_pin}
+              autoComplete="off"
+              hint={
+                user?.has_pin
+                  ? "Leave empty to keep the current PIN. A new one ends their open PIN log-ins."
+                  : pinLogin
+                    ? "They log in with this PIN on a shop device."
+                    : user?.is_owner
+                      ? "Optional: to log in at a register. Settings and staff still need your password."
+                      : "To switch in quickly on a shop device. Every user has one."
+              }
+            />
+          )}
         </div>
 
         {user?.has_pin && user.is_owner && (

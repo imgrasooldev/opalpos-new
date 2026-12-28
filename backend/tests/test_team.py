@@ -314,13 +314,17 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
         await client.delete(f"/api/v1/team/users/{cashier['id']}", headers=bearer(sue))
     ).status_code == 403
 
-    # A cashier sees no users, and can only change their own name, contact and PIN.
+    # A cashier sees no users, and can only change their own name and contact. Their PIN is set for them.
     sam = await pin(client, owner, "1111")
     assert (await client.get("/api/v1/team/users", headers=bearer(sam))).status_code == 403
     own_pin = await client.patch(
         f"/api/v1/team/users/{cashier['id']}", json={"pin": "5555"}, headers=bearer(sam)
     )
-    assert own_pin.status_code == 200
+    assert own_pin.status_code == 403
+    own_name = await client.patch(
+        f"/api/v1/team/users/{cashier['id']}", json={"name": "Samuel"}, headers=bearer(sam)
+    )
+    assert own_name.status_code == 200
     own_commission = await client.patch(
         f"/api/v1/team/users/{cashier['id']}", json={"commission_percent": "50"}, headers=bearer(sam)
     )

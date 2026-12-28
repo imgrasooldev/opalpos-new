@@ -96,6 +96,12 @@ async def unpair(register_id: uuid.UUID, user: Edit, session: SessionDep) -> Reg
     return await service.unpair(session, user, register_id)
 
 
+@router.post("/registers/{register_id}/unlock-pins", response_model=RegisterOut)
+async def unlock_pins(register_id: uuid.UUID, user: View, session: SessionDep) -> RegisterOut:
+    """After too many wrong PINs. Needs the approve permission and a password log-in."""
+    return await service.unlock_pins(session, user, register_id)
+
+
 @router.delete("/registers/{register_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_register(register_id: uuid.UUID, user: Edit, session: SessionDep) -> None:
     await service.delete_register(session, user, register_id)

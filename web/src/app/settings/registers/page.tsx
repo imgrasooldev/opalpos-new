@@ -9,7 +9,7 @@ import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { SettingsFrame } from "@/components/settings-frame";
-import { can, useShop } from "@/components/shop-shell";
+import { can, ownLogin, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
 import { dateTime, serialText, type Register } from "@/lib/registers";
 import type { Department } from "@/lib/staff";
@@ -30,6 +30,9 @@ export default function RegistersPage() {
   const [code, setCode] = useState<Register | null>(null);
   const canView = can(me, "registers.view");
   const canEdit = can(me, "registers.edit");
+  const canUnlock =
+    can(me, "approvals.give") &&
+    Boolean(me && (ownLogin(me) || me.admin_view));
 
   const load = useCallback(async () => {
     const { data } = await request<Register[]>("GET", "registers");
@@ -56,7 +59,7 @@ export default function RegistersPage() {
 
   async function act(
     register: Register,
-    path: "code" | "unpair",
+    path: "code" | "unpair" | "unlock-pins",
   ): Promise<void> {
     if (path === "unpair") {
       const ok = await feedback.confirm({
@@ -77,7 +80,10 @@ export default function RegistersPage() {
       return;
     }
     if (path === "code") setCode(data);
-    else feedback.toast(`${register.name} unpaired`);
+    else
+      feedback.toast(
+        `${register.name} ${path === "unpair" ? "unpaired" : "unlocked"}`,
+      );
     await load();
   }
 
@@ -213,6 +219,12 @@ export default function RegistersPage() {
                             {serialText(r)}
                           </p>
                         )}
+                        {r.pin_locked_until && (
+                          <p className="mt-0.5 text-xs font-semibold text-amber-700">
+                            Too many wrong PINs. Locked until{" "}
+                            {dateTime(r.pin_locked_until)}
+                          </p>
+                        )}
                         {r.drawer && (
                           <p className="mt-0.5 truncate text-xs text-muted">
                             Drawer open since {dateTime(r.drawer.opened_at)}
@@ -234,6 +246,14 @@ export default function RegistersPage() {
                         />
                         {r.paired && r.is_active ? "Paired" : "Not paired"}
                       </span>
+                      {r.pin_locked_until && canUnlock && (
+                        <button
+                          onClick={() => act(r, "unlock-pins")}
+                          className={`${BUTTON} text-amber-700`}
+                        >
+                          Unlock
+                        </button>
+                      )}
                       {canEdit && (
                         <div className="flex flex-wrap gap-2">
                           {r.is_active && (

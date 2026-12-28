@@ -294,6 +294,7 @@ PATCH /registers/{register_id} | Rename a register, move it, or turn it off
 DELETE /registers/{register_id} | Delete a register that was never used
 POST /registers/{register_id}/code | Get a new activation code, for a new or changed device
 POST /registers/{register_id}/unpair | Disconnect the device from this register (lost or stolen)
+POST /registers/{register_id}/unlock-pins | Open a register locked by too many wrong PINs
 GET /register | The register's start screen: is the drawer open, and what may this person do
 POST /register/drawer/start | Start of the day: open the cash drawer with the starting cash
 POST /register/drawer/move | Put cash in or take cash out of the drawer, with a reason

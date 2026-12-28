@@ -39,6 +39,8 @@ export type Register = {
   /** The device's own number. Without a device paired: the last one it had. */
   device_serial: string | null;
   device_serial_kind: SerialKind | null;
+  /** Too many wrong PINs: locked until then, or until someone unlocks it. */
+  pin_locked_until: string | null;
   paired_at: string | null;
   last_seen_at: string | null;
   pair_code: string | null;

@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 
 from fastapi import Request
-from sqlalchemy import case, delete, update
+from sqlalchemy import case, delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +42,12 @@ ADMIN_CODE = Rule(
 LOGIN_CODE = Rule("login-code", 5, 15 * MINUTE, 15 * MINUTE, ADMIN_CODE.message)
 PIN = Rule("pin", 5, 15 * MINUTE, 15 * MINUTE, "Too many wrong PINs. Try again in {minutes} min.")
 PIN_DAY = Rule("pin-day", 15, 24 * HOUR, 24 * HOUR, "Too many wrong PINs today. Log in with a password.")
+# The same day limit on a register, where nobody has a password to type.
+_UNLOCK = "The owner or a manager can unlock this register on the web, under Settings → Registers."
+REGISTER_PIN_DAY = Rule("pin-day", 15, 24 * HOUR, 24 * HOUR, f"Too many wrong PINs today. {_UNLOCK}")
+APPROVE_DAY = Rule("approve-day", 15, 24 * HOUR, 24 * HOUR, f"Too many wrong manager PINs today. {_UNLOCK}")
+# "This PIN is taken" gives away someone's PIN, so nobody but the owner may try many.
+PIN_SET = Rule("pin-set", 40, 24 * HOUR, 24 * HOUR, "Too many new PINs today. Ask the owner to set this one.")
 RESET_CODE = Rule("reset-code", 5, HOUR, HOUR, "Too many wrong codes. Ask for a new code in {minutes} min.")
 FORGOT = Rule("forgot", 3, HOUR, HOUR, "Too many reset emails. Try again in {minutes} min.")
 # One address (IP) trying many accounts: password spraying, bots.
@@ -50,6 +56,12 @@ FORGOT_IP = Rule("forgot-ip", 10, HOUR, HOUR)
 SIGNUP_IP = Rule("signup-ip", 10, HOUR, HOUR)
 # Activation codes work without a log-in, so guessing them is slowed down hard.
 ACTIVATE_IP = Rule("activate-ip", 10, HOUR, HOUR, ADMIN_CODE.message)
+
+
+class Locked(AppError):
+    """fresh: this very try locked it (so someone can be told once)."""
+
+    fresh = False
 
 
 def client_ip(request: Request) -> str:
@@ -61,9 +73,9 @@ def _key(rule: Rule, subject: str) -> str:
     return f"{rule.name}:{subject.strip().lower()}"[:200]
 
 
-def _locked(rule: Rule, until: int, now: int) -> AppError:
+def _locked(rule: Rule, until: int, now: int) -> Locked:
     minutes = max(1, math.ceil((until - now) / 60))
-    return AppError(429, "locked", rule.message.format(minutes=minutes))
+    return Locked(429, "locked", rule.message.format(minutes=minutes))
 
 
 async def attempt(session: AsyncSession, rule: Rule, subject: str) -> None:
@@ -96,7 +108,9 @@ async def attempt(session: AsyncSession, rule: Rule, subject: str) -> None:
             .values(hits=0, window_start=now, locked_until=until)
         )
         await session.commit()
-        raise _locked(rule, until, now)
+        error = _locked(rule, until, now)
+        error.fresh = True
+        raise error
     await session.commit()
 
 
@@ -107,6 +121,20 @@ async def forgive(session: AsyncSession, rule: Rule, subject: str) -> None:
         .where(AuthThrottle.key == _key(rule, subject), AuthThrottle.hits > 0)
         .values(hits=AuthThrottle.hits - 1)
     )
+
+
+async def locked_until(session: AsyncSession, keys: list[tuple[Rule, str]]) -> dict[str, int]:
+    """When each locked subject opens again (unix time); subjects that aren't locked are left out."""
+    subjects = {_key(rule, subject): subject for rule, subject in keys}
+    rows = await session.execute(
+        select(AuthThrottle.key, AuthThrottle.locked_until).where(
+            AuthThrottle.key.in_(subjects), AuthThrottle.locked_until > int(time.time())
+        )
+    )
+    found: dict[str, int] = {}
+    for key, until in rows:
+        found[subjects[key]] = max(found.get(subjects[key], 0), until or 0)
+    return found
 
 
 async def clear(session: AsyncSession, rule: Rule, subject: str) -> None:

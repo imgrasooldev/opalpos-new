@@ -20,6 +20,7 @@ from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
 from app.modules.registers import approval
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
+from app.modules.registers.pin_locks import locked_registers, open_locks, unlock
 from app.modules.registers.schemas import (
     Activated,
     ActivateIn,
@@ -249,6 +250,7 @@ async def _register_rows(
     )
     blind = viewer is not None and await _blind(session, viewer)
     rules = await drawer_rules(session, registers[0].business_id) if registers else DrawerSettings()
+    locked = await locked_registers(session, [r.id for r in registers])
     rows = []
     for r in registers:
         drawer = drawers.get(r.id)
@@ -279,6 +281,7 @@ async def _register_rows(
                 device_name=r.device_name,
                 device_serial=r.device_serial,
                 device_serial_kind=r.device_serial_kind,
+                pin_locked_until=locked.get(r.id),
                 paired_at=r.paired_at,
                 last_seen_at=r.last_seen_at,
                 drawer=open_drawer,
@@ -399,6 +402,12 @@ async def unpair(session: AsyncSession, actor: User, register_id: uuid.UUID) -> 
     return (await _register_rows(session, [register]))[0]
 
 
+async def unlock_pins(session: AsyncSession, actor: User, register_id: uuid.UUID) -> RegisterOut:
+    register = await _register(session, actor, register_id)
+    await unlock(session, actor, register)
+    return (await _register_rows(session, [register], actor))[0]
+
+
 async def delete_register(session: AsyncSession, actor: User, register_id: uuid.UUID) -> None:
     register = await _register(session, actor, register_id)
     if await session.scalar(
@@ -437,6 +446,7 @@ async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
     if register is None or not _code_works(register):
         raise BAD_CODE
     token = _claim(register, data)
+    await open_locks(session, register)
     await session.commit()
     return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
 
@@ -483,6 +493,7 @@ async def activate(session: AsyncSession, data: ActivateIn, ip: str, user_agent:
     ensure_active(business)
     refuse_if_blocked(business)
     token = _claim(register, data)
+    await open_locks(session, register)
     info = await _device_info(session, register)
     device = device_of(user_agent)
     await notify_owners(
