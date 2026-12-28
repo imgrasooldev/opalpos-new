@@ -15,6 +15,17 @@ export type OpenDrawer = {
   drop_due: boolean;
 };
 
+export type SerialKind = "serial" | "android_id";
+
+/** "Serial no. PX123", or "Android ID 9f2c…" when the app can't read the serial number. */
+export function serialText(d: {
+  device_serial: string | null;
+  device_serial_kind: SerialKind | null;
+}): string {
+  if (!d.device_serial) return "";
+  return `${d.device_serial_kind === "android_id" ? "Android ID" : "Serial no."} ${d.device_serial}`;
+}
+
 export type Register = {
   id: string;
   name: string;
@@ -25,6 +36,9 @@ export type Register = {
   is_active: boolean;
   paired: boolean;
   device_name: string | null;
+  /** The device's own number. Without a device paired: the last one it had. */
+  device_serial: string | null;
+  device_serial_kind: SerialKind | null;
   paired_at: string | null;
   last_seen_at: string | null;
   pair_code: string | null;

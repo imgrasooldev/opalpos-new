@@ -5,7 +5,7 @@ from decimal import Decimal
 from ipaddress import ip_address
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Cash = Annotated[Decimal, Field(ge=0, le=1_000_000, decimal_places=2)]
 CashMoved = Annotated[Decimal, Field(gt=0, le=1_000_000, decimal_places=2)]
@@ -82,6 +82,9 @@ class OpenDrawer(BaseModel):
     drop_due: bool = False
 
 
+SerialKind = Literal["serial", "android_id"]
+
+
 class RegisterOut(BaseModel):
     id: uuid.UUID
     name: str
@@ -92,6 +95,8 @@ class RegisterOut(BaseModel):
     is_active: bool
     paired: bool
     device_name: str | None
+    device_serial: str | None = None
+    device_serial_kind: SerialKind | None = None
     paired_at: datetime | None
     last_seen_at: datetime | None
     # Shown once, right after it is made.
@@ -104,12 +109,35 @@ class RegisterOut(BaseModel):
 class PairIn(BaseModel):
     code: str = Field(min_length=6, max_length=12)
     device_name: str | None = Field(default=None, max_length=100)
+    device_serial: str | None = Field(
+        default=None, max_length=64, description="The device's own number, to know later which device this is"
+    )
+    device_serial_kind: SerialKind = Field(
+        default="serial",
+        description="serial: the number on the device's label. android_id: ANDROID_ID, when the app can't read it",
+    )
+
+    @field_validator("device_serial")
+    @classmethod
+    def _real_number(cls, value: str | None) -> str | None:
+        """Android answers "unknown" when an app may not read the serial number: that is no number."""
+        value = (value or "").strip()
+        return None if value.lower() in ("", "unknown", "null") else value
 
 
 class ActivateIn(PairIn):
     # Without store: "Try it out" would send "string" for it, and that refuses even a right code.
     model_config = ConfigDict(
-        json_schema_extra={"examples": [{"code": "1234-5678", "device_name": "Counter 1"}]}
+        json_schema_extra={
+            "examples": [
+                {
+                    "code": "1234-5678",
+                    "device_name": "Counter 1",
+                    "device_serial": "PX1234567890",
+                    "device_serial_kind": "serial",
+                }
+            ]
+        }
     )
 
     store: str | None = Field(

@@ -33,6 +33,11 @@ class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # The paired device keeps a secret token (in an httpOnly cookie); only its sha256 is stored.
     device_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     device_name: Mapped[str | None] = mapped_column(String(100))
+    # The device's own number, sent by the app: "serial" (on its label) or "android_id". Only a record of
+    # which device this is, never a proof: anyone can send any number. Stays after an unpair, so a lost
+    # device can still be looked up; the next device replaces it.
+    device_serial: Mapped[str | None] = mapped_column(String(64), index=True)
+    device_serial_kind: Mapped[str | None] = mapped_column(String(20))
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The web app build the device has loaded (git commit), and its browser ("Chrome on Windows").

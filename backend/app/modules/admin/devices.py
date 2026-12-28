@@ -31,6 +31,11 @@ class DeviceRow(BaseModel):
     branch: str
     name: str
     device_name: str | None
+    # The device's own number. On a register without a device: the last one it had.
+    device_serial: str | None
+    device_serial_kind: str | None
+    # Other registers set up on the same device ("Shop · Register"): it was moved, or a number is wrong.
+    same_device: list[str]
     browser: str | None
     app_version: str | None
     paired: bool
@@ -65,6 +70,24 @@ def _utc(value: datetime | None) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+async def _by_serial(session: AsyncSession) -> dict[str, list[tuple[uuid.UUID, str]]]:
+    """The registers paired now, by the number of their device."""
+    found: dict[str, list[tuple[uuid.UUID, str]]] = {}
+    rows = await session.execute(
+        select(Register.id, Register.device_serial, Business.name, Register.name)
+        .join(Business, Business.id == Register.business_id)
+        .where(
+            Register.device_serial.is_not(None),
+            Register.device_token_hash.is_not(None),
+            Register.admin_temp_until.is_(None),
+            Business.delete_after.is_(None),
+        )
+    )
+    for register_id, serial, shop, name in rows:
+        found.setdefault(serial or "", []).append((register_id, f"{shop} · {name}"))
+    return found
+
+
 async def devices_page(
     session: AsyncSession,
     *,
@@ -85,12 +108,16 @@ async def devices_page(
     if q.strip():
         like = f"%{q.strip()}%"
         query = query.where(
-            Business.name.ilike(like) | Register.name.ilike(like) | Register.device_name.ilike(like)
+            Business.name.ilike(like)
+            | Register.name.ilike(like)
+            | Register.device_name.ilike(like)
+            | Register.device_serial.ilike(like)
         )
     rows = (await session.execute(query)).all()
     open_drawers = set(
         await session.scalars(select(DrawerSession.register_id).where(DrawerSession.closed_at.is_(None)))
     )
+    on_device = await _by_serial(session)
     now = datetime.now(UTC)
     online_since = now - timedelta(minutes=ONLINE_MINUTES)
     quiet_since = now - timedelta(days=QUIET_DAYS)
@@ -106,6 +133,13 @@ async def devices_page(
                 branch=branch,
                 name=register.name,
                 device_name=register.device_name,
+                device_serial=register.device_serial,
+                device_serial_kind=register.device_serial_kind,
+                same_device=[
+                    label
+                    for other, label in on_device.get(register.device_serial or "", [])
+                    if paired and other != register.id
+                ],
                 browser=register.browser,
                 app_version=register.app_version,
                 paired=paired,

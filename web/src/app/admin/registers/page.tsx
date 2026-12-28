@@ -10,6 +10,7 @@ import { APP_VERSION } from "@/components/shop-shell";
 
 import { AdminShell, formatDate, timeAgo, useAdmin } from "../admin-kit";
 import { stamp, type ExportColumn } from "@/lib/export";
+import { serialText, type SerialKind } from "@/lib/registers";
 
 type Show = "all" | "online" | "offline" | "quiet" | "unpaired" | "outdated";
 type Device = {
@@ -19,6 +20,9 @@ type Device = {
   branch: string;
   name: string;
   device_name: string | null;
+  device_serial: string | null;
+  device_serial_kind: SerialKind | null;
+  same_device: string[];
   browser: string | null;
   app_version: string | null;
   paired: boolean;
@@ -75,6 +79,7 @@ const COLUMNS: ExportColumn<Device>[] = [
   ["Drawer open", (d) => d.drawer_open],
   ["Last used", (d) => stamp(d.last_seen_at)],
   ["Device", (d) => d.device_name],
+  ["Serial number", (d) => d.device_serial],
   ["Browser", (d) => d.browser],
   ["Version", (d) => d.app_version],
   ["Needs reload", (d) => d.outdated],
@@ -229,7 +234,7 @@ export default function RegistersAdminPage() {
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search shop, register or device"
+                placeholder="Search shop, register, device or serial number"
                 className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
               />
             </div>
@@ -303,6 +308,20 @@ export default function RegistersAdminPage() {
                     <td className="px-6 py-3 text-navy">
                       {d.device_name ?? (
                         <span className="text-muted">No name</span>
+                      )}
+                      {d.device_serial && (
+                        <p className="text-xs text-muted">
+                          {d.paired ? "" : "Last device: "}
+                          <span className="select-all">{serialText(d)}</span>
+                        </p>
+                      )}
+                      {d.same_device.length > 0 && (
+                        <p
+                          className="mt-1 text-xs font-semibold text-amber-700"
+                          title="Another register was set up on this same device. The older one can be unpaired."
+                        >
+                          Same device as {d.same_device.join(", ")}
+                        </p>
                       )}
                       {d.browser && (
                         <p className="text-xs text-muted">{d.browser}</p>

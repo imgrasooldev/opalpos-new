@@ -17,6 +17,7 @@ import {
   differenceTone,
   type CountResult,
   type Drawer,
+  serialText,
   type Here,
 } from "@/lib/registers";
 
@@ -163,7 +164,9 @@ export default function RegisterPage() {
       title={device ? device.name : "This register"}
       subtitle={
         device
-          ? `${device.branch_name}${device.device_name ? ` · ${device.device_name}` : ""}`
+          ? [device.branch_name, device.device_name, serialText(device)]
+              .filter(Boolean)
+              .join(" · ")
           : "Pair this device as one of your shop's registers."
       }
       breadcrumb={["Home", "Registers", "This register"]}

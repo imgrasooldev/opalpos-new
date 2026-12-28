@@ -11,7 +11,7 @@ import { NoAccess } from "@/components/no-access";
 import { SettingsFrame } from "@/components/settings-frame";
 import { can, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
-import { dateTime, type Register } from "@/lib/registers";
+import { dateTime, serialText, type Register } from "@/lib/registers";
 import type { Department } from "@/lib/staff";
 
 type Place = { id: string; name: string; is_active: boolean };
@@ -207,6 +207,12 @@ export default function RegistersPage() {
                               ? `${r.device_name ?? "Paired device"} · last seen ${dateTime(r.last_seen_at)}`
                               : "No device paired"}
                         </p>
+                        {r.device_serial && (
+                          <p className="mt-0.5 truncate text-xs text-muted">
+                            {r.paired ? "" : "Last device: "}
+                            {serialText(r)}
+                          </p>
+                        )}
                         {r.drawer && (
                           <p className="mt-0.5 truncate text-xs text-muted">
                             Drawer open since {dateTime(r.drawer.opened_at)}

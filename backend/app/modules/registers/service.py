@@ -277,6 +277,8 @@ async def _register_rows(
                 is_active=r.is_active,
                 paired=r.device_token_hash is not None,
                 device_name=r.device_name,
+                device_serial=r.device_serial,
+                device_serial_kind=r.device_serial_kind,
                 paired_at=r.paired_at,
                 last_seen_at=r.last_seen_at,
                 drawer=open_drawer,
@@ -434,7 +436,7 @@ async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
     )
     if register is None or not _code_works(register):
         raise BAD_CODE
-    token = _claim(register, data.device_name)
+    token = _claim(register, data)
     await session.commit()
     return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
 
@@ -449,11 +451,13 @@ def _code_works(register: Register) -> bool:
     return register.is_active and expires is not None and _as_utc(expires) >= datetime.now(UTC)
 
 
-def _claim(register: Register, device_name: str | None) -> str:
+def _claim(register: Register, data: PairIn) -> str:
     """This device is the register from now on: returns its secret; the code can't be used again."""
     token = secrets.token_urlsafe(32)
     register.device_token_hash = _sha(token)
-    register.device_name = (device_name or "").strip() or None
+    register.device_name = (data.device_name or "").strip() or None
+    register.device_serial = data.device_serial
+    register.device_serial_kind = data.device_serial_kind if data.device_serial else None
     register.paired_at = register.last_seen_at = datetime.now(UTC)
     register.pair_code_hash = None
     register.pair_code_expires_at = None
@@ -478,7 +482,7 @@ async def activate(session: AsyncSession, data: ActivateIn, ip: str, user_agent:
     # The code is right, so it may say why; and it stays unused until the shop is open.
     ensure_active(business)
     refuse_if_blocked(business)
-    token = _claim(register, data.device_name)
+    token = _claim(register, data)
     info = await _device_info(session, register)
     device = device_of(user_agent)
     await notify_owners(
