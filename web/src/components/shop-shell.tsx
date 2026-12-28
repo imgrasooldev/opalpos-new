@@ -1,6 +1,7 @@
 "use client";
 
 import { announceFieldErrors, cleanMessage } from "@/lib/field-errors";
+import { isScreenLocked } from "@/lib/idle-lock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import {
   type NavItem,
   type NavSection,
 } from "@/components/app-shell";
+import { AutoLock } from "@/components/auto-lock";
 import {
   GlobalSearch,
   type SearchKinds,
@@ -413,7 +415,7 @@ export function useShop() {
     fetch("/api/auth/me")
       .then(async (response) => {
         if (!response.ok) {
-          router.replace("/login");
+          if (!isScreenLocked()) router.replace("/login");
           return;
         }
         const user = (await response.json()) as Me;
@@ -443,7 +445,8 @@ export function useShop() {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         if (response.status === 401) {
-          router.replace("/login");
+          // A locked register keeps its page under the PIN pad.
+          if (!isScreenLocked()) router.replace("/login");
           return { data: null, error: "Please log in." };
         }
         const json =
@@ -490,6 +493,11 @@ export function ownLogin(me: Me): boolean {
     !me.device_register &&
     !me.admin_view
   );
+}
+
+/** In with a 4-digit PIN. What needs their password then says so (the API refuses it too). */
+export function byPin(me: Me | null): boolean {
+  return Boolean(me?.device_register || me?.device_admin);
 }
 
 export function ShopShell({
@@ -580,6 +588,7 @@ export function ShopShell({
       ) : (
         children
       )}
+      {me?.device_register && <AutoLock userId={me.id} />}
       {me && !me.admin_view && !me.subscription?.blocked && (
         <DrawerPrompt me={me} active={active} />
       )}

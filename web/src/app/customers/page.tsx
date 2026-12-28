@@ -16,7 +16,7 @@ import { CustomerDialog, Initials } from "@/components/customer-form";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
-import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { byPin, can, ShopShell, useShop } from "@/components/shop-shell";
 import type { PriceList } from "@/lib/catalog";
 import {
   showPhone,
@@ -102,6 +102,8 @@ export default function CustomersPage() {
   const canView = can(me, "customers.view");
   const canAdd = can(me, "customers.add");
   const canEdit = can(me, "customers.edit");
+  // The whole list with contact details needs a password log-in.
+  const canExport = canEdit && !byPin(me);
   const canDelete = can(me, "customers.delete");
 
   useEffect(() => {
@@ -227,7 +229,7 @@ export default function CustomersPage() {
                 Import
               </button>
             )}
-            {canEdit && (
+            {canExport && (
               <button
                 onClick={exportCsv}
                 className="h-10 rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
@@ -519,7 +521,7 @@ export default function CustomersPage() {
               onPage={(next) => set("page", next)}
               onPageSize={setPageSize}
               exportAs={
-                canEdit
+                canExport
                   ? exportOf("customers", COLUMNS, () =>
                       allShopRows<CustomerRow>(
                         request,

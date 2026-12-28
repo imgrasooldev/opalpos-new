@@ -58,8 +58,8 @@ async def get_current_user(
         from app.modules.team.permissions import PIN_SESSION_KEY
 
         session.info[PIN_SESSION_KEY] = True
-    if "dev" in payload and user.role == Role.Owner:
-        _limit_owner_on_register(request, session, user)
+        if user.role == Role.Owner:
+            _limit_owner_on_register(request, session, user)
     if "imp" in payload:
         await _start_admin_view(request, session, payload)
     else:
@@ -78,7 +78,7 @@ OPEN_WHEN_BLOCKED = {
 }
 
 
-# What the owner may change after a PIN log-in on a register. Reading goes by their permissions there.
+# What the owner may change after a PIN log-in. Reading goes by their permissions there.
 OWNER_ON_REGISTER_WRITES = tuple(
     f"/api/v1/{path}"
     for path in ("auth/", "register/", "sales/", "customers", "notifications/", "whats-new/", "nps")

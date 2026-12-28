@@ -10,7 +10,6 @@ from app.core import throttle
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.registers.models import Register
-from app.modules.team.permissions import PIN_SESSION_KEY
 
 
 def pin_subject(register_id: uuid.UUID) -> str:
@@ -76,10 +75,9 @@ async def open_locks(session: AsyncSession, register: Register) -> None:
 async def unlock(session: AsyncSession, actor: User, register: Register) -> None:
     """Someone who may approve, in with their password: a PIN must not open the lock on guessing PINs."""
     from app.modules.registers.service import works_at
-    from app.modules.team.permissions import can
+    from app.modules.team.permissions import can, needs_password_login
 
-    if session.info.get(PIN_SESSION_KEY):
-        raise AppError(403, "own_login", "Log in with your password to do this.")
+    needs_password_login(session)
     if not await can(session, actor, "approvals.give") or not await works_at(
         session, actor, register.branch_id
     ):

@@ -304,7 +304,8 @@ async def pin_switch(
     person, admin = await team.pin_target(session, current, via_id, pin)
     await ensure_business_active(session, person)
     person.last_login_at = datetime.now(UTC)
-    tokens = await _issue_tokens(session, person, device_name, via=None if person.id == admin.id else admin)
+    # Also when the admin comes back: 4 digits are not the password they opened the device with.
+    tokens = await _issue_tokens(session, person, device_name, via=admin)
     await session.commit()
     return tokens, person
 

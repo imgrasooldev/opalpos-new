@@ -408,12 +408,19 @@ async def unlock_pins(session: AsyncSession, actor: User, register_id: uuid.UUID
     return (await _register_rows(session, [register], actor))[0]
 
 
+async def _has_history(session: AsyncSession, register: Register) -> bool:
+    """Card sales need no drawer, so both are looked at."""
+    drawers = select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
+    sales = select(Sale.id).where(Sale.register_id == register.id).limit(1)
+    return bool(await session.scalar(drawers) or await session.scalar(sales))
+
+
 async def delete_register(session: AsyncSession, actor: User, register_id: uuid.UUID) -> None:
     register = await _register(session, actor, register_id)
-    if await session.scalar(
-        select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
-    ):
-        raise AppError(409, "has_history", "This register has cash drawer history. Turn it off instead.")
+    if await _has_history(session, register):
+        raise AppError(
+            409, "has_history", "This register has sales or cash drawer history. Turn it off instead."
+        )
     await session.delete(register)
     await session.commit()
 
@@ -423,9 +430,7 @@ async def take_away(session: AsyncSession, register: Register) -> bool:
     (True); one with sales or drawer history is unpaired and turned off, so its history keeps its name."""
     if await _open_session(session, register.id):
         raise AppError(409, "drawer_open", "This register's cash drawer is open. End the drawer first.")
-    drawers = select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
-    sales = select(Sale.id).where(Sale.register_id == register.id).limit(1)
-    if await session.scalar(drawers) or await session.scalar(sales):
+    if await _has_history(session, register):
         _unpair(register)
         register.is_active = False
         return False
@@ -436,7 +441,8 @@ async def take_away(session: AsyncSession, register: Register) -> bool:
 # ---------- the paired device ----------
 
 
-async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
+async def pair(session: AsyncSession, user: User, data: PairIn, user_agent: str | None) -> Paired:
+    await throttle.attempt(session, throttle.PAIR, str(user.id))
     register = await session.scalar(
         select(Register).where(
             Register.business_id == user.business_id,
@@ -447,8 +453,59 @@ async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
         raise BAD_CODE
     token = _claim(register, data)
     await open_locks(session, register)
+    await throttle.clear(session, throttle.PAIR, str(user.id))
+    if user.role != Role.Owner:
+        await _tell_owners(session, register, f"{device_of(user_agent)}, by {user.name}.")
     await session.commit()
     return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
+
+
+async def _tell_owners(session: AsyncSession, register: Register, how: str) -> None:
+    """A code in the wrong hands doesn't go unseen."""
+    from app.modules.notifications.service import notify_owners
+
+    await notify_owners(
+        session,
+        register.business_id,
+        kind="register_activated",
+        title=f"{register.name} was set up on a device",
+        body=f"{how} Not you or your team? Unpair it now.",
+        link="/settings/registers",
+    )
+
+
+async def _count_wrong_code(session: AsyncSession) -> None:
+    """Over all addresses together. The OpalPOS team hears when it becomes too many."""
+    from app.modules.admin.models import AdminRole
+    from app.modules.notifications.service import notify_admins
+
+    try:
+        await throttle.attempt(session, throttle.ACTIVATE_ALL, "all")
+    except throttle.Locked as error:
+        if error.fresh:
+            await notify_admins(
+                session,
+                list(AdminRole),
+                kind="codes_guessed",
+                level="warning",
+                title="Someone may be guessing activation codes",
+                body=f"More than {throttle.ACTIVATE_ALL.tries} wrong codes in an hour. "
+                f"For the next hour each address gets {throttle.ACTIVATE_IP_BUSY.tries} tries.",
+                link="/admin/registers",
+            )
+            await session.commit()
+
+
+async def _activation_register(session: AsyncSession, data: ActivateIn) -> tuple[Register, Business] | None:
+    register = await session.scalar(
+        select(Register).where(Register.pair_code_hash == _sha(_clean_code(data.code)))
+    )
+    if register is None or not _code_works(register):
+        return None
+    business = await session.get(Business, register.business_id)
+    if business is None or (data.store and data.store != business.slug):
+        return None
+    return register, business
 
 
 BAD_CODE = AppError(
@@ -478,33 +535,27 @@ async def activate(session: AsyncSession, data: ActivateIn, ip: str, user_agent:
     """Pair with the code alone, nobody logged in: a device OpalPOS shipped, or a manager's new one.
     The owners are told, so a code in the wrong hands doesn't go unseen."""
     from app.modules.auth.deps import ensure_active, refuse_if_blocked
-    from app.modules.notifications.service import notify_owners
 
+    ip = throttle.network_of(ip)
     await throttle.attempt(session, throttle.ACTIVATE_IP, ip)
-    register = await session.scalar(
-        select(Register).where(Register.pair_code_hash == _sha(_clean_code(data.code)))
-    )
-    if register is None or not _code_works(register):
+    busy = bool(await throttle.locked_until(session, [(throttle.ACTIVATE_ALL, "all")]))
+    if busy:
+        await throttle.attempt(session, throttle.ACTIVATE_IP_BUSY, ip)
+    found = await _activation_register(session, data)
+    if found is None:
+        await _count_wrong_code(session)
         raise BAD_CODE
-    business = await session.get(Business, register.business_id)
-    if business is None or (data.store and data.store != business.slug):
-        raise BAD_CODE
+    register, business = found
     # The code is right, so it may say why; and it stays unused until the shop is open.
     ensure_active(business)
     refuse_if_blocked(business)
     token = _claim(register, data)
     await open_locks(session, register)
     info = await _device_info(session, register)
-    device = device_of(user_agent)
-    await notify_owners(
-        session,
-        business.id,
-        kind="register_activated",
-        title=f"{register.name} was set up on a device",
-        body=f"{device}, with its activation code. Not you or your team? Unpair it now.",
-        link="/settings/registers",
-    )
+    await _tell_owners(session, register, f"{device_of(user_agent)}, with its activation code.")
     await throttle.forgive(session, throttle.ACTIVATE_IP, ip)
+    if busy:
+        await throttle.forgive(session, throttle.ACTIVATE_IP_BUSY, ip)
     await session.commit()
     return Activated(device_token=token, **info.model_dump())
 

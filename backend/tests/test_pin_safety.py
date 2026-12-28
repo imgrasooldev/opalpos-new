@@ -8,6 +8,7 @@ from sqlalchemy import delete, update
 from app.core import throttle
 from app.core.database import SessionLocal
 from app.modules.auth.models import AuthThrottle
+from tests.test_admin import admin_headers
 from tests.test_register_pin import API, activate, pin_in, shop
 from tests.test_registers import _call
 from tests.test_team import add, bearer, me, roles_by_name
@@ -159,3 +160,103 @@ async def test_guessing_the_approval_pin_has_a_day_limit(client: AsyncClient) ->
     assert (await pin_in(client, s["device"], "1111")).status_code == 200
     await _call(client, "POST", s["owner"], f"registers/{s['front']['id']}/unlock-pins")
     assert await pay_out("8888") == 200
+
+
+async def test_switching_back_with_a_pin_is_not_a_password_log_in(client: AsyncClient) -> None:
+    """The owner opened a browser with their password; whoever knows the PIN gets the counter only."""
+    s = await staffed(client)
+    owner = s["owner"]
+    my_id = (await me(client, owner))["id"]
+    await _call(client, "PATCH", owner, f"team/users/{my_id}", {"pin": "7777"})
+    owner = (await client.post(f"{API}/auth/refresh", json={"refresh_token": owner["refresh_token"]})).json()
+
+    async def switch(who: dict[str, str], pin: str) -> dict[str, str]:
+        answer = await client.post(f"{API}/auth/pin", json={"pin": pin}, headers=bearer(who))
+        assert answer.status_code == 200, answer.text
+        tokens: dict[str, str] = answer.json()
+        return tokens
+
+    back = await switch(await switch(owner, "1111"), "7777")
+    back = (await client.post(f"{API}/auth/refresh", json={"refresh_token": back["refresh_token"]})).json()
+    seen = await me(client, back)
+    assert seen["role"] == "owner" and "sales.sell" in seen["permissions"]
+    assert "settings.edit" not in seen["permissions"]
+    for method, path, body in (
+        ("PATCH", f"team/users/{my_id}", {"password": "stolen-pass-1"}),
+        ("PATCH", "business", {"name": "Mine now"}),
+        ("GET", "business/export", None),
+        ("GET", "customers/export", None),
+    ):
+        answer = await client.request(method, f"{API}/{path}", json=body, headers=bearer(back))
+        assert answer.status_code == 403, (path, answer.text)
+    # Others still switch in from there, and the password log-in is as before.
+    assert (await me(client, await switch(back, "1111")))["username"] == "sam"
+    assert "settings.edit" in (await me(client, owner))["permissions"]
+
+
+async def test_the_customer_list_needs_a_password_log_in(client: AsyncClient) -> None:
+    s = await staffed(client)
+    at_counter = (await pin_in(client, s["device"], "8888")).json()
+    refused = await client.get(f"{API}/customers/export", headers=bearer(at_counter))
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "own_login"
+    assert (await client.get(f"{API}/customers", headers=bearer(at_counter))).status_code == 200
+    own = await client.get(f"{API}/customers/export", headers=bearer(await mia_in(client)))
+    assert own.status_code == 200
+
+
+async def test_pairing_while_logged_in_is_limited_and_told(client: AsyncClient) -> None:
+    s = await staffed(client)
+    mia = await mia_in(client)
+    body = {"name": "Back", "branch_id": s["main"]["id"]}
+    back = await _call(client, "POST", s["owner"], "registers", body, 201)
+    await _call(client, "POST", mia, "registers/pair", {"code": back["pair_code"]})
+    bell = (await _call(client, "GET", s["owner"], "notifications"))["items"]
+    told = next(n for n in bell if n["title"] == "Back was set up on a device")
+    assert "by Mia" in told["body"]
+    for _ in range(10):
+        await _call(client, "POST", mia, "registers/pair", {"code": "0000-0000"}, 400)
+    await _call(client, "POST", mia, "registers/pair", {"code": "0000-0000"}, 429)
+
+
+async def test_many_addresses_guessing_codes_get_fewer_tries(client: AsyncClient) -> None:
+    _, _, front = await shop(client)
+    admin = await admin_headers(client)
+    async with SessionLocal() as session:
+        await throttle.attempt(session, throttle.ACTIVATE_ALL, "all")
+        await session.execute(
+            update(AuthThrottle)
+            .where(AuthThrottle.key == "activate-all:all")
+            .values(hits=throttle.ACTIVATE_ALL.tries)
+        )
+        await session.commit()
+    assert (await activate(client, "0000-0000")).status_code == 400  # one too many: the team is told
+    bell = (await client.get(f"{API}/admin/notifications", headers=admin)).json()
+    assert any("guessing activation codes" in n["title"] for n in bell["items"])
+
+    # Someone with a real code still gets in, and it costs them nothing.
+    assert (await activate(client, front["pair_code"])).status_code == 200
+    for _ in range(2):
+        assert (await activate(client, "0000-0000")).status_code == 400
+    assert (await activate(client, "0000-0000")).status_code == 429
+
+
+def test_an_ipv6_customer_counts_as_one_address() -> None:
+    assert throttle.network_of("2001:db8:1:2::5") == throttle.network_of("2001:db8:1:2:ffff::9")
+    assert throttle.network_of("2001:db8:1:3::5") != throttle.network_of("2001:db8:1:2::5")
+    assert throttle.network_of("203.0.113.7") == "203.0.113.7" and throttle.network_of("testclient")
+
+
+async def test_a_register_with_only_card_sales_cannot_be_deleted(client: AsyncClient) -> None:
+    s = await staffed(client)
+    product = {"name": "Lighter", "age_restricted": False, "tax_ids": [], "variants": [{"price": "2.00"}]}
+    made = await _call(client, "POST", s["owner"], "products", product, 201)
+    sam = (await pin_in(client, s["device"], "1111")).json()
+    sale = {
+        "lines": [{"variant_id": made["variants"][0]["id"], "quantity": "1"}],
+        "payments": [{"method": "card", "amount": "2.00"}],
+    }
+    await _call(client, "POST", sam, "register/sales", sale, 201, s["device"])
+    path = f"registers/{s['front']['id']}"
+    await _call(client, "PATCH", s["owner"], path, {"is_active": False})
+    kept = await client.delete(f"{API}/{path}", headers=bearer(s["owner"]))
+    assert kept.status_code == 409 and kept.json()["error"]["code"] == "has_history"

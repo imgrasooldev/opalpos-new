@@ -22,7 +22,7 @@ from app.modules.customers.schemas import (
     ImportResult,
     SignupSettings,
 )
-from app.modules.team.permissions import allowed, can
+from app.modules.team.permissions import allowed, can, needs_password_login
 
 router = APIRouter(tags=["customers"])
 
@@ -100,7 +100,8 @@ async def bulk(data: CustomerBulk, user: Edit, session: SessionDep) -> BulkResul
 
 @router.get("/customers/export")
 async def export_customers(user: Edit, session: SessionDep) -> Response:
-    """Needs customers.edit: the whole list with contact details."""
+    """Needs customers.edit and a password log-in: the whole list with contact details."""
+    needs_password_login(session)
     body = await transfer.export_csv(session, user)
     return Response(
         content="﻿" + body,

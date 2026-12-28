@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 
 import { Icon } from "@/components/icons";
 import { rememberPinSwitch } from "@/components/start-drawer";
+import { startClock } from "@/lib/idle-lock";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "back"];
 
@@ -81,6 +82,7 @@ export function PinKeys({ url, onDone }: { url: string; onDone: () => void }) {
       });
       if (response.ok) {
         rememberPinSwitch();
+        startClock();
         onDone();
         return;
       }

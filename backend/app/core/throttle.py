@@ -8,6 +8,7 @@ requests sent at once cannot slip past the limit, and a success simply clears th
 import math
 import time
 from dataclasses import dataclass
+from ipaddress import ip_address, ip_network
 
 from fastapi import Request
 from sqlalchemy import case, delete, select, update
@@ -62,6 +63,23 @@ class Locked(AppError):
     """fresh: this very try locked it (so someone can be told once)."""
 
     fresh = False
+
+
+# Many addresses guessing together: from then on each gets fewer tries. Nobody is shut out, or anyone
+# could stop every shop from setting up a device.
+ACTIVATE_ALL = Rule("activate-all", 200, HOUR, HOUR)
+ACTIVATE_IP_BUSY = Rule("activate-ip-busy", 2, HOUR, HOUR, ADMIN_CODE.message)
+# Logged in and pairing a browser: guessing the shop's own codes.
+PAIR = Rule("pair", 10, HOUR, HOUR, ADMIN_CODE.message)
+
+
+def network_of(ip: str) -> str:
+    """One visitor for counting: an IPv6 customer owns a whole /64 and could use a new address each time."""
+    try:
+        address = ip_address(ip)
+    except ValueError:
+        return ip
+    return str(ip_network(f"{ip}/64", strict=False)) if address.version == 6 else ip
 
 
 def client_ip(request: Request) -> str:

@@ -9,7 +9,7 @@ import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
-import { can, ShopShell, useShop, type Me } from "@/components/shop-shell";
+import { byPin, can, ShopShell, useShop, type Me } from "@/components/shop-shell";
 import { PersonJobsDialog } from "@/components/person-jobs-dialog";
 import { TransferDialog } from "@/components/transfer-dialog";
 import { money } from "@/lib/catalog";
@@ -462,8 +462,7 @@ export default function UsersPage() {
                             </Link>
                           )}
                           {canEdit &&
-                            !me?.device_register &&
-                            !me?.device_admin &&
+                            !byPin(me) &&
                             user.two_step &&
                             !user.is_owner &&
                             !self && (
@@ -620,9 +619,9 @@ function UserDialog({
   const role = roles.find((r) => r.id === roleId);
   const pinLogin = !user?.is_owner && Boolean(role?.pin_login);
   // In with a PIN: passwords and log-in emails need their own password log-in (the API refuses them).
-  const byPin = Boolean(me.device_register || me.device_admin);
-  const pinLocked = byPin && !can(me, "users.edit");
-  const emailLocked = byPin && Boolean(user) && !user?.pin_login;
+  const withPin = byPin(me);
+  const pinLocked = withPin && !can(me, "users.edit");
+  const emailLocked = withPin && Boolean(user) && !user?.pin_login;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -744,7 +743,7 @@ function UserDialog({
                   <option
                     key={r.id}
                     value={r.id}
-                    disabled={byPin && !r.pin_login && r.id !== user?.role_id}
+                    disabled={withPin && !r.pin_login && r.id !== user?.role_id}
                   >
                     {r.name} {r.pin_login ? "(PIN login)" : "(password login)"}
                   </option>
@@ -765,7 +764,7 @@ function UserDialog({
               placeholder="e.g. 2.5"
             />
           )}
-          {!pinLogin && !byPin && (
+          {!pinLogin && !withPin && (
             <TextInput
               label={user ? "New password" : "Password"}
               name="password"

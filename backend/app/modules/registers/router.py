@@ -61,9 +61,9 @@ async def create_register(data: RegisterIn, user: Edit, session: SessionDep) -> 
 
 
 @router.post("/registers/pair", response_model=Paired)
-async def pair(data: PairIn, user: CurrentUser, session: SessionDep) -> Paired:
+async def pair(data: PairIn, user: CurrentUser, session: SessionDep, request: Request) -> Paired:
     """Make this device a register with the code from Settings → Registers."""
-    return await service.pair(session, user, data)
+    return await service.pair(session, user, data, user_agent_of(request))
 
 
 @router.post("/registers/activate", response_model=Activated)

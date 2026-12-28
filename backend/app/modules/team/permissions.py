@@ -118,7 +118,7 @@ DEFAULT_ROLES: list[tuple[str, list[str], bool]] = [
 ]
 # Set for everyone in with a PIN: no passwords, log-in emails or new password log-ins (see team.service).
 PIN_SESSION_KEY = "pin_session"
-# The owner after a PIN log-in on a register: everything at the counter, nothing that runs the shop.
+# The owner after a PIN log-in: everything at the counter, nothing that runs the shop.
 # Four digits can be seen over a shoulder, so the rest needs their password (see auth.deps).
 OWNER_ON_REGISTER_KEY = "owner_on_register"
 OWNER_ON_REGISTER = [
@@ -143,6 +143,13 @@ def default_roles(business_id: object) -> list[BusinessRole]:
         BusinessRole(business_id=business_id, name=name, permissions=list(perms), pin_login=pin)
         for name, perms, pin in DEFAULT_ROLES
     ]
+
+
+def needs_password_login(session: AsyncSession) -> None:
+    """For what a 4-digit PIN, seen over a shoulder, must not open: refused unless they are in with
+    their own password."""
+    if session.info.get(PIN_SESSION_KEY):
+        raise AppError(403, "own_login", "Log in with your password to do this.")
 
 
 async def permissions_of(session: AsyncSession, user: User) -> list[str]:
