@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
@@ -25,10 +25,9 @@ type Line = { quantity: string; cost: string; note: string };
 const CELL =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-2 focus:ring-accent/10";
 
-/** How many came in of each variation, at one location: also step 2 of adding a product. */
+/** How many came in of each variation, at one location. */
 function ItemStock() {
   const { id } = useParams<{ id: string }>();
-  const fresh = useSearchParams().get("new") === "1";
   const shop = useShop();
   const { me, request } = shop;
   const router = useRouter();
@@ -93,7 +92,7 @@ function ItemStock() {
     setBusy(true);
     const { error: problem } = await request("POST", "inventory/adjust", {
       branch_id: branch,
-      reason: fresh ? "initial" : "received",
+      reason: "received",
       lines: ready.map((v) => {
         const line = lines[v.id];
         return {
@@ -125,26 +124,22 @@ function ItemStock() {
       }
       return;
     }
-    router.push(fresh ? "/items" : `/items/${id}`);
+    router.push(`/items/${id}`);
   }
 
   return (
     <ShopShell
       shop={shop}
       active="/items"
-      title={fresh ? "How many do you have?" : "Add stock"}
-      subtitle={
-        fresh
-          ? `Step 2 of 2: starting stock of ${product?.name ?? "the product"}.`
-          : (product?.name ?? "")
-      }
-      breadcrumb={["Products", "All products", fresh ? "Add" : "Stock"]}
+      title="Add stock"
+      subtitle={product?.name ?? ""}
+      breadcrumb={["Products", "All products", "Stock"]}
       actions={
         <Link
-          href={fresh ? "/items" : `/items/${id}`}
+          href={`/items/${id}`}
           className="h-10 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
         >
-          {fresh ? "Finish" : "Back to product"}
+          Back to product
         </Link>
       }
     >

@@ -393,10 +393,11 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - Per item: category (one level of sub-categories), brand, unit (Each / ml / g / oz are made for every shop; decimals
   only where the unit allows them), picture (made small in the browser: 600 px and a 96 px thumbnail), age restricted
   (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
-- **Adding an item** takes two steps: the item (Single or Variable; each variation has its own SKU, purchase and
-  selling price, picture, age check and barcode; rack / row / position per location), then how many there are
-  (`/items/{id}/stock`: quantity, unit cost and note per variation). Unit cost follows the purchase order rule: the
-  average with what was on hand.
+- **Adding an item** is one page and one Save: name, single or with variations, prices and the quantity at each
+  location (with more than three, one location at a time). Several names typed in one row ("Mango, Mint, Grape") make a
+  row each. Rack, unit, supplier, taxes and the rest wait under "More details". Stock that comes in later:
+  `/items/{id}/stock` (quantity, unit cost, note); unit cost follows the purchase order rule, the average with what was
+  on hand.
 - **Age check** on the item covers all its variants; `product_variants.age_restricted` asks for only that one. A
   variant's own `image` / `thumbnail` come before the item's.
 - **Modifier groups** (extras such as coal, at a price) sit on items; the POS asks for the required ones. A sale line

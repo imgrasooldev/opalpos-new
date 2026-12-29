@@ -499,3 +499,18 @@ async def test_starting_stock_with_cost_and_note(client: AsyncClient) -> None:
     assert saved["cost"] == "4.10"
     # What was lost has no purchase price.
     await _call(client, "POST", owner, "inventory/adjust", body | {"reason": "lost"}, 422)
+
+
+async def test_add_an_item_in_one_go(client: AsyncClient) -> None:
+    """The quantity at each location and the shelf come with the item itself."""
+    s = await _shop(client)
+    owner, main = s["owner"], s["main"]
+    where = {"stock": {main["id"]: "6"}, "shelves": {main["id"]: "B1 / 2"}}
+    names = ("Mango", "Grape")
+    variants = [{"option_values": [n], "price": "20", "cost": "12", **where} for n in names]
+    body = {"name": "One Go", "option_names": ["Flavor"], "variants": variants}
+    made = (await _call(client, "POST", owner, "products", body, 201))["variants"]
+    assert [v["stock"][main["id"]] for v in made] == ["6.000", "6.000"]
+    assert [v["shelves"][main["id"]] for v in made] == ["B1 / 2", "B1 / 2"]
+    rows = (await _call(client, "GET", owner, f"inventory/history?variant_id={made[0]['id']}"))["items"]
+    assert [(r["reason"], r["change"]) for r in rows] == [("initial", "6.000")]
