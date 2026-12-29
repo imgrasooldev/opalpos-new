@@ -285,6 +285,7 @@ PATCH /suppliers/{supplier_id} | Change a supplier
 GET /purchase-orders | List the orders to suppliers
 POST /purchase-orders | Write an order to a supplier
 GET /purchase-orders/suggest | Get a suggestion of what to order: everything low
+GET /purchase-orders/forecast | See what to order, from how fast each item sells
 POST /purchase-orders/reorder | Write orders for everything low, one per supplier
 GET /purchase-orders/{order_id} | Open one supplier order with its items
 PATCH /purchase-orders/{order_id} | Change a supplier order

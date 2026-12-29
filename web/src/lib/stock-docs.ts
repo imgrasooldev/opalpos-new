@@ -111,6 +111,22 @@ export type PurchaseOrder = {
   })[];
 };
 
+/** An item to order, from how fast it sells at the location. */
+export type Forecast = ItemLine & {
+  on_hand: string;
+  on_order: string;
+  sold: string;
+  per_day: string;
+  /** How long what is on hand lasts; null = none sold lately. */
+  days_left: string | null;
+  low: boolean;
+  suggested: string;
+  unit_cost: string | null;
+  supplier_id: string | null;
+  supplier_code: string | null;
+  packs?: Pack[];
+};
+
 export type Suggestion = ItemLine & {
   on_hand: string;
   reorder_point: string;
@@ -121,11 +137,6 @@ export type Suggestion = ItemLine & {
   supplier_id: string | null;
   supplier_code: string | null;
   packs?: Pack[];
-};
-
-export type ReorderResult = {
-  orders: PurchaseOrder[];
-  without_supplier: number;
 };
 
 type Tone = "slate" | "amber" | "blue" | "green" | "rose";

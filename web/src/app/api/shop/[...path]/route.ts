@@ -42,7 +42,7 @@ const ALLOWED = [
   /^suppliers$/,
   /^suppliers\/[0-9a-f-]{36}$/,
   /^purchase-orders$/,
-  /^purchase-orders\/(suggest|reorder)$/,
+  /^purchase-orders\/(suggest|forecast|reorder)$/,
   /^purchase-orders\/[0-9a-f-]{36}$/,
   /^purchase-orders\/[0-9a-f-]{36}\/(order|receive|close|cancel)$/,
   /^registers$/,

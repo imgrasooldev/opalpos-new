@@ -168,6 +168,22 @@ class Suggestion(ItemLine):
     packs: list[PackOut] = Field(default_factory=list)
 
 
+class Forecast(ItemLine):
+    """An item to order, from how fast it sells at the location."""
+
+    on_hand: Decimal
+    on_order: Decimal  # on draft or open purchase orders, or in transit to this location
+    sold: Decimal  # in the days looked at, less what came back
+    per_day: Decimal  # days with none left aren't counted
+    days_left: Decimal | None  # how long what is on hand lasts; null = none sold lately
+    low: bool  # at or below its reorder point
+    suggested: Decimal
+    unit_cost: Decimal | None
+    supplier_id: uuid.UUID | None = None
+    supplier_code: str | None = None
+    packs: list[PackOut] = Field(default_factory=list)
+
+
 class ReorderRequest(BaseModel):
     branch_id: uuid.UUID
     # Only these suppliers; empty = every supplier with low items.

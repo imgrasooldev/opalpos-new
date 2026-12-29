@@ -94,6 +94,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/inventory/expiry":
     "expiry expired expiring batch lot best before write off fefo",
   "/purchases": "po purchase order reorder buy restock vendor",
+  "/purchases/restock":
+    "reorder low stock forecast sales speed velocity running out buy suggest",
   "/purchases/suppliers": "vendors distributors wholesaler",
   "/users": "staff team employees cashiers managers pin",
   "/users/roles": "permissions access",
@@ -315,6 +317,7 @@ function navFor(me: Me | null): NavSection[] {
       icon: "cart",
       children: [
         { label: "Purchase orders", icon: "receipt", href: "/purchases" },
+        { label: "What to order", icon: "chart", href: "/purchases/restock" },
         { label: "Suppliers", icon: "users", href: "/purchases/suppliers" },
       ],
     });

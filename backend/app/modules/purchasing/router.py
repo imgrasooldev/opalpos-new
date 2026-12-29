@@ -6,8 +6,10 @@ from fastapi import APIRouter, Query
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
+from app.modules.purchasing import forecast as forecasts
 from app.modules.purchasing import service
 from app.modules.purchasing.schemas import (
+    Forecast,
     OrderEdit,
     OrderIn,
     OrderOut,
@@ -76,6 +78,19 @@ async def suggest(
 ) -> list[Suggestion]:
     """Low-stock items at a location and how many to order."""
     return await service.suggest(session, user, branch_id, supplier_id)
+
+
+@router.get("/purchase-orders/forecast", response_model=list[Forecast])
+async def forecast(
+    branch_id: uuid.UUID,
+    user: View,
+    session: SessionDep,
+    supplier_id: uuid.UUID | None = None,
+    days: Annotated[int, Query(ge=7, le=365, description="Look at the sales of this many days")] = 30,
+    cover: Annotated[int, Query(ge=1, le=180, description="Have enough for this many days")] = 14,
+) -> list[Forecast]:
+    """What to order at a location, from how fast it sells there; low items too. Soonest to run out first."""
+    return await forecasts.forecast(session, user, branch_id, days=days, cover=cover, supplier_id=supplier_id)
 
 
 @router.post("/purchase-orders/reorder", response_model=ReorderResult, status_code=201)
