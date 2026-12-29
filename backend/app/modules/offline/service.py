@@ -35,8 +35,9 @@ from app.modules.catalog.models import (
     Variant,
 )
 from app.modules.catalog.modifiers import picks
+from app.modules.catalog.packs import of_business, of_variants
 from app.modules.catalog.pricing import location_price_list
-from app.modules.catalog.schemas import SavedDiscountOut
+from app.modules.catalog.schemas import PackOut, SavedDiscountOut
 from app.modules.catalog.service import price_type
 from app.modules.inventory.service import variant_name
 from app.modules.offers.models import Offer
@@ -135,6 +136,9 @@ async def _rows(
     return found
 
 
+Packs = dict[uuid.UUID, list[PackOut]]
+
+
 @dataclass
 class _Links:
     """Which modifier groups and other categories each product has."""
@@ -169,16 +173,20 @@ async def _links(
     )
 
 
-def _version(rows: list[Any], links: tuple[list[uuid.UUID], list[uuid.UUID]]) -> str:
+def _version(rows: list[Any], links: tuple[list[uuid.UUID], list[uuid.UUID]], packs: Packs) -> str:
     """Straight from the rows: a shop can have thousands of items, and every register asks often."""
     # tuple(): a Row's own text cuts long values short, and a change past the cut would be missed.
-    return hashlib.sha256(repr(([tuple(row) for row in rows], links)).encode()).hexdigest()[:20]
+    seen: tuple[Any, ...] = ([tuple(row) for row in rows], links)
+    # Only when there are any, so other items keep the version registers already have.
+    if own := [(str(row.variant_id), packs[row.variant_id]) for row in rows if row.variant_id in packs]:
+        seen = (*seen, own)
+    return hashlib.sha256(repr(seen).encode()).hexdigest()[:20]
 
 
-async def _refs(found: dict[uuid.UUID, list[Any]], links: _Links) -> list[ItemRef]:
+async def _refs(found: dict[uuid.UUID, list[Any]], links: _Links, packs: Packs) -> list[ItemRef]:
     refs = []
     for at, (product_id, rows) in enumerate(found.items(), 1):
-        refs.append(ItemRef(id=product_id, version=_version(rows, links.of(product_id))))
+        refs.append(ItemRef(id=product_id, version=_version(rows, links.of(product_id), packs)))
         if at % 500 == 0:
             await asyncio.sleep(0)
     return refs
@@ -274,7 +282,11 @@ async def register_data(session: AsyncSession, token: str | None, version: str |
         modifier_groups=list((await picks(session, business.id)).values()),
         discounts=[SavedDiscountOut.model_validate(d, from_attributes=True) for d in discounts],
         people=await _people(session, branch),
-        items=await _refs(await _rows(session, branch), await _links(session, business.id)),
+        items=await _refs(
+            await _rows(session, branch),
+            await _links(session, business.id),
+            await of_business(session, business.id),
+        ),
     )
     now = _hash(data.model_dump(mode="json"))
     register.last_seen_at = datetime.now(UTC)
@@ -292,6 +304,7 @@ async def register_items(session: AsyncSession, token: str | None, ids: list[uui
     _, branch, _ = await _device(session, token)
     found = await _rows(session, branch, ids)
     links = await _links(session, branch.business_id, ids)
+    packs = await of_variants(session, [row.variant_id for rows in found.values() for row in rows])
     pictures = {
         i: picture
         for i, picture in await session.execute(
@@ -310,7 +323,7 @@ async def register_items(session: AsyncSession, token: str | None, ids: list[uui
         items=[
             ItemHere(
                 id=i,
-                version=_version(rows, links.of(i)),
+                version=_version(rows, links.of(i), packs),
                 name=rows[0].name,
                 category_id=rows[0].category_id,
                 option_names=rows[0].option_names or [],
@@ -339,6 +352,7 @@ async def register_items(session: AsyncSession, token: str | None, ids: list[uui
                         available=row.available,
                         age_restricted=row.age_restricted or row.checked,
                         thumbnail=own.get(row.variant_id),
+                        packs=packs.get(row.variant_id, []),
                     )
                     for row in rows
                 ],

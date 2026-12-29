@@ -23,6 +23,7 @@ from app.modules.catalog.models import (
     SavedDiscount,
     Unit,
     Variant,
+    VariantPack,
 )
 from app.modules.customers.models import Customer, CustomerGroup, CustomerGroupMember
 from app.modules.feedback.models import ChangelogEntry, ChangelogSeen, NpsResponse
@@ -91,6 +92,7 @@ __all__ = [
     "StockLevel",
     "StockLot",
     "Variant",
+    "VariantPack",
     "Unit",
     "ProductBranch",
     "Product",

@@ -14,6 +14,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.catalog.models import Category, Product, Unit, Variant
+from app.modules.catalog.packs import has_code
 from app.modules.inventory.lots import LotPart, add_lot, take_lots, trim_to
 from app.modules.inventory.models import StockLevel, StockMovement
 from app.modules.inventory.schemas import (
@@ -116,7 +117,7 @@ async def new_cost(
         or 0
     )
     if variant.cost is None or before <= 0:
-        variant.cost = unit_cost
+        variant.cost = unit_cost.quantize(CENT, ROUND_HALF_UP)
     else:
         average = (before * variant.cost + quantity * unit_cost) / (before + quantity)
         variant.cost = average.quantize(CENT, ROUND_HALF_UP)
@@ -297,6 +298,7 @@ async def stock(
                 func.lower(Product.name).like(like),
                 func.lower(Variant.sku) == text.lower(),
                 Variant.barcode == text,
+                has_code(user.business_id, text),
             )
         )
     if category_id:

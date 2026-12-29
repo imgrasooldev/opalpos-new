@@ -229,6 +229,46 @@ Shelf = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
 VARIANT_IMAGE_CHARS = 120_000
 
 
+def _clean_code(value: str | None) -> str | None:
+    value = _blank(value)
+    if value and not CODE.match(value):
+        raise ValueError("Use letters, numbers, dot, dash, slash or underscore only.")
+    return value
+
+
+class PackIn(BaseModel):
+    """A pack of the variant, e.g. a carton of 10: scanning its barcode means `units` of it.
+    With `units` 1 it is another barcode of the same item."""
+
+    # e.g. "Carton". Left out = "Pack of 10".
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
+    units: int = Field(default=1, ge=1, le=100_000)
+    # Letters, numbers, dot, dash, slash or underscore. A pack can go without.
+    barcode: str | None = Field(default=None, max_length=40)
+
+    @field_validator("barcode")
+    @classmethod
+    def _code(cls, value: str | None) -> str | None:
+        return _clean_code(value)
+
+    @model_validator(mode="after")
+    def _check(self) -> PackIn:
+        if self.units == 1:
+            if not self.barcode:
+                raise ValueError("Enter the other barcode, or how many the pack holds.")
+            self.name = None
+        elif not self.name:
+            self.name = f"Pack of {self.units}"
+        return self
+
+
+class PackOut(BaseModel):
+    name: str | None
+    # How many single units it holds; 1 = just another barcode.
+    units: int
+    barcode: str | None
+
+
 class VariantIn(BaseModel):
     # Leave out for a new variant; an existing variant keeps its id, stock and history.
     id: uuid.UUID | None = None
@@ -255,14 +295,16 @@ class VariantIn(BaseModel):
     stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict, max_length=200)
     # Price on each price list (price list id -> price). Missing = the normal price.
     prices: dict[uuid.UUID, Money] = Field(default_factory=dict, max_length=200)
+    # Cartons and other barcodes. Left out = as they are.
+    packs: list[PackIn] = Field(default_factory=list, max_length=30)
 
     @field_validator("sku", "barcode")
     @classmethod
     def _code(cls, value: str | None) -> str | None:
-        value = _blank(value)
-        if value and not CODE.match(value):
-            raise ValueError("Use letters, numbers, dot, dash, slash or underscore only.")
-        return value
+        return _clean_code(value)
+
+    def barcodes(self) -> list[str]:
+        return [code for code in (self.barcode, *(p.barcode for p in self.packs)) if code]
 
     @field_validator("image", "thumbnail")
     @classmethod
@@ -331,10 +373,12 @@ class ProductIn(BaseModel):
             if combo in combos:
                 raise ValueError(f"The variant {' / '.join(variant.option_values)} is listed twice.")
             combos.add(combo)
-        for field in ("sku", "barcode"):
-            codes = [getattr(v, field).lower() for v in self.variants if getattr(v, field)]
-            if len(set(codes)) != len(codes):
-                raise ValueError(f"Two variants have the same {field.upper() if field == 'sku' else field}.")
+        skus = [v.sku.lower() for v in self.variants if v.sku]
+        if len(set(skus)) != len(skus):
+            raise ValueError("Two variants have the same SKU.")
+        barcodes = [code.lower() for v in self.variants for code in v.barcodes()]
+        if len(set(barcodes)) != len(barcodes):
+            raise ValueError("The same barcode is used twice.")
         return self
 
 
@@ -358,6 +402,7 @@ class VariantOut(BaseModel):
     shelves: dict[uuid.UUID, str]
     stock: dict[uuid.UUID, Decimal]
     prices: dict[uuid.UUID, Decimal]
+    packs: list[PackOut] = Field(default_factory=list)
 
 
 class ProductOut(BaseModel):
@@ -517,6 +562,11 @@ class VariantHit(BaseModel):
     available: bool = True
     # Choices to offer when it is added to a sale.
     modifier_groups: list[ModifierPick] = Field(default_factory=list)
+    # Its cartons and other barcodes.
+    packs: list[PackOut] = Field(default_factory=list)
+    # The one of `packs` whose barcode was searched for: add `pack.units` of the item instead of 1.
+    # null = found by its own barcode, SKU or name.
+    pack: PackOut | None = None
 
 
 class ImportIn(BaseModel):

@@ -74,6 +74,21 @@ export type Tax = {
   is_active: boolean;
 };
 
+/** So many of an item together (a carton of 10); units 1 = just another barcode. */
+export type Pack = {
+  name: string | null;
+  units: number;
+  barcode: string | null;
+};
+
+/** The packs one can buy or count in, one for each size. */
+export function boxes(packs: Pack[] | undefined): Pack[] {
+  return (packs ?? []).filter(
+    (p, i, all) =>
+      p.units > 1 && all.findIndex((x) => x.units === p.units) === i,
+  );
+}
+
 export type Variant = {
   id: string;
   option_values: string[];
@@ -94,6 +109,7 @@ export type Variant = {
   shelves?: Record<string, string>;
   stock: Record<string, string>;
   prices: Record<string, string>;
+  packs?: Pack[];
 };
 
 export type Product = {
@@ -176,6 +192,9 @@ export type VariantHit = {
   /** false = can't be sold here now. */
   available?: boolean;
   modifier_groups?: ModifierPick[];
+  packs?: Pack[];
+  /** The pack (or other barcode) that was scanned: `units` of the item, not 1. */
+  pack?: Pack | null;
 };
 
 export type StockRow = {

@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
 
 from app.core.phones import Phone
+from app.modules.catalog.schemas import PackOut
 from app.modules.inventory.schemas import ItemLine
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -56,10 +57,22 @@ class SupplierOut(BaseModel):
     open_orders: int
 
 
+class OrderPack(BaseModel):
+    """What it is bought in, e.g. a carton of 10 for 95.00."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] = "Pack"
+    units: int = Field(ge=2, le=100_000)
+    cost: Money  # of one pack
+
+
 class OrderLineIn(BaseModel):
     variant_id: uuid.UUID
+    # Always in single units: 3 cartons of 10 = 30.
     quantity: Qty
-    unit_cost: Money
+    # Needed unless it is bought in packs.
+    unit_cost: Money | None = None
+    # Bought in packs: `quantity` must be whole packs, and the cost comes from here.
+    pack: OrderPack | None = None
 
 
 class OrderIn(BaseModel):
@@ -87,6 +100,7 @@ class ReceiveLine(BaseModel):
     variant_id: uuid.UUID
     received: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
     unit_cost: Money | None = None  # the invoice price, if it differs from the order
+    pack_cost: Money | None = None  # the same for one pack, on a line bought in packs
     # The batch's expiry date (and code), for items that expire.
     expires_on: date | None = None
     lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
@@ -106,6 +120,10 @@ class OrderLineOut(ItemLine):
     line_total: Decimal
     on_hand: Decimal  # at the delivery location now
     supplier_code: str | None = None
+    # What it is bought in; quantities above are in single units all the same.
+    pack: OrderPack | None = None
+    # The item's packs, to choose from.
+    packs: list[PackOut] = Field(default_factory=list)
 
 
 class OrderOut(BaseModel):
@@ -147,6 +165,7 @@ class Suggestion(ItemLine):
     on_order: Decimal  # already on open purchase orders or transfers in transit to this location
     supplier_id: uuid.UUID | None = None
     supplier_code: str | None = None
+    packs: list[PackOut] = Field(default_factory=list)
 
 
 class ReorderRequest(BaseModel):

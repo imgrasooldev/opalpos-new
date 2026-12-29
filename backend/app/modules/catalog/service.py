@@ -14,7 +14,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch
-from app.modules.catalog import modifiers
+from app.modules.catalog import modifiers, packs
 from app.modules.catalog.models import (
     Brand,
     Category,
@@ -537,8 +537,8 @@ async def _check_refs(
             for variant in data.variants:
                 if any(q != q.to_integral_value() for q in variant.stock.values()):
                     raise AppError(422, "whole_numbers", f"{unit.name} is counted in whole numbers.")
-    for field in ("sku", "barcode"):
-        codes = {getattr(v, field) for v in data.variants if getattr(v, field)}
+    barcodes = {code for v in data.variants for code in v.barcodes()}
+    for field, codes in (("sku", {v.sku for v in data.variants if v.sku}), ("barcode", barcodes)):
         if not codes:
             continue
         column = getattr(Variant, field)
@@ -551,6 +551,9 @@ async def _check_refs(
         if taken:
             label = "SKU" if field == "sku" else "Barcode"
             raise AppError(409, f"{field}_taken", f"{label} {taken} is already used by another item.")
+    kept = {v.id for v in data.variants if v.id and "packs" not in v.model_fields_set}
+    if used := await packs.taken(session, bid, barcodes, product_id=product_id, kept=kept):
+        raise AppError(409, "barcode_taken", f"Barcode {used} is already used by another item.")
 
 
 def _apply(product: Product, data: ProductIn) -> None:
@@ -627,6 +630,8 @@ async def _save_children(session: AsyncSession, user: User, product: Product, da
     for variant_id, gone in current.items():
         if variant_id not in keep:
             await session.delete(gone)
+    # All of them first: a barcode can move from one variant to another.
+    await packs.clear(session, {v.id for v in data.variants if v.id and "packs" in v.model_fields_set})
     await session.flush()
     for position, item in enumerate(data.variants):
         row = current.get(item.id) if item.id else None
@@ -651,6 +656,8 @@ async def _save_children(session: AsyncSession, user: User, product: Product, da
         if "supplier_code" in item.model_fields_set:
             row.supplier_code = item.supplier_code or None
         await session.flush()
+        if "packs" in item.model_fields_set:
+            packs.add(session, user.business_id, row.id, item.packs)
         await session.execute(delete(PriceListPrice).where(PriceListPrice.variant_id == row.id))
         session.add_all(
             PriceListPrice(price_list_id=list_id, variant_id=row.id, price=price)
@@ -732,6 +739,7 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
         await session.scalars(select(ProductBranch.branch_id).where(ProductBranch.product_id == product.id))
     )
     unit = await session.get(Unit, product.unit_id) if product.unit_id else None
+    of_packs = await packs.of_variants(session, ids)
 
     async def linked(column: Any, product_column: Any) -> list[uuid.UUID]:
         return sorted(await session.scalars(select(column).where(product_column == product.id)), key=str)
@@ -783,6 +791,7 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
                 shelves=shelves.get(v.id, {}),
                 stock=stock.get(v.id, {}),
                 prices=prices.get(v.id, {}),
+                packs=of_packs.get(v.id, []),
             )
             for v in variants
         ],
@@ -1016,7 +1025,11 @@ def _filtered(
         text = search.strip().lower()
         codes = select(Variant.product_id).where(
             Variant.business_id == user.business_id,
-            or_(func.lower(Variant.sku) == text, func.lower(Variant.barcode) == text),
+            or_(
+                func.lower(Variant.sku) == text,
+                func.lower(Variant.barcode) == text,
+                packs.has_code(user.business_id, text),
+            ),
         )
         query = query.where(or_(func.lower(Product.name).like(f"%{text}%"), Product.id.in_(codes)))
     if category_id:
@@ -1156,12 +1169,16 @@ async def find_variants(
     if not text:
         return []
     lower = text.lower()
-    exact = or_(func.lower(Variant.barcode) == lower, func.lower(Variant.sku) == lower)
+    exact = or_(
+        func.lower(Variant.barcode) == lower,
+        func.lower(Variant.sku) == lower,
+        packs.has_code(user.business_id, lower),
+    )
     words = [w for w in lower.split() if w][:5]
     # Each word in the item name or in a variant value ("geek mango").
     values = func.lower(cast(Variant.option_values, String))
     name_match = and_(*[or_(func.lower(Product.name).like(f"%{w}%"), values.like(f"%{w}%")) for w in words])
-    return await variant_hits(
+    hits = await variant_hits(
         session,
         user.business_id,
         branch_id,
@@ -1169,6 +1186,9 @@ async def find_variants(
         order_by=[case((exact, 0), else_=1), func.lower(Product.name), Variant.sort_order],
         limit=limit,
     )
+    for hit in hits:
+        hit.pack = next((p for p in hit.packs if p.barcode and p.barcode.lower() == lower), None)
+    return hits
 
 
 def can_be_sold(product: Product, variant: Variant, on_hand: Decimal) -> bool:
@@ -1220,6 +1240,7 @@ async def variant_hits(
     found = rows.all()
     prices = await location_prices(session, business_id, branch_id, [variant.id for variant, *_ in found])
     groups = await modifiers.of_products(session, business_id, {product.id for _, product, *_ in found})
+    of_packs = await packs.of_variants(session, [variant.id for variant, *_ in found])
     return [
         VariantHit(
             variant_id=variant.id,
@@ -1243,6 +1264,7 @@ async def variant_hits(
             age_restricted=product.age_restricted or variant.age_restricted,
             available=can_be_sold(product, variant, Decimal(quantity)),
             modifier_groups=groups.get(product.id, []),
+            packs=of_packs.get(variant.id, []),
         )
         for variant, product, picture, unit, decimals, color, quantity in found
     ]

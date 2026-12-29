@@ -287,11 +287,14 @@ export default function SellPage() {
 
   function add(hit: VariantHit, choice: Choice) {
     const key = lineKey(hit.variant_id, choice);
+    // A carton's barcode: as many as it holds.
+    const count = hit.pack?.units ?? 1;
+    if (count > 1) feedback.toast(`${hit.pack?.name}: ${count} added`);
     added.current = key;
     setLines((list) => {
       if (list.some((l) => l.key === key)) {
         return list.map((l) =>
-          l.key === key ? { ...l, quantity: l.quantity + 1 } : l,
+          l.key === key ? { ...l, quantity: l.quantity + count } : l,
         );
       }
       return [
@@ -302,7 +305,7 @@ export default function SellPage() {
           variant_id: hit.variant_id,
           product_name: hit.product_name,
           variant_name: hit.variant_name,
-          quantity: 1,
+          quantity: count,
           allow_decimal: hit.allow_decimal,
           discount: null,
           hit,
@@ -1099,7 +1102,9 @@ function ItemSearch({
     const lower = search.toLowerCase();
     const exact = found.filter(
       (h) =>
-        h.barcode?.toLowerCase() === lower || h.sku?.toLowerCase() === lower,
+        h.pack ||
+        h.barcode?.toLowerCase() === lower ||
+        h.sku?.toLowerCase() === lower,
     );
     if (exact.length === 1 || found.length === 1) {
       onPick(exact[0] ?? found[0]);
@@ -1181,6 +1186,11 @@ function ItemTile({ hit, onPick }: { hit: VariantHit; onPick: () => void }) {
         )}
         <span className="line-clamp-3 min-w-0 text-sm font-semibold leading-snug text-navy">
           {itemName(hit.product_name, hit.variant_name)}
+          {hit.pack && hit.pack.units > 1 && (
+            <span className="block text-xs font-normal text-muted">
+              {hit.pack.name} of {hit.pack.units}
+            </span>
+          )}
         </span>
       </span>
       <span className="flex flex-wrap items-baseline justify-between gap-x-2">

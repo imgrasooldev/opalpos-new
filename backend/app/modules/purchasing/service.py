@@ -16,6 +16,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
 from app.modules.catalog.models import Product, Variant
+from app.modules.catalog.packs import of_variants
 from app.modules.inventory import items as docs
 from app.modules.inventory.lots import LotPart
 from app.modules.inventory.models import StockLevel, StockTransfer, StockTransferLine
@@ -27,6 +28,7 @@ from app.modules.purchasing.schemas import (
     OrderLineIn,
     OrderLineOut,
     OrderOut,
+    OrderPack,
     OrderPage,
     OrderReceive,
     ReorderRequest,
@@ -133,22 +135,54 @@ async def _lines(session: AsyncSession, order_id: uuid.UUID) -> list[PurchaseOrd
     )
 
 
+def _total(line: PurchaseOrderLine) -> Decimal:
+    if line.pack_units and line.pack_cost is not None:
+        return line.pack_cost * line.quantity / line.pack_units
+    return line.quantity * line.unit_cost
+
+
+def _one_costs(line: PurchaseOrderLine) -> Decimal:
+    """Not rounded for a pack, so the item's average cost isn't off."""
+    if line.pack_units and line.pack_cost is not None:
+        return line.pack_cost / line.pack_units
+    return line.unit_cost
+
+
+def _pack_cost(line: PurchaseOrderLine, cost: Decimal) -> None:
+    assert line.pack_units
+    line.pack_cost = docs.q2(cost)
+    line.unit_cost = (cost / line.pack_units).quantize(CENT, ROUND_HALF_UP)
+
+
+def _new_line(order: PurchaseOrder, data: OrderLineIn, name: str) -> PurchaseOrderLine:
+    line = PurchaseOrderLine(order_id=order.id, variant_id=data.variant_id, quantity=docs.q3(data.quantity))
+    if data.pack:
+        if data.quantity % data.pack.units:
+            raise AppError(
+                422,
+                "whole_packs",
+                f"{name}: {data.quantity.normalize():f} isn't whole packs of {data.pack.units}.",
+            )
+        line.pack_name, line.pack_units = data.pack.name, data.pack.units
+        _pack_cost(line, data.pack.cost)
+    elif data.unit_cost is None:
+        raise AppError(422, "cost_needed", f"Enter what {name} costs.")
+    else:
+        line.unit_cost = docs.q2(data.unit_cost)
+    return line
+
+
 async def _set_lines(
     session: AsyncSession, user: User, order: PurchaseOrder, lines: list[OrderLineIn]
 ) -> None:
-    await docs.stock_items(session, user.business_id, [(line.variant_id, line.quantity) for line in lines])
+    found = await docs.stock_items(
+        session, user.business_id, [(line.variant_id, line.quantity) for line in lines]
+    )
     for old in await _lines(session, order.id):
         await session.delete(old)
     await session.flush()
     for line in lines:
-        session.add(
-            PurchaseOrderLine(
-                order_id=order.id,
-                variant_id=line.variant_id,
-                quantity=docs.q3(line.quantity),
-                unit_cost=docs.q2(line.unit_cost),
-            )
-        )
+        session.add(_new_line(order, line, found[line.variant_id].product_name))
 
 
 async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_lines: bool) -> OrderOut:
@@ -156,12 +190,13 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
     branch = await session.get(Branch, order.branch_id)
     who = await docs.names(session, {order.created_by})
     lines = await _lines(session, order.id)
-    subtotal = sum((line.quantity * line.unit_cost for line in lines), ZERO).quantize(CENT, ROUND_HALF_UP)
+    subtotal = sum((_total(line) for line in lines), ZERO).quantize(CENT, ROUND_HALF_UP)
     out_lines: list[OrderLineOut] = []
     if with_lines:
         ids = {line.variant_id for line in lines}
         found = await docs.items(session, user.business_id, ids)
         stock = await docs.on_hand(session, order.branch_id, ids)
+        packs = await of_variants(session, ids)
         codes: dict[uuid.UUID, str | None] = {}
         if ids:
             rows = await session.execute(select(Variant.id, Variant.supplier_code).where(Variant.id.in_(ids)))
@@ -176,9 +211,13 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
                     quantity=line.quantity,
                     unit_cost=line.unit_cost,
                     received_quantity=line.received_quantity or ZERO,
-                    line_total=(line.quantity * line.unit_cost).quantize(CENT, ROUND_HALF_UP),
+                    line_total=_total(line).quantize(CENT, ROUND_HALF_UP),
                     on_hand=stock.get(line.variant_id, ZERO),
                     supplier_code=codes.get(line.variant_id),
+                    pack=OrderPack(name=line.pack_name or "Pack", units=line.pack_units, cost=line.pack_cost)
+                    if line.pack_units and line.pack_cost is not None
+                    else None,
+                    packs=packs.get(line.variant_id, []),
                 )
             )
         out_lines.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))
@@ -311,15 +350,19 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
         item = found.get(variant_id)
         if item and not item.decimals and quantity != quantity.to_integral_value():
             raise AppError(422, "whole_numbers", f"{item.product_name} is counted in whole numbers.")
+    pack_costs = {x.variant_id: x.pack_cost for x in data.lines or [] if x.pack_cost is not None}
     note = label(order.number)
     for variant_id, (quantity, cost) in now.items():
         if quantity <= 0:
             continue
         line = lines[variant_id]
-        if cost is not None:
+        if line.pack_units and pack_costs.get(variant_id) is not None:
+            _pack_cost(line, pack_costs[variant_id])
+        elif cost is not None and docs.q2(cost) != line.unit_cost:
             line.unit_cost = docs.q2(cost)
+            line.pack_cost = docs.q2(cost * line.pack_units) if line.pack_units else None
         if data.update_cost:
-            await new_cost(session, variant_id, quantity, line.unit_cost)
+            await new_cost(session, variant_id, quantity, _one_costs(line))
         await change_stock(
             session,
             business_id=user.business_id,
@@ -479,6 +522,7 @@ async def suggest(
     # Drafts count here too, so the same items aren't suggested twice.
     on_order = await incoming(session, user.business_id, branch.id, ids, with_drafts=True) if ids else {}
     found = await docs.items(session, user.business_id, ids)
+    packs = await of_variants(session, ids)
     out: list[Suggestion] = []
     for variant_id, quantity, point, restock, cost, supplier, code in rows:
         item = found.get(variant_id)
@@ -504,6 +548,7 @@ async def suggest(
                 on_order=waiting,
                 supplier_id=supplier,
                 supplier_code=code,
+                packs=packs.get(variant_id, []),
             )
         )
     out.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))

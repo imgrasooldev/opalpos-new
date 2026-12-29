@@ -400,6 +400,11 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   on hand.
 - **Age check** on the item covers all its variants; `product_variants.age_restricted` asks for only that one. A
   variant's own `image` / `thumbnail` come before the item's.
+- **Packs and more barcodes**: `variant_packs` (migration 0057), `packs` on a variant in the API. `units` > 1 is a carton
+  of that many, `units` 1 another barcode of the same item. Stock, prices and sales stay in single units:
+  `GET /variants` says which pack was scanned (`pack`), and the POS adds `pack.units`. A carton price is an offer
+  ("10 for $90"). A purchase order line can have a `pack` (name, units, cost of one); its `quantity` is still in singles.
+  A barcode is used once per shop, by an item or a pack.
 - **Modifier groups** (extras such as coal, at a price) sit on items; the POS asks for the required ones. A sale line
   keeps the names and prices it was sold with. Offers count on the item's own price, without the extras.
 - **Price type**: fixed, variable (typed at checkout) or per unit. Also per item: receipt name, more categories,
@@ -412,7 +417,7 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - **Stock** lives in `stock_levels` (variant × location) and only changes through
   `app.modules.inventory.service.change_stock`, which also writes `stock_movements` (who, when, why, quantity after).
   Sales, refunds, purchases and transfers must use it too. Stock may go below zero.
-- **Import / export**: CSV with `Item name, Option 1 name, Option 1 value, …, SKU, Barcode, Price, Cost, Category,
+- **Import / export**: CSV with `Item name, Option 1 name, Option 1 value, …, SKU, Barcode, More barcodes, Packs, Price, Cost, Category,
   Brand, Unit, Reorder point, E-liquid ml, Age restricted, Track stock, Active, Alternate
   name, More categories, Labels, Modifier groups, Price type, Show on POS, Available, Automatic availability, Revenue,
   Minimum age, Colour` and `Stock: <location>` columns

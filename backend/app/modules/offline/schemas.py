@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
-from app.modules.catalog.schemas import ModifierPick, PriceType, SavedDiscountOut
+from app.modules.catalog.schemas import ModifierPick, PackOut, PriceType, SavedDiscountOut
 from app.modules.sales.schemas import Discount, Money, Qty, ReceiptShop, TaxPart
 from app.modules.shop_settings.schemas import (
     AgeCheckSettings,
@@ -129,6 +129,8 @@ class VariantHere(BaseModel):
     age_restricted: bool = False
     # Its own small picture; null = the item's.
     thumbnail: str | None = None
+    # Its cartons and other barcodes: one of these scanned = `units` of it.
+    packs: list[PackOut] = []
 
 
 class ItemHere(ItemRef):

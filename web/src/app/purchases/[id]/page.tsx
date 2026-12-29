@@ -16,6 +16,7 @@ import { SelectInput, TextInput, Toggle } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { VariantPicker } from "@/components/item-bits";
 import { NoAccess } from "@/components/no-access";
+import { PackSelect } from "@/components/pack-editor";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
   Badge,
@@ -27,7 +28,14 @@ import {
   SECONDARY,
   TH,
 } from "@/components/stock-docs";
-import { itemName, money, qty, type Location } from "@/lib/catalog";
+import {
+  boxes,
+  itemName,
+  money,
+  qty,
+  type Location,
+  type Pack,
+} from "@/lib/catalog";
 import {
   ORDER_STATUS,
   when,
@@ -37,7 +45,10 @@ import {
 } from "@/lib/stock-docs";
 import { num } from "@/lib/export";
 
+/** Quantities and the cost are of what it is bought in: one, or a pack. */
 type Line = {
+  packs: Pack[];
+  pack: Pack | null;
   variant_id: string;
   name: string;
   sku: string | null;
@@ -58,21 +69,50 @@ const DAY = new Intl.DateTimeFormat("en-US", {
 
 function linesOf(o: PurchaseOrder): Line[] {
   return o.lines.map((l) => {
+    const pack = l.pack
+      ? { name: l.pack.name, units: l.pack.units, barcode: null }
+      : null;
+    const by = pack?.units ?? 1;
     const left = Math.max(Number(l.quantity) - Number(l.received_quantity), 0);
+    // The size it was ordered in stays on the list, also when the item no longer has it.
+    const packs = boxes([...(l.packs ?? []), ...(pack ? [pack] : [])]);
     return {
       variant_id: l.variant_id,
       name: itemName(l.product_name, l.variant_name),
       sku: l.sku,
       code: l.supplier_code,
       on_hand: Number(l.on_hand),
-      quantity: String(Number(l.quantity)),
-      unit_cost: Number(l.unit_cost).toFixed(2),
-      received: Number(l.received_quantity),
-      now: String(left),
+      packs,
+      pack,
+      quantity: String(Number(l.quantity) / by),
+      unit_cost: Number(l.pack?.cost ?? l.unit_cost).toFixed(2),
+      received: Number(l.received_quantity) / by,
+      now: String(left / by),
       expires: "",
       lot: "",
     };
   });
+}
+
+/** The API counts in single units. */
+function singles(value: string, line: Line): string {
+  const typed = value.trim() || "0";
+  if (!line.pack) return typed;
+  return String(Math.round(Number(typed) * line.pack.units * 1000) / 1000);
+}
+
+/** The same amount in another pack: whole packs, enough for what was asked. */
+function inPack(line: Line, pack: Pack | null): Partial<Line> {
+  const from = line.pack?.units ?? 1;
+  const to = pack?.units ?? 1;
+  const amount = (Number(line.quantity || 0) * from) / to;
+  return {
+    pack,
+    quantity: String(pack ? Math.ceil(amount) : amount),
+    unit_cost: line.unit_cost.trim()
+      ? ((Number(line.unit_cost) / from) * to).toFixed(2)
+      : "",
+  };
 }
 
 export default function PurchaseOrderPage() {
@@ -179,8 +219,16 @@ function PurchaseOrderView() {
       shipping: shipping.trim() || "0",
       lines: lines.map((l) => ({
         variant_id: l.variant_id,
-        quantity: l.quantity.trim() || "0",
-        unit_cost: l.unit_cost.trim() || "0",
+        quantity: singles(l.quantity, l),
+        ...(l.pack
+          ? {
+              pack: {
+                name: l.pack.name ?? "Pack",
+                units: l.pack.units,
+                cost: l.unit_cost.trim() || "0",
+              },
+            }
+          : { unit_cost: l.unit_cost.trim() || "0" }),
       })),
     };
   }
@@ -234,6 +282,8 @@ function PurchaseOrderView() {
         name: itemName(s.product_name, s.variant_name),
         sku: s.sku,
         code: s.supplier_code,
+        packs: boxes(s.packs),
+        pack: null,
         on_hand: Number(s.on_hand),
         quantity: String(Number(s.suggested)),
         unit_cost: s.unit_cost ? Number(s.unit_cost).toFixed(2) : "",
@@ -270,8 +320,8 @@ function PurchaseOrderView() {
           update_cost: updateCost,
           lines: ready.map((l) => ({
             variant_id: l.variant_id,
-            received: l.now.trim(),
-            unit_cost: l.unit_cost.trim() || null,
+            received: singles(l.now, l),
+            [l.pack ? "pack_cost" : "unit_cost"]: l.unit_cost.trim() || null,
             ...(l.expires
               ? { expires_on: l.expires, lot_code: l.lot.trim() || null }
               : {}),
@@ -452,6 +502,11 @@ function PurchaseOrderView() {
                               ),
                               sku: hit.sku,
                               code: null,
+                              packs: boxes(hit.packs),
+                              pack:
+                                hit.pack && hit.pack.units > 1
+                                  ? hit.pack
+                                  : null,
                               on_hand: Number(hit.stock ?? 0),
                               quantity: "1",
                               unit_cost: "",
@@ -472,8 +527,8 @@ function PurchaseOrderView() {
                   <tr>
                     <th className="px-6 py-2.5">Item</th>
                     <th className={`${TH} text-right`}>In stock</th>
-                    <th className={`${TH} w-28 text-right`}>Ordered</th>
-                    <th className={`${TH} w-32 text-right`}>Unit cost</th>
+                    <th className={`${TH} w-36 text-right`}>Ordered</th>
+                    <th className={`${TH} w-32 text-right`}>Cost each</th>
                     <th className={`${TH} text-right`}>Total</th>
                     {status !== "draft" && (
                       <th className={`${TH} text-right`}>Received</th>
@@ -514,6 +569,11 @@ function PurchaseOrderView() {
                       <tr key={l.variant_id}>
                         <td className="px-6 py-2.5">
                           <p className="font-semibold text-navy">{l.name}</p>
+                          {l.pack && Number(l.quantity) > 0 && (
+                            <p className="text-xs text-muted">
+                              {qty(singles(l.quantity, l))} singles
+                            </p>
+                          )}
                           {(l.sku || l.code) && (
                             <p className="text-xs text-muted">
                               {[
@@ -544,6 +604,23 @@ function PurchaseOrderView() {
                             />
                           ) : (
                             qty(l.quantity)
+                          )}
+                          {editing && l.packs.length > 0 && (
+                            <div className="mt-1">
+                              <PackSelect
+                                label={`What ${l.name} is bought in`}
+                                packs={l.packs}
+                                units={l.pack?.units ?? 1}
+                                onChange={(pack) =>
+                                  setLine(l.variant_id, inPack(l, pack))
+                                }
+                              />
+                            </div>
+                          )}
+                          {!editing && l.pack && (
+                            <p className="text-xs text-muted">
+                              {l.pack.name} of {l.pack.units}
+                            </p>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums">
@@ -649,8 +726,13 @@ function PurchaseOrderView() {
                   ["Item", (l) => l.name],
                   ["SKU", (l) => l.sku],
                   ["Supplier code", (l) => l.code],
+                  [
+                    "Bought in",
+                    (l) =>
+                      l.pack ? `${l.pack.name} of ${l.pack.units}` : "Single",
+                  ],
                   ["Ordered", (l) => num(l.quantity)],
-                  ["Unit cost", (l) => num(l.unit_cost)],
+                  ["Cost each", (l) => num(l.unit_cost)],
                   [
                     "Total",
                     (l) => Number(l.quantity || 0) * Number(l.unit_cost || 0),

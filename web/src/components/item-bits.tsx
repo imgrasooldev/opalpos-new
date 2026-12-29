@@ -106,6 +106,7 @@ export function VariantPicker({
     const found = await find(value);
     const exact = found.find(
       (h) =>
+        h.pack ||
         h.barcode?.toLowerCase() === value.toLowerCase() ||
         h.sku?.toLowerCase() === value.toLowerCase(),
     );
@@ -171,8 +172,10 @@ export function VariantPicker({
                     )}
                   </span>
                   <span className="block text-xs text-muted">
-                    {[hit.sku, hit.barcode].filter(Boolean).join(" · ") ||
-                      "No SKU"}
+                    {hit.pack && hit.pack.units > 1
+                      ? `${hit.pack.name} of ${hit.pack.units}`
+                      : [hit.sku, hit.barcode].filter(Boolean).join(" · ") ||
+                        "No SKU"}
                   </span>
                 </span>
                 <span className="text-right text-xs">

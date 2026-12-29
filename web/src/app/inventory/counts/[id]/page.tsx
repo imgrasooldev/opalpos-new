@@ -158,9 +158,9 @@ function CountView() {
     else take(data);
   }
 
-  async function scanned(variantId: string, label: string) {
+  async function scanned(variantId: string, label: string, add: number) {
     const known = count?.lines.some((l) => l.variant_id === variantId);
-    const next = String(Number(typed[variantId] || 0) + 1);
+    const next = String(Number(typed[variantId] || 0) + add);
     if (known) {
       setTyped((t) => ({ ...t, [variantId]: next }));
       return;
@@ -169,7 +169,7 @@ function CountView() {
     const { data, error: problem } = await request<StockCount>(
       "PUT",
       `inventory/counts/${id}/lines`,
-      { lines: [{ variant_id: variantId, counted: "1" }] },
+      { lines: [{ variant_id: variantId, counted: String(add) }] },
     );
     if (problem || !data) {
       setError(problem ?? "Something went wrong.");
@@ -255,11 +255,12 @@ function CountView() {
                     shop={shop}
                     branchId={count?.branch_id}
                     onlyTracked
-                    placeholder="Scan or search: each scan adds 1"
+                    placeholder="Scan or search: each scan adds 1, a carton what it holds"
                     onPick={(hit) =>
                       scanned(
                         hit.variant_id,
                         itemName(hit.product_name, hit.variant_name),
+                        hit.pack?.units ?? 1,
                       )
                     }
                   />

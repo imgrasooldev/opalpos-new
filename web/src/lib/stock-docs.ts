@@ -1,5 +1,7 @@
 /** Transfers between locations, stock counts, suppliers and purchase orders (see backend inventory / purchasing). */
 
+import type { Pack } from "@/lib/catalog";
+
 export type ItemLine = {
   variant_id: string;
   product_name: string;
@@ -104,6 +106,8 @@ export type PurchaseOrder = {
     line_total: string;
     on_hand: string;
     supplier_code: string | null;
+    pack?: { name: string; units: number; cost: string } | null;
+    packs?: Pack[];
   })[];
 };
 
@@ -116,6 +120,7 @@ export type Suggestion = ItemLine & {
   on_order: string;
   supplier_id: string | null;
   supplier_code: string | null;
+  packs?: Pack[];
 };
 
 export type ReorderResult = {

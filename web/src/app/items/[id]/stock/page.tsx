@@ -9,8 +9,9 @@ import { useFeedback } from "@/components/feedback";
 import { SelectInput } from "@/components/form-bits";
 import { blockEnterSubmit } from "@/components/form-validation";
 import { NoAccess } from "@/components/no-access";
+import { PackSelect } from "@/components/pack-editor";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
-import { money, qty, type Location, type Product } from "@/lib/catalog";
+import { boxes, money, qty, type Location, type Product } from "@/lib/catalog";
 
 export default function ItemStockPage() {
   return (
@@ -20,7 +21,8 @@ export default function ItemStockPage() {
   );
 }
 
-type Line = { quantity: string; cost: string; note: string };
+/** Quantity and cost are of what it comes in: one, or a carton of `units`. */
+type Line = { quantity: string; cost: string; note: string; units: number };
 
 const CELL =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-2 focus:ring-accent/10";
@@ -77,6 +79,7 @@ function ItemStock() {
     setLines((all) => ({ ...all, [key]: { ...all[key], ...part } }));
 
   const variants = product?.variants.filter((v) => v.is_active) ?? [];
+  const packed = variants.some((v) => boxes(v.packs).length > 0);
   const total = variants.reduce((sum, v) => {
     const line = lines[v.id];
     return sum + Number(line?.quantity || 0) * Number(line?.cost || 0);
@@ -97,12 +100,16 @@ function ItemStock() {
         const line = lines[v.id];
         return {
           variant_id: v.id,
-          quantity: line.quantity.trim(),
+          quantity:
+            line.units > 1
+              ? String(Number(line.quantity) * line.units)
+              : line.quantity.trim(),
           note: line.note.trim() || null,
           ...(seesCost &&
           line.cost.trim() &&
-          Number(line.cost) !== Number(v.cost ?? NaN)
-            ? { unit_cost: line.cost.trim() }
+          (Number(line.cost) / line.units).toFixed(4) !==
+            Number(v.cost ?? NaN).toFixed(4)
+            ? { unit_cost: (Number(line.cost) / line.units).toFixed(4) }
             : {}),
         };
       }),
@@ -191,10 +198,13 @@ function ItemStock() {
                     <tr>
                       <th className="px-6 py-2.5">Product</th>
                       <th className="w-24 px-2 py-2.5 text-right">On hand</th>
+                      {packed && <th className="w-36 px-2 py-2.5">Comes in</th>}
                       <th className="w-32 px-2 py-2.5">Quantity</th>
                       {seesCost && (
                         <>
-                          <th className="w-32 px-2 py-2.5">Unit cost $</th>
+                          <th className="w-32 px-2 py-2.5">
+                            {packed ? "Cost each $" : "Unit cost $"}
+                          </th>
                           <th className="w-28 px-2 py-2.5 text-right">
                             Subtotal
                           </th>
@@ -215,6 +225,27 @@ function ItemStock() {
                           <td className="px-2 py-2 text-right tabular-nums text-muted">
                             {qty(v.stock[branch] ?? "0")}
                           </td>
+                          {packed && (
+                            <td className="px-2 py-2">
+                              <PackSelect
+                                label={`What ${name} comes in`}
+                                packs={boxes(v.packs)}
+                                units={line.units}
+                                onChange={(pack) => {
+                                  const units = pack?.units ?? 1;
+                                  change(v.id, {
+                                    units,
+                                    cost: line.cost.trim()
+                                      ? (
+                                          (Number(line.cost) / line.units) *
+                                          units
+                                        ).toFixed(2)
+                                      : "",
+                                  });
+                                }}
+                              />
+                            </td>
+                          )}
                           <td className="px-2 py-2">
                             <input
                               type="number"
@@ -229,6 +260,12 @@ function ItemStock() {
                               }
                               className={CELL}
                             />
+                            {line.units > 1 && Number(line.quantity) > 0 && (
+                              <span className="mt-1 block text-[11px] text-muted">
+                                = {qty(Number(line.quantity) * line.units)}{" "}
+                                singles
+                              </span>
+                            )}
                           </td>
                           {seesCost && (
                             <>
@@ -297,7 +334,7 @@ function startLines(product: Product): Record<string, Line> {
   return Object.fromEntries(
     product.variants.map((v) => [
       v.id,
-      { quantity: "", cost: v.cost ?? "", note: "" },
+      { quantity: "", cost: v.cost ?? "", note: "", units: 1 },
     ]),
   );
 }

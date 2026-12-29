@@ -167,6 +167,23 @@ class Variant(IdMixin, TimestampMixin, AdminTempMixin, Base):
     thumbnail: Mapped[str | None] = mapped_column(Text, deferred=True)
 
 
+class VariantPack(IdMixin, AdminTempMixin, Base):
+    """So many of one variant sold or bought together (a carton of 10), or just another barcode (1)."""
+
+    __tablename__ = "variant_packs"
+    __table_args__ = (UniqueConstraint("business_id", "barcode", name="uq_variant_packs_barcode"),)
+
+    business_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    variant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"), index=True
+    )
+    # e.g. "Carton"; none for another barcode.
+    name: Mapped[str | None] = mapped_column(String(40))
+    units: Mapped[int] = mapped_column(default=1, server_default="1")
+    barcode: Mapped[str | None] = mapped_column(String(40))
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
 class ProductCategory(Base):
     """Other categories an item is also in. Its main one (for reports) is products.category_id."""
 

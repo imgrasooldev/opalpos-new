@@ -16,6 +16,14 @@ import { blockEnterSubmit } from "@/components/form-validation";
 import { Icon } from "@/components/icons";
 import { Thumb } from "@/components/item-bits";
 import { NoAccess } from "@/components/no-access";
+import {
+  draftPacks,
+  newPack,
+  PackEditor,
+  packProblem,
+  packsToSave,
+  type DraftPack,
+} from "@/components/pack-editor";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
   makeBarcode,
@@ -74,6 +82,7 @@ type DraftVariant = {
   /** On hand per location, for an existing variant (read only here). */
   stock: Record<string, string>;
   prices: Record<string, string>;
+  packs: DraftPack[];
 };
 
 type Draft = {
@@ -134,6 +143,7 @@ function blankVariant(values: string[] = []): DraftVariant {
     start: {},
     stock: {},
     prices: {},
+    packs: [],
   };
 }
 
@@ -240,6 +250,7 @@ function fromProduct(p: Product): Draft {
       prices: Object.fromEntries(
         Object.entries(v.prices).map(([k, x]) => [k, num(x)]),
       ),
+      packs: draftPacks(v.packs),
     })),
   };
 }
@@ -324,6 +335,10 @@ function similar(draft: Draft, values: string[]): DraftVariant {
     volume_ml: first?.volume_ml ?? "",
     reorder_point: first?.reorder_point ?? "",
     age_restricted: first?.age_restricted ?? false,
+    // The same cartons, each with a barcode of its own.
+    packs: (first?.packs ?? [])
+      .filter((p) => p.kind === "pack")
+      .map((p) => newPack({ name: p.name, units: p.units })),
   };
 }
 
@@ -600,6 +615,15 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       return;
     }
     const used = draft.options.filter((o) => o.name.trim() && o.values.length);
+    const problem = draft.variants
+      .map((v) => packProblem(v.packs))
+      .find(Boolean);
+    if (problem) {
+      setMore(true);
+      setError(problem);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     // All of them = the product itself, so one added later is checked too.
     const everyAge = ageChecked(draft) === draft.variants.length;
     const body = {
@@ -648,6 +672,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         is_active: v.is_active,
         available: v.available,
         age_restricted: !everyAge && v.age_restricted,
+        packs: packsToSave(v.packs),
         ...(v.image_new ? { image: v.image, thumbnail: v.thumbnail } : {}),
         ...(draft.shelf_new || !v.id
           ? {
@@ -1037,8 +1062,9 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                   More details
                 </span>
                 <span className="block text-xs text-muted">
-                  Not needed to save: rack, unit, supplier, taxes, modifiers,
-                  labels, locations and POS settings.
+                  Not needed to save: cartons, extra barcodes, rack, unit,
+                  supplier, taxes, modifiers, labels, locations and POS
+                  settings.
                 </span>
               </span>
               <span className="text-sm font-semibold text-accent">
@@ -1070,6 +1096,22 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                     />
                   </Card>
                 )}
+                <Card
+                  title="Cartons and extra barcodes"
+                  subtitle="Buy or count by the carton: stock stays in singles. Scanning a carton adds what it holds; for a carton price, add an offer in Sales → Discounts."
+                >
+                  <PackEditor
+                    rows={draft.variants.map((v) => ({
+                      key: v.key,
+                      name:
+                        v.option_values.filter(Boolean).join(" / ") ||
+                        draft.name ||
+                        "This product",
+                      packs: v.packs,
+                    }))}
+                    onChange={(key, packs) => patchVariant(key, { packs })}
+                  />
+                </Card>
                 <Card title="Details">
                   <div className="space-y-4">
                     <TextInput
