@@ -286,6 +286,34 @@ function rebuild(draft: Draft, options: Draft["options"]): Draft {
   return { ...draft, options, variants };
 }
 
+/** How many of the variations ask for an ID, by the product's switch or their own tick. */
+function ageChecked(draft: Draft): number {
+  return draft.variants.filter((v) => draft.age_restricted || v.age_restricted)
+    .length;
+}
+
+/** The product's switch: every variation follows it. */
+function ageForAll(draft: Draft, on: boolean): Draft {
+  return {
+    ...draft,
+    age_restricted: on,
+    variants: draft.variants.map((v) => ({ ...v, age_restricted: on })),
+  };
+}
+
+/** One variation's tick: the others stay as they are, also when the product's switch was on. */
+function ageForOne(draft: Draft, key: string, on: boolean): Draft {
+  return {
+    ...draft,
+    age_restricted: false,
+    variants: draft.variants.map((v) => ({
+      ...v,
+      age_restricted:
+        v.key === key ? on : draft.age_restricted || v.age_restricted,
+    })),
+  };
+}
+
 /** A new row like the first one: usually the same prices. */
 function similar(draft: Draft, values: string[]): DraftVariant {
   const first = draft.variants[0];
@@ -436,6 +464,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
     (o) => o.name.trim() && o.values.length,
   );
 
+  const aged = draft ? ageChecked(draft) : 0;
   const variableItem = (draft?.options.length ?? 0) > 0;
   // Where it is sold; a quantity box for each, or for the picked one when there are many.
   const places = (lists?.locations ?? []).filter(
@@ -571,6 +600,8 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       return;
     }
     const used = draft.options.filter((o) => o.name.trim() && o.values.length);
+    // All of them = the product itself, so one added later is checked too.
+    const everyAge = ageChecked(draft) === draft.variants.length;
     const body = {
       name: draft.name.trim(),
       description: opt(draft.description),
@@ -580,7 +611,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       image: draft.image,
       thumbnail: draft.thumbnail,
       option_names: used.map((o) => o.name.trim()),
-      age_restricted: draft.age_restricted,
+      age_restricted: everyAge,
       track_stock: draft.track_stock,
       tax_ids:
         draft.tax_mode === "all"
@@ -616,7 +647,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         ...(lists?.suppliers ? { supplier_code: opt(v.supplier_code) } : {}),
         is_active: v.is_active,
         available: v.available,
-        age_restricted: v.age_restricted,
+        age_restricted: !everyAge && v.age_restricted,
         ...(v.image_new ? { image: v.image, thumbnail: v.thumbnail } : {}),
         ...(draft.shelf_new || !v.id
           ? {
@@ -852,11 +883,13 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                   label="Age verification"
                   description={
                     variableItem
-                      ? "Ask for an ID before selling it. Only for some variations? Turn this off and tick them below."
+                      ? aged && aged < draft.variants.length
+                        ? `On for ${aged} of ${draft.variants.length} variations. Turn it on here for all of them.`
+                        : "Ask for an ID before selling it. This switch is for every variation; tick or untick single ones below."
                       : "Ask for an ID before selling it."
                   }
-                  checked={draft.age_restricted}
-                  onChange={(age_restricted) => patch({ age_restricted })}
+                  checked={aged === draft.variants.length}
+                  onChange={(on) => setDraft((d) => (d ? ageForAll(d, on) : d))}
                   disabled={!canEdit}
                 />
               </div>
@@ -934,6 +967,9 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                   }
                   quantityAt={quantityAt}
                   onPicture={pickVariantImage}
+                  onAge={(key, on) =>
+                    setDraft((d) => (d ? ageForOne(d, key, on) : d))
+                  }
                   onFillDown={(field) =>
                     setDraft((d) =>
                       d
@@ -1310,7 +1346,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
 
                   <Card title="Settings">
                     <div className="divide-y divide-slate-100">
-                      {draft.age_restricted && (
+                      {aged > 0 && (
                         <div className="py-3">
                           <TextInput
                             label="Minimum age"
@@ -1718,6 +1754,7 @@ function VariantTable({
   onAdd,
   onSplit,
   onPicture,
+  onAge,
   suggestions,
   quantityAt,
 }: {
@@ -1731,6 +1768,7 @@ function VariantTable({
   onAdd: () => void;
   onSplit: (key: string) => void;
   onPicture: (key: string, file: File | null) => void;
+  onAge: (key: string, on: boolean) => void;
   suggestions: string[];
   quantityAt: Location[];
 }) {
@@ -1758,7 +1796,7 @@ function VariantTable({
     <>
       <div className="-mx-6 overflow-x-auto">
         <table
-          className={`w-full text-left text-sm ${wide ? "min-w-[1300px]" : "min-w-[960px]"}`}
+          className={`w-full text-left text-sm ${wide ? "min-w-[1360px]" : "min-w-[1040px]"}`}
         >
           <thead className="border-y border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
             <tr>
@@ -1771,6 +1809,7 @@ function VariantTable({
               <th className="w-32 px-2 py-2.5">
                 Selling price {fill("price")}
               </th>
+              <th className="w-24 px-2 py-2.5">Age check</th>
               {saved && draft.track_stock && (
                 <th className="w-24 px-2 py-2.5">In stock</th>
               )}
@@ -1789,9 +1828,6 @@ function VariantTable({
               <th className="w-44 px-2 py-2.5">Barcode</th>
               <th className="w-32 px-2 py-2.5">SKU</th>
               <th className="w-20 px-2 py-2.5">Image</th>
-              {!draft.age_restricted && (
-                <th className="w-24 px-2 py-2.5">Age check</th>
-              )}
               {wide && (
                 <>
                   {draft.supplier_id && (
@@ -1851,6 +1887,16 @@ function VariantTable({
                     onChange={(price) => onChange(v.key, { price })}
                     label="Selling price"
                     required={draft.price_type !== "variable"}
+                  />
+                </td>
+                <td className="px-2 py-2 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`${v.option_values.join(" / ") || "Variation"} needs an ID check`}
+                    title="Ask for an ID when this variation is sold"
+                    checked={draft.age_restricted || v.age_restricted}
+                    onChange={(e) => onAge(v.key, e.target.checked)}
+                    className="h-4 w-4 accent-accent"
                   />
                 </td>
                 {saved && draft.track_stock && (
@@ -1932,25 +1978,6 @@ function VariantTable({
                     onPick={(file) => onPicture(v.key, file)}
                   />
                 </td>
-                {!draft.age_restricted && (
-                  <td className="px-2 py-2 text-center">
-                    <input
-                      type="checkbox"
-                      aria-label={`${v.option_values.join(" / ")} needs an ID check`}
-                      title={
-                        draft.age_restricted
-                          ? "On for the whole product"
-                          : "Ask for an ID when this variation is sold"
-                      }
-                      checked={draft.age_restricted || v.age_restricted}
-                      disabled={draft.age_restricted}
-                      onChange={(e) =>
-                        onChange(v.key, { age_restricted: e.target.checked })
-                      }
-                      className="h-4 w-4 accent-accent disabled:opacity-50"
-                    />
-                  </td>
-                )}
                 {wide && (
                   <>
                     {draft.supplier_id && (
