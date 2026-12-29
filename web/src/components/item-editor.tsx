@@ -753,36 +753,16 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                     autoFocus={!productId}
                     placeholder="e.g. Geek Bar Pulse 15000"
                   />
-                  <div
-                    role="group"
-                    aria-label="Product type"
-                    className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1"
-                  >
-                    {(
-                      [
+                  <div className="grid gap-4 lg:grid-cols-3">
+                    <SelectInput
+                      label="Product type"
+                      value={variableItem ? "variable" : "single"}
+                      onChange={(e) => changeType(e.target.value)}
+                      options={[
                         ["single", "Single product"],
                         ["variable", "Has variations"],
-                      ] as const
-                    ).map(([type, label]) => {
-                      const on = variableItem === (type === "variable");
-                      return (
-                        <button
-                          key={type}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => !on && changeType(type)}
-                          className={`h-10 rounded-lg text-sm font-semibold ${
-                            on
-                              ? "bg-accent text-white"
-                              : "text-navy hover:bg-white"
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                      ]}
+                    />
                     <WithAdd
                       noun="category"
                       canAdd={can(me, "products.edit")}
