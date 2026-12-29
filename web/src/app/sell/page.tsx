@@ -14,10 +14,11 @@ import { createPortal } from "react-dom";
 import { Card } from "@/components/app-shell";
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
+import { looksScanned, NewItemDialog } from "@/components/new-item";
 import { NoAccess } from "@/components/no-access";
 import { Receipt, ReceiptPrintStyle } from "@/components/receipt";
 import { ASK_DRAWER, DRAWER_STARTED } from "@/components/start-drawer";
-import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
 import {
   itemName,
   money,
@@ -504,7 +505,7 @@ export default function SellPage() {
               </button>
             </p>
           )}
-          <ItemSearch branchId={branchId} onPick={pick} request={request} />
+          <ItemSearch branchId={branchId} onPick={pick} shop={shop} />
         </div>
         {/* On large screens only the list of items scrolls: the total and Charge stay in view. */}
         <section
@@ -1016,12 +1017,16 @@ const hasMouse = () => window.matchMedia("(pointer: fine)").matches;
 function ItemSearch({
   branchId,
   onPick,
-  request,
+  shop,
 }: {
   branchId: string | null;
   onPick: (hit: VariantHit) => void;
-  request: Request;
+  shop: Shop;
 }) {
+  const { request } = shop;
+  const canAdd = can(shop.me, "products.add");
+  // What was scanned and no item has: the form to add it.
+  const [adding, setAdding] = useState<string | null>(null);
   const box = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [hits, setHits] = useState<VariantHit[]>([]);
@@ -1114,6 +1119,10 @@ function ItemSearch({
     } else if (found.length === 0) {
       setMessage(`Nothing found for “${search}”.`);
       setHits([]);
+      if (canAdd && looksScanned(search)) {
+        setAdding(search);
+        return;
+      }
     } else {
       setHits(found);
     }
@@ -1143,7 +1152,35 @@ function ItemSearch({
             className={`${INPUT} h-12 pl-9 text-base`}
           />
         </form>
-        {message && <p className="text-sm text-muted">{message}</p>}
+        {message && (
+          <p className="text-sm text-muted">
+            {message}{" "}
+            {canAdd && (
+              <button
+                type="button"
+                onClick={() => setAdding(text.trim())}
+                className="font-semibold text-accent hover:underline"
+              >
+                Add it as a new product
+              </button>
+            )}
+          </p>
+        )}
+        {adding && (
+          <NewItemDialog
+            shop={shop}
+            text={adding}
+            branchId={branchId}
+            askStock
+            onClose={() => setAdding(null)}
+            onCreated={(hit) => {
+              setAdding(null);
+              setText("");
+              setMessage(null);
+              pick(hit);
+            }}
+          />
+        )}
         {!searching && quick.length > 0 && (
           <h2 className="text-sm font-semibold text-muted">Quick add</h2>
         )}

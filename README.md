@@ -405,6 +405,9 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   `GET /variants` says which pack was scanned (`pack`), and the POS adds `pack.units`. A carton price is an offer
   ("10 for $90"). A purchase order line can have a `pack` (name, units, cost of one); its `quantity` is still in singles.
   A barcode is used once per shop, by an item or a pack.
+- **Scan of an unknown barcode** (web: the register, purchase orders, counts, transfers, adjust stock): people who may add
+  products get a short form (`new-item.tsx`: name, price, cost, category) and the new item goes straight on the page.
+  If an archived or hidden item has the barcode, it says which one.
 - **Modifier groups** (extras such as coal, at a price) sit on items; the POS asks for the required ones. A sale line
   keeps the names and prices it was sold with. Offers count on the item's own price, without the extras.
 - **Price type**: fixed, variable (typed at checkout) or per unit. Also per item: receipt name, more categories,

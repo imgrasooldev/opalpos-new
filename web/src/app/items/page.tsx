@@ -17,6 +17,7 @@ import { useFeedback } from "@/components/feedback";
 import { SelectInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { Thumb } from "@/components/item-bits";
+import { looksScanned } from "@/components/new-item";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
@@ -590,6 +591,14 @@ export default function ItemsPage() {
                           ? "Try another search or filter."
                           : "Pick ready-made products from the library, import your list, or add your own."}
                       </p>
+                      {canAdd && looksScanned(typed.trim()) && (
+                        <Link
+                          href={`/items/new?barcode=${encodeURIComponent(typed.trim())}`}
+                          className="mt-4 inline-flex h-10 items-center rounded-xl bg-accent px-4 text-sm font-semibold text-white hover:bg-accent/90"
+                        >
+                          Add a product with this barcode
+                        </Link>
+                      )}
                     </td>
                   </tr>
                 )}

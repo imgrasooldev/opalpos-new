@@ -456,6 +456,19 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         setSaved(JSON.stringify(loaded));
       } else {
         setSaved(JSON.stringify(emptyDraft()));
+        // From a scan that found nothing.
+        const code = new URLSearchParams(window.location.search).get("barcode");
+        if (code)
+          setDraft((d) =>
+            d
+              ? {
+                  ...d,
+                  variants: d.variants.map((v, i) =>
+                    i ? v : { ...v, barcode: code.slice(0, 40) },
+                  ),
+                }
+              : d,
+          );
       }
     });
     return () => {
