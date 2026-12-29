@@ -199,6 +199,25 @@ GET /categories | List the product categories
 POST /categories | Add a category
 PATCH /categories/{item_id} | Change a category
 DELETE /categories/{item_id} | Delete a category
+PUT /categories/order | Put the categories in the order the POS shows them
+GET /labels | List the labels items can have, such as Clearance
+POST /labels | Add a label
+PATCH /labels/{item_id} | Change a label
+DELETE /labels/{item_id} | Delete a label
+GET /discounts | List the named discounts a cashier can pick
+POST /discounts | Add a named discount
+PATCH /discounts/{item_id} | Change a named discount
+DELETE /discounts/{item_id} | Delete a named discount
+GET /modifier-groups | List the modifier groups with their modifiers (extras added to an item)
+POST /modifier-groups | Add a modifier group with its modifiers
+PUT /modifier-groups/order | Put the modifier groups in the order they are asked for
+GET /modifier-groups/{group_id} | Read one modifier group
+PATCH /modifier-groups/{group_id} | Change a modifier group, or its whole list of modifiers
+DELETE /modifier-groups/{group_id} | Delete a modifier group
+PUT /modifier-groups/{group_id}/products | Put a modifier group on products, or take it off
+POST /modifier-groups/{group_id}/modifiers | Add one modifier to a group
+PATCH /modifier-groups/{group_id}/modifiers/{modifier_id} | Change one modifier, such as its price or availability
+DELETE /modifier-groups/{group_id}/modifiers/{modifier_id} | Delete one modifier
 GET /brands | List the brands
 POST /brands | Add a brand
 PATCH /brands/{item_id} | Change a brand
@@ -223,6 +242,7 @@ POST /products/import | Add or update many products from a CSV file
 GET /products/{product_id} | Open one product with its variants
 PUT /products/{product_id} | Change a product
 DELETE /products/{product_id} | Delete a product
+PUT /variants/{variant_id}/availability | Mark one variation sold out, or for sale again
 GET /variants | Find an item to sell: scan a barcode or type its name
 GET /variants/prices | Get the prices of items at one location
 GET /inventory | See how many of each item are in stock

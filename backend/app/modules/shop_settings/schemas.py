@@ -22,6 +22,8 @@ class ReceiptSettings(BaseModel):
     show_tax_breakdown: bool = True
     # Barcode of the receipt number, scanned to find the sale for a return.
     show_barcode: bool = True
+    # Print an item's alternate name, when it has one.
+    use_alternate_names: bool = False
     # Offer email / text receipts at checkout, not only paper.
     offer_digital: bool = True
 

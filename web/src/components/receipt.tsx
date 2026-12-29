@@ -3,7 +3,7 @@
 import { code128 } from "@/lib/barcode";
 import { itemName, money, qty } from "@/lib/catalog";
 import { showPhone } from "@/lib/customers";
-import { otherDiscount, when, type Sale } from "@/lib/sales";
+import { modifierWords, otherDiscount, when, type Sale } from "@/lib/sales";
 
 /** Prints only the receipt, on an 80 mm roll (also fine on Letter paper). */
 export function ReceiptPrintStyle() {
@@ -91,7 +91,17 @@ export function Receipt({ sale }: { sale: Sale }) {
       <div className="space-y-1.5 border-t border-dashed border-slate-400 pt-2">
         {sale.lines.map((line) => (
           <div key={line.id}>
-            <p>{itemName(line.product_name, line.variant_name)}</p>
+            <p>
+              {itemName(
+                line.receipt_name || line.product_name,
+                line.variant_name,
+              )}
+            </p>
+            {line.modifiers?.map((m, i) => (
+              <p key={i} className="pl-2">
+                + {modifierWords(m, r.use_alternate_names)}
+              </p>
+            ))}
             <div className="flex justify-between pl-2">
               <span>
                 {qty(line.quantity)} x {money(line.unit_price)}

@@ -19,12 +19,13 @@ from app.core.errors import AppError
 from app.core.periods import local_day, make_period, zone
 from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
-from app.modules.catalog.models import Category, Product, Variant
+from app.modules.catalog.models import Category, ItemLabel, Product, ProductLabel, Variant
 from app.modules.registers.service import branch_ids_of
 from app.modules.reports.schemas import (
     GroupRow,
     HourRow,
     ItemRow,
+    ModifierRow,
     PaymentRow,
     Point,
     SalesReport,
@@ -54,6 +55,7 @@ class _Sum:
     cost: Decimal = ZERO
     quantity: Decimal = ZERO
     without_cost: Decimal = ZERO
+    other: Decimal = ZERO  # not revenue
 
 
 @dataclass
@@ -71,6 +73,7 @@ class _Acc:
     tax: Decimal = ZERO
     tips: Decimal = ZERO
     rounding: Decimal = ZERO
+    other: Decimal = ZERO
     extra: dict[str, Any] = field(default_factory=dict)
 
     def add(self, kind: str, money: _Sum, *, restocked_cost: Decimal | None = None) -> None:
@@ -81,9 +84,11 @@ class _Acc:
             self.discounts += money.discounts
             self.cost += money.cost
             self.without_cost += money.without_cost
+            self.other += money.other
         else:
             self.returns_count += 1
             self.returns += money.net
+            self.other -= money.other
             self.cost -= money.cost if restocked_cost is None else restocked_cost
 
     @property
@@ -108,7 +113,7 @@ def _group(acc: _Acc, name: str, show_cost: bool, row_id: uuid.UUID | None = Non
 
 def _totals(acc: _Acc, show_cost: bool) -> Totals:
     net = acc.net
-    collected = net + acc.tax + acc.tips + acc.rounding
+    collected = net + acc.other + acc.tax + acc.tips + acc.rounding
     margin = None
     if show_cost and net:
         margin = ((net - acc.cost) / net * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
@@ -120,6 +125,7 @@ def _totals(acc: _Acc, show_cost: bool) -> Totals:
         tax=_money(acc.tax),
         tips=_money(acc.tips),
         rounding=_money(acc.rounding),
+        non_revenue=_money(acc.other),
         collected=_money(collected),
         cost=_money(acc.cost) if show_cost else None,
         profit=_money(net - acc.cost) if show_cost else None,
@@ -130,6 +136,52 @@ def _totals(acc: _Acc, show_cost: bool) -> Totals:
         items_sold=acc.quantity,
         average_sale=_money((acc.gross - acc.discounts) / acc.sales) if acc.sales else ZERO,
     )
+
+
+async def _by_label(
+    session: AsyncSession, business_id: uuid.UUID, items: dict[tuple[Any, ...], _Acc]
+) -> dict[str, _Acc]:
+    """The items' rows added up under each label that is shown in reports."""
+    of: dict[uuid.UUID, list[str]] = {}
+    for variant_id, name in await session.execute(
+        select(Variant.id, ItemLabel.name)
+        .join(ProductLabel, ProductLabel.product_id == Variant.product_id)
+        .join(ItemLabel, ItemLabel.id == ProductLabel.label_id)
+        .where(ItemLabel.business_id == business_id, ItemLabel.show_in_reports)
+    ):
+        of.setdefault(variant_id, []).append(name)
+    found: dict[str, _Acc] = defaultdict(_Acc)
+    for (variant_id, _), acc in items.items():
+        for name in of.get(variant_id, []):
+            total = found[name]
+            total.sales += acc.sales
+            total.quantity += acc.quantity
+            total.gross += acc.gross
+            total.discounts += acc.discounts
+            total.returns += acc.returns
+            total.cost += acc.cost
+    return found
+
+
+async def _modifiers(
+    session: AsyncSession, where: list[Any], sale_ids: list[uuid.UUID]
+) -> dict[str, ModifierRow]:
+    period = set(sale_ids)
+    found: dict[str, ModifierRow] = {}
+    for sale_id, kind, quantity, added in await session.execute(
+        select(SaleLine.sale_id, Sale.kind, SaleLine.quantity, SaleLine.modifiers)
+        .join(Sale, Sale.id == SaleLine.sale_id)
+        .where(*where, SaleLine.modifiers.is_not(None))
+    ):
+        if sale_id not in period:
+            continue
+        sign = 1 if kind == "sale" else -1
+        for part in added or []:
+            row = found.setdefault(part["name"], ModifierRow(name=part["name"]))
+            count = sign * Decimal(quantity) * part["quantity"]
+            row.quantity += count
+            row.amount += count * Decimal(part["price"])
+    return found
 
 
 async def sales_report(
@@ -187,6 +239,7 @@ async def sales_report(
             select(
                 SaleLine.sale_id,
                 SaleLine.restock,
+                SaleLine.is_revenue,
                 func.sum(SaleLine.quantity * SaleLine.unit_price),
                 func.sum(SaleLine.discount),
                 func.sum(SaleLine.total),
@@ -196,11 +249,14 @@ async def sales_report(
             )
             .join(Sale, Sale.id == SaleLine.sale_id)
             .where(*where)
-            .group_by(SaleLine.sale_id, SaleLine.restock)
+            .group_by(SaleLine.sale_id, SaleLine.restock, SaleLine.is_revenue)
         )
     ).all()
-    for sale_id, restock, gross, discount, net, cost, qty, uncosted in line_rows:
+    for sale_id, restock, revenue, gross, discount, net, cost, qty, uncosted in line_rows:
         s = per_sale[sale_id]
+        if not revenue:
+            s.other += Decimal(net or 0)
+            continue
         s.gross += Decimal(gross or 0)
         s.discounts += Decimal(discount or 0)
         s.net += Decimal(net or 0)
@@ -261,6 +317,8 @@ async def sales_report(
     # Items and categories (current period only).
     items: dict[tuple[Any, ...], _Acc] = {}
     categories: dict[str, _Acc] = defaultdict(_Acc)
+    labels: dict[str, _Acc] = {}
+    added: dict[str, ModifierRow] = {}
     if in_period:
         rows = (
             await session.execute(
@@ -285,6 +343,7 @@ async def sales_report(
                 .outerjoin(Category, Category.id == Product.category_id)
                 .where(
                     *where,
+                    SaleLine.is_revenue,
                     Sale.created_at
                     >= datetime.combine(period.start, datetime.min.time(), tzinfo=tz).astimezone(UTC),
                 )
@@ -330,6 +389,9 @@ async def sales_report(
                     target.returns += Decimal(net or 0)
                     if restock:
                         target.cost -= Decimal(cost or 0)
+
+        labels = await _by_label(session, user.business_id, items)
+        added = await _modifiers(session, where, in_period)
 
     # Payments by method.
     payments: dict[str, PaymentRow] = {}
@@ -434,6 +496,11 @@ async def sales_report(
         taxes=[TaxRow(name=n, amount=_money(a)) for n, a in sorted(taxes.items())],
         tax_refunded=_money(tax_refunded),
         categories=sorted((_group(acc, name, show_cost) for name, acc in categories.items()), key=by_net),
+        labels=sorted((_group(acc, name, show_cost) for name, acc in labels.items()), key=by_net),
+        modifiers=sorted(
+            (m.model_copy(update={"amount": _money(m.amount)}) for m in added.values()),
+            key=lambda m: (-m.quantity, m.name),
+        ),
         items=item_rows,
         staff=sorted(
             (

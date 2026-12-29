@@ -295,6 +295,7 @@ export type ShopSettings = {
     show_cashier: boolean;
     show_tax_breakdown: boolean;
     show_barcode: boolean;
+    use_alternate_names?: boolean;
     offer_digital: boolean;
   };
   numbering: Record<

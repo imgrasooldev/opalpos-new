@@ -12,6 +12,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,8 +23,21 @@ from app.modules.addons.service import TIPS, has_addon
 from app.modules.auth.deps import ensure_active
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
-from app.modules.catalog.models import Category, PriceListPrice, Product, ProductBranch, Unit, Variant
+from app.modules.catalog.models import (
+    Category,
+    PriceListPrice,
+    Product,
+    ProductBranch,
+    ProductCategory,
+    ProductModifierGroup,
+    SavedDiscount,
+    Unit,
+    Variant,
+)
+from app.modules.catalog.modifiers import picks
 from app.modules.catalog.pricing import location_price_list
+from app.modules.catalog.schemas import SavedDiscountOut
+from app.modules.catalog.service import price_type
 from app.modules.inventory.service import variant_name
 from app.modules.offers.models import Offer
 from app.modules.offers.service import covers
@@ -86,6 +100,13 @@ async def _rows(
             Variant.barcode,
             func.coalesce(PriceListPrice.price, Variant.price).label("price"),
             Variant.volume_ml,
+            Variant.available,
+            Variant.age_restricted.label("checked"),
+            Product.alternate_name,
+            Product.color,
+            Product.variable_price,
+            Product.show_on_pos,
+            Product.minimum_age,
         )
         .join(Variant, Variant.product_id == Product.id)
         .outerjoin(Unit, Unit.id == Product.unit_id)
@@ -114,16 +135,50 @@ async def _rows(
     return found
 
 
-def _version(rows: list[Any]) -> str:
+@dataclass
+class _Links:
+    """Which modifier groups and other categories each product has."""
+
+    groups: dict[uuid.UUID, list[uuid.UUID]]
+    categories: dict[uuid.UUID, list[uuid.UUID]]
+
+    def of(self, product_id: uuid.UUID) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+        return self.groups.get(product_id, []), self.categories.get(product_id, [])
+
+
+async def _links(
+    session: AsyncSession, business_id: uuid.UUID, ids: Sequence[uuid.UUID] | None = None
+) -> _Links:
+    async def load(table: Any, column: Any) -> dict[uuid.UUID, list[uuid.UUID]]:
+        query = (
+            select(table.product_id, column)
+            .join(Product, Product.id == table.product_id)
+            .where(Product.business_id == business_id)
+            .order_by(table.product_id, column)
+        )
+        if ids is not None:
+            query = query.where(table.product_id.in_(ids))
+        found: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for product_id, other in await session.execute(query):
+            found.setdefault(product_id, []).append(other)
+        return found
+
+    return _Links(
+        groups=await load(ProductModifierGroup, ProductModifierGroup.group_id),
+        categories=await load(ProductCategory, ProductCategory.category_id),
+    )
+
+
+def _version(rows: list[Any], links: tuple[list[uuid.UUID], list[uuid.UUID]]) -> str:
     """Straight from the rows: a shop can have thousands of items, and every register asks often."""
     # tuple(): a Row's own text cuts long values short, and a change past the cut would be missed.
-    return hashlib.sha256(repr([tuple(row) for row in rows]).encode()).hexdigest()[:20]
+    return hashlib.sha256(repr(([tuple(row) for row in rows], links)).encode()).hexdigest()[:20]
 
 
-async def _refs(found: dict[uuid.UUID, list[Any]]) -> list[ItemRef]:
+async def _refs(found: dict[uuid.UUID, list[Any]], links: _Links) -> list[ItemRef]:
     refs = []
     for at, (product_id, rows) in enumerate(found.items(), 1):
-        refs.append(ItemRef(id=product_id, version=_version(rows)))
+        refs.append(ItemRef(id=product_id, version=_version(rows, links.of(product_id))))
         if at % 500 == 0:
             await asyncio.sleep(0)
     return refs
@@ -186,7 +241,14 @@ async def register_data(session: AsyncSession, token: str | None, version: str |
     rules = await rules_of(session, business.id)
     row = await session.get(ShopSettings, business.id)
     categories = await session.scalars(
-        select(Category).where(Category.business_id == business.id).order_by(Category.name, Category.id)
+        select(Category)
+        .where(Category.business_id == business.id)
+        .order_by(Category.sort_order, Category.name, Category.id)
+    )
+    discounts = await session.scalars(
+        select(SavedDiscount)
+        .where(SavedDiscount.business_id == business.id)
+        .order_by(SavedDiscount.name, SavedDiscount.id)
     )
     data = RegisterData(
         register_id=register.id,
@@ -209,8 +271,10 @@ async def register_data(session: AsyncSession, token: str | None, version: str |
         ],
         offers=await _offers(session, branch),
         categories=[CategoryPick.model_validate(c, from_attributes=True) for c in categories],
+        modifier_groups=list((await picks(session, business.id)).values()),
+        discounts=[SavedDiscountOut.model_validate(d, from_attributes=True) for d in discounts],
         people=await _people(session, branch),
-        items=await _refs(await _rows(session, branch)),
+        items=await _refs(await _rows(session, branch), await _links(session, business.id)),
     )
     now = _hash(data.model_dump(mode="json"))
     register.last_seen_at = datetime.now(UTC)
@@ -227,17 +291,26 @@ async def register_data(session: AsyncSession, token: str | None, version: str |
 async def register_items(session: AsyncSession, token: str | None, ids: list[uuid.UUID]) -> ItemsOut:
     _, branch, _ = await _device(session, token)
     found = await _rows(session, branch, ids)
+    links = await _links(session, branch.business_id, ids)
     pictures = {
         i: picture
         for i, picture in await session.execute(
             select(Product.id, Product.thumbnail).where(Product.id.in_(found))
         )
     }
+    own = {
+        i: picture
+        for i, picture in await session.execute(
+            select(Variant.id, Variant.thumbnail).where(
+                Variant.product_id.in_(found), Variant.thumbnail.is_not(None)
+            )
+        )
+    }
     return ItemsOut(
         items=[
             ItemHere(
                 id=i,
-                version=_version(rows),
+                version=_version(rows, links.of(i)),
                 name=rows[0].name,
                 category_id=rows[0].category_id,
                 option_names=rows[0].option_names or [],
@@ -247,6 +320,13 @@ async def register_items(session: AsyncSession, token: str | None, ids: list[uui
                 track_stock=rows[0].track_stock,
                 tax_ids=rows[0].tax_ids,
                 thumbnail=pictures.get(i),
+                alternate_name=rows[0].alternate_name,
+                color=rows[0].color,
+                price_type=price_type(rows[0], rows[0].allow_decimal),
+                show_on_pos=rows[0].show_on_pos,
+                minimum_age=rows[0].minimum_age,
+                more_category_ids=links.of(i)[1],
+                modifier_group_ids=links.of(i)[0],
                 variants=[
                     VariantHere(
                         id=row.variant_id,
@@ -256,6 +336,9 @@ async def register_items(session: AsyncSession, token: str | None, ids: list[uui
                         barcode=row.barcode,
                         price=row.price,
                         volume_ml=row.volume_ml,
+                        available=row.available,
+                        age_restricted=row.age_restricted or row.checked,
+                        thumbnail=own.get(row.variant_id),
                     )
                     for row in rows
                 ],

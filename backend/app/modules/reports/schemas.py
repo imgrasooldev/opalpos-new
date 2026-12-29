@@ -21,7 +21,9 @@ class Totals(BaseModel):
     tax: Decimal = Decimal(0)
     tips: Decimal = Decimal(0)
     rounding: Decimal = Decimal(0)
-    # Money taken in, less money given back: net + tax + tips + rounding.
+    # Items sold for someone else (not revenue), less returns: not in net, but in the money taken in.
+    non_revenue: Decimal = Decimal(0)
+    # Money taken in, less money given back: net + non_revenue + tax + tips + rounding.
     collected: Decimal = Decimal(0)
     # Only for people who may see costs.
     cost: Decimal | None = None
@@ -87,6 +89,15 @@ class GroupRow(BaseModel):
     profit: Decimal | None = None
 
 
+class ModifierRow(BaseModel):
+    """What was added to items. Their money is already in the items' sales."""
+
+    name: str
+    quantity: Decimal = Decimal(0)
+    # What it brought in before discounts, less returns.
+    amount: Decimal = Decimal(0)
+
+
 class ItemRow(BaseModel):
     variant_id: uuid.UUID | None = None
     name: str
@@ -118,6 +129,9 @@ class SalesReport(BaseModel):
     taxes: list[TaxRow]
     tax_refunded: Decimal = Decimal(0)
     categories: list[GroupRow]
+    # Labels that are shown in reports. An item can have more than one, so they don't add up to the total.
+    labels: list[GroupRow] = []
+    modifiers: list[ModifierRow] = []
     items: list[ItemRow]
     staff: list[GroupRow]
     locations: list[GroupRow]

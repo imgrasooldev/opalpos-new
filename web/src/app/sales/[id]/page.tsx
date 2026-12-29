@@ -16,6 +16,7 @@ import type { Here } from "@/lib/registers";
 import {
   cents,
   dollars,
+  modifierWords,
   when,
   type PaymentSettings,
   type Sale,
@@ -182,6 +183,11 @@ function SaleView() {
                           <p className="font-semibold text-navy">
                             {itemName(line.product_name, line.variant_name)}
                           </p>
+                          {line.modifiers?.map((m, i) => (
+                            <p key={i} className="text-xs text-navy">
+                              + {modifierWords(m)}
+                            </p>
+                          ))}
                           <p className="text-xs text-muted">
                             {line.sku && `SKU ${line.sku}`}
                             {Number(line.returned) > 0 &&
@@ -388,6 +394,11 @@ function ReturnDialog({
                 <tr key={line.id}>
                   <td className="py-2.5 pr-3">
                     {itemName(line.product_name, line.variant_name)}
+                    {line.modifiers?.map((m, i) => (
+                      <span key={i} className="block text-xs text-muted">
+                        + {modifierWords(m)}
+                      </span>
+                    ))}
                   </td>
                   <td className="py-2.5 text-right tabular-nums">{qty(max)}</td>
                   <td className="py-2.5 text-right">

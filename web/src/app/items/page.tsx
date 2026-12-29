@@ -24,7 +24,9 @@ import {
   qty,
   type Brand,
   type Category,
+  type ItemLabel,
   type Location,
+  type ModifierGroup,
   type Page,
   type ProductRow,
 } from "@/lib/catalog";
@@ -44,7 +46,9 @@ const COLUMNS: ExportColumn<ProductRow>[] = [
   ["Price to", (r) => num(r.price_max)],
   ["In stock", (r) => num(r.stock)],
   ["Low stock", (r) => r.low_stock],
-  ["21+", (r) => r.age_restricted],
+  ["Age restricted", (r) => r.age_restricted],
+  ["Available", (r) => r.available ?? true],
+  ["Show on POS", (r) => r.show_on_pos ?? true],
   ["Active", (r) => r.is_active],
 ];
 
@@ -54,7 +58,9 @@ type Filters = {
   brand_id: string;
   branch_id: string;
   status: "active" | "archived" | "all";
-  stock: "all" | "low" | "out";
+  stock: "all" | "low" | "out" | "unavailable";
+  label_id: string;
+  modifier_group_id: string;
   sort: string;
   page: number;
 };
@@ -66,6 +72,8 @@ const START: Filters = {
   branch_id: "",
   status: "active",
   stock: "all",
+  label_id: "",
+  modifier_group_id: "",
   sort: "name",
   page: 1,
 };
@@ -90,6 +98,8 @@ export default function ItemsPage() {
   const [page, setPage] = useState<Page<ProductRow> | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
+  const [labels, setLabels] = useState<ItemLabel[]>([]);
+  const [groups, setGroups] = useState<ModifierGroup[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   // The whole list the filters show, not only the ticked rows of this page.
@@ -107,7 +117,11 @@ export default function ItemsPage() {
       request<Category[]>("GET", "categories"),
       request<Brand[]>("GET", "brands"),
       request<Location[]>("GET", "branches"),
-    ]).then(([c, b, l]) => {
+      request<ItemLabel[]>("GET", "labels"),
+      request<ModifierGroup[]>("GET", "modifier-groups"),
+    ]).then(([c, b, l, lb, mg]) => {
+      setLabels(lb.data ?? []);
+      setGroups(mg.data ?? []);
       setCategories(c.data ?? []);
       setBrands(b.data ?? []);
       setLocations((l.data ?? []).filter((x) => x.is_active));
@@ -194,6 +208,8 @@ export default function ItemsPage() {
               branch_id: filters.branch_id || null,
               status: filters.status,
               stock: filters.stock,
+              label_id: filters.label_id || null,
+              modifier_group_id: filters.modifier_group_id || null,
             },
           }
         : { ids: picked }),
@@ -234,6 +250,8 @@ export default function ItemsPage() {
     filters.search ||
     filters.category_id ||
     filters.brand_id ||
+    filters.label_id ||
+    filters.modifier_group_id ||
     filters.stock !== "all";
 
   return (
@@ -358,7 +376,38 @@ export default function ItemsPage() {
               <option value="all">Any stock</option>
               <option value="low">Low stock</option>
               <option value="out">Out of stock</option>
+              <option value="unavailable">Unavailable</option>
             </select>
+            {labels.length > 0 && (
+              <select
+                aria-label="Label"
+                value={filters.label_id}
+                onChange={(e) => set("label_id", e.target.value)}
+                className={FILTER}
+              >
+                <option value="">All labels</option>
+                {labels.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {groups.length > 0 && (
+              <select
+                aria-label="Modifier group"
+                value={filters.modifier_group_id}
+                onChange={(e) => set("modifier_group_id", e.target.value)}
+                className={FILTER}
+              >
+                <option value="">All modifier groups</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Sort"
               value={filters.sort}
@@ -429,6 +478,44 @@ export default function ItemsPage() {
                           {c.name}
                         </option>
                       ))}
+                    </select>
+                    <select
+                      aria-label="More changes"
+                      value=""
+                      onChange={(e) => {
+                        const [action, value] = e.target.value.split(":");
+                        if (action) bulk(action, value ?? null);
+                      }}
+                      className={FILTER}
+                    >
+                      <option value="">More…</option>
+                      <option value="available">Mark available</option>
+                      <option value="unavailable">Mark unavailable</option>
+                      <option value="show_on_pos">Show on POS</option>
+                      <option value="hide_on_pos">Hide on POS</option>
+                      {(
+                        [
+                          ["Add modifier group", "add_modifier_group", groups],
+                          [
+                            "Remove modifier group",
+                            "remove_modifier_group",
+                            groups,
+                          ],
+                          ["Add label", "add_label", labels],
+                          ["Remove label", "remove_label", labels],
+                        ] as const
+                      ).map(
+                        ([title, action, rows]) =>
+                          rows.length > 0 && (
+                            <optgroup key={action} label={title}>
+                              {rows.map((r) => (
+                                <option key={r.id} value={`${action}:${r.id}`}>
+                                  {r.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                          ),
+                      )}
                     </select>
                     {filters.status !== "archived" && (
                       <button onClick={() => bulk("archive")} className={BULK}>
@@ -555,9 +642,11 @@ export default function ItemsPage() {
                       {row.category ?? "—"}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
-                      {row.price_min === row.price_max
-                        ? money(row.price_min)
-                        : `${money(row.price_min)} – ${money(row.price_max)}`}
+                      {row.variable_price
+                        ? "Variable"
+                        : row.price_min === row.price_max
+                          ? money(row.price_min)
+                          : `${money(row.price_min)} – ${money(row.price_max)}`}
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">
                       {row.stock === null ? (
@@ -584,7 +673,17 @@ export default function ItemsPage() {
                         {row.stock !== null && Number(row.stock) <= 0 && (
                           <Badge tone="rose">Out</Badge>
                         )}
-                        {row.age_restricted && <Badge tone="slate">21+</Badge>}
+                        {row.available === false && (
+                          <Badge tone="rose">Unavailable</Badge>
+                        )}
+                        {row.show_on_pos === false && (
+                          <Badge tone="slate">Hidden</Badge>
+                        )}
+                        {row.age_restricted && (
+                          <Badge tone="slate">
+                            {`${row.minimum_age ?? 21}+`}
+                          </Badge>
+                        )}
                         {!row.is_active && <Badge tone="slate">Archived</Badge>}
                       </div>
                     </td>
@@ -971,6 +1070,12 @@ function ImportDialog({
               >
                 Download the template
               </button>
+            </p>
+            <p className="text-xs text-muted">
+              You can add these columns too: Alternate name, More categories,
+              Labels, Modifier groups (make the groups first), Price type, Show
+              on POS, Available, Automatic availability, Revenue, Minimum age,
+              Colour. Several in one cell: put ; between them.
             </p>
             {error && (
               <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">

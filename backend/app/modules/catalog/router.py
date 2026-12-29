@@ -8,24 +8,35 @@ from app.core.errors import AppError
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
-from app.modules.catalog import service, transfer
-from app.modules.catalog.models import Brand, Category, ItemOption, PriceList, Unit
+from app.modules.catalog import modifiers, service, transfer
+from app.modules.catalog.models import Brand, Category, ItemLabel, ItemOption, PriceList, SavedDiscount, Unit
 from app.modules.catalog.schemas import (
+    AvailabilityIn,
     BrandIn,
     BrandOut,
     BulkAction,
     BulkResult,
     CategoryIn,
     CategoryOut,
+    GroupProductsIn,
     ImportIn,
     ImportResult,
+    LabelIn,
+    LabelOut,
+    ModifierGroupIn,
+    ModifierGroupOut,
+    ModifierIn,
+    ModifierOut,
     OptionIn,
     OptionOut,
+    OrderIn,
     PriceListIn,
     PriceListOut,
     ProductIn,
     ProductOut,
     ProductPage,
+    SavedDiscountIn,
+    SavedDiscountOut,
     UnitIn,
     UnitOut,
     VariantHit,
@@ -147,6 +158,123 @@ async def delete_price_list(item_id: uuid.UUID, user: Remove, session: SessionDe
     await service.delete_row(session, user, PriceList, item_id)
 
 
+@router.put("/categories/order", response_model=list[CategoryOut])
+async def order_categories(data: OrderIn, user: Edit, session: SessionDep) -> list[CategoryOut]:
+    """Every category's id, in the order the POS shows them."""
+    return await service.order_categories(session, user, data.ids)
+
+
+@router.get("/labels", response_model=list[LabelOut])
+async def list_labels(user: View, session: SessionDep) -> list[LabelOut]:
+    return await service.list_labels(session, user)
+
+
+@router.post("/labels", response_model=LabelOut, status_code=status.HTTP_201_CREATED)
+async def create_label(data: LabelIn, user: Edit, session: SessionDep) -> LabelOut:
+    return await service.save_label(session, user, data)
+
+
+@router.patch("/labels/{item_id}", response_model=LabelOut)
+async def update_label(item_id: uuid.UUID, data: LabelIn, user: Edit, session: SessionDep) -> LabelOut:
+    return await service.save_label(session, user, data, item_id)
+
+
+@router.delete("/labels/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_label(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
+    await service.delete_row(session, user, ItemLabel, item_id)
+
+
+@router.get("/discounts", response_model=list[SavedDiscountOut])
+async def list_discounts(user: View, session: SessionDep) -> list[SavedDiscountOut]:
+    """Discounts with a name for the cashier to pick; send its kind and value with the cart."""
+    return await service.list_discounts(session, user)
+
+
+@router.post("/discounts", response_model=SavedDiscountOut, status_code=status.HTTP_201_CREATED)
+async def create_discount(data: SavedDiscountIn, user: Edit, session: SessionDep) -> SavedDiscountOut:
+    return await service.save_discount(session, user, data)
+
+
+@router.patch("/discounts/{item_id}", response_model=SavedDiscountOut)
+async def update_discount(
+    item_id: uuid.UUID, data: SavedDiscountIn, user: Edit, session: SessionDep
+) -> SavedDiscountOut:
+    return await service.save_discount(session, user, data, item_id)
+
+
+@router.delete("/discounts/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_discount(item_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
+    await service.delete_row(session, user, SavedDiscount, item_id)
+
+
+# ---------- Modifier groups ----------
+
+
+@router.get("/modifier-groups", response_model=list[ModifierGroupOut])
+async def list_modifier_groups(user: View, session: SessionDep) -> list[ModifierGroupOut]:
+    return await modifiers.list_groups(session, user)
+
+
+@router.post("/modifier-groups", response_model=ModifierGroupOut, status_code=status.HTTP_201_CREATED)
+async def create_modifier_group(data: ModifierGroupIn, user: Edit, session: SessionDep) -> ModifierGroupOut:
+    return await modifiers.save_group(session, user, data)
+
+
+@router.put("/modifier-groups/order", response_model=list[ModifierGroupOut])
+async def order_modifier_groups(data: OrderIn, user: Edit, session: SessionDep) -> list[ModifierGroupOut]:
+    """Every group's id, in the order the register asks for them."""
+    return await modifiers.set_order(session, user, data.ids)
+
+
+@router.get("/modifier-groups/{group_id}", response_model=ModifierGroupOut)
+async def get_modifier_group(group_id: uuid.UUID, user: View, session: SessionDep) -> ModifierGroupOut:
+    return await modifiers.get_group(session, user, group_id)
+
+
+@router.patch("/modifier-groups/{group_id}", response_model=ModifierGroupOut)
+async def update_modifier_group(
+    group_id: uuid.UUID, data: ModifierGroupIn, user: Edit, session: SessionDep
+) -> ModifierGroupOut:
+    """Send `modifiers` to replace the whole list; leave it out to keep them."""
+    return await modifiers.save_group(session, user, data, group_id)
+
+
+@router.delete("/modifier-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_modifier_group(group_id: uuid.UUID, user: Remove, session: SessionDep) -> None:
+    await modifiers.delete_group(session, user, group_id)
+
+
+@router.put("/modifier-groups/{group_id}/products", response_model=ModifierGroupOut)
+async def set_modifier_group_products(
+    group_id: uuid.UUID, data: GroupProductsIn, user: Edit, session: SessionDep
+) -> ModifierGroupOut:
+    """Put the group on items, or take it off."""
+    return await modifiers.set_products(session, user, group_id, data)
+
+
+@router.post(
+    "/modifier-groups/{group_id}/modifiers", response_model=ModifierOut, status_code=status.HTTP_201_CREATED
+)
+async def create_modifier(
+    group_id: uuid.UUID, data: ModifierIn, user: Edit, session: SessionDep
+) -> ModifierOut:
+    return await modifiers.save_modifier(session, user, group_id, data)
+
+
+@router.patch("/modifier-groups/{group_id}/modifiers/{modifier_id}", response_model=ModifierOut)
+async def update_modifier(
+    group_id: uuid.UUID, modifier_id: uuid.UUID, data: ModifierIn, user: Edit, session: SessionDep
+) -> ModifierOut:
+    return await modifiers.save_modifier(session, user, group_id, data, modifier_id)
+
+
+@router.delete("/modifier-groups/{group_id}/modifiers/{modifier_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_modifier(
+    group_id: uuid.UUID, modifier_id: uuid.UUID, user: Remove, session: SessionDep
+) -> None:
+    await modifiers.delete_modifier(session, user, group_id, modifier_id)
+
+
 # ---------- Products ----------
 
 
@@ -160,6 +288,8 @@ async def list_products(
     branch_id: uuid.UUID | None = None,
     status: service.ProductStatus = "active",
     stock: service.StockStatus = "all",
+    label_id: uuid.UUID | None = None,
+    modifier_group_id: uuid.UUID | None = None,
     sort: service.ProductSort = "name",
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: PageSizeParam = 50,
@@ -173,6 +303,8 @@ async def list_products(
         branch_id=branch_id,
         status=status,
         stock=stock,
+        label_id=label_id,
+        modifier_group_id=modifier_group_id,
         sort=sort,
         page=page,
         page_size=page_size,
@@ -242,9 +374,22 @@ async def find_variants(
     search: Annotated[str, Query(min_length=1, max_length=100)],
     branch_id: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    on_pos: bool = False,
 ) -> list[VariantHit]:
-    """Exact barcode or SKU first (a scan), then names containing every word."""
-    return await service.find_variants(session, user, search=search, branch_id=branch_id, limit=limit)
+    """Exact barcode or SKU first (a scan), then names containing every word.
+
+    `on_pos=true` leaves out items that are not shown on the POS."""
+    return await service.find_variants(
+        session, user, search=search, branch_id=branch_id, limit=limit, on_pos=on_pos
+    )
+
+
+@router.put("/variants/{variant_id}/availability", status_code=status.HTTP_204_NO_CONTENT)
+async def set_availability(
+    variant_id: uuid.UUID, data: AvailabilityIn, user: Edit, session: SessionDep
+) -> None:
+    """Mark one variant sold out, or for sale again."""
+    await service.set_available(session, user, variant_id, data.available)
 
 
 @router.get("/variants/prices", response_model=dict[uuid.UUID, Decimal])

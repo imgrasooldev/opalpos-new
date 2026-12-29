@@ -18,7 +18,14 @@ import { NoAccess } from "@/components/no-access";
 import { Receipt, ReceiptPrintStyle } from "@/components/receipt";
 import { ASK_DRAWER, DRAWER_STARTED } from "@/components/start-drawer";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
-import { itemName, money, qty, type VariantHit } from "@/lib/catalog";
+import {
+  itemName,
+  money,
+  qty,
+  type ModifierPick,
+  type SavedDiscount,
+  type VariantHit,
+} from "@/lib/catalog";
 import { ageOn, readIdBarcode, type CustomerPage } from "@/lib/customers";
 import { openForCash } from "@/lib/drawer-kick";
 import type { Here } from "@/lib/registers";
@@ -28,25 +35,47 @@ import {
   ago,
   cents,
   dollars,
+  modifierWords,
   otherDiscount,
   type HeldSale,
   type AgeCheckSettings,
   type Discount,
   type PaymentIn,
   type PaymentSettings,
+  type PickedModifier,
   type Quote,
   type RewardRules,
   type Sale,
 } from "@/lib/sales";
 
-type Line = {
+/** What the cashier chose for an item: its price, when typed, and its modifiers. */
+type Choice = { price: string | null; modifiers: PickedModifier[] };
+
+type Line = Choice & {
+  /** The same item with other modifiers is a line of its own. */
+  key: string;
   variant_id: string;
   product_name: string;
   variant_name: string;
   quantity: number;
   allow_decimal: boolean;
   discount: Discount | null;
+  /** For changing the modifiers; missing on a sale picked up again. */
+  hit?: VariantHit;
 };
+
+function lineKey(variantId: string, { price, modifiers }: Choice): string {
+  const picked = modifiers.map((m) => `${m.modifier_id}x${m.quantity}`).sort();
+  return [variantId, price ?? "", ...picked].join(" ");
+}
+
+/** Groups there is something to pick from. */
+const choices = (hit?: VariantHit): ModifierPick[] =>
+  (hit?.modifier_groups ?? []).filter((g) => g.modifiers.length > 0);
+
+/** At least this many; none when everything in the group is unavailable. */
+const least = (group: ModifierPick): number =>
+  group.modifiers.some((m) => m.available) ? group.min_required : 0;
 
 type Person = { id: string; name: string };
 
@@ -82,7 +111,9 @@ export default function SellPage() {
     | { kind: "pay" }
     | { kind: "hold" }
     | { kind: "held" }
+    | { kind: "item"; hit: VariantHit; index: number | null }
   >(null);
+  const [named, setNamed] = useState<SavedDiscount[]>([]);
   const [held, setHeld] = useState<HeldSale[]>([]);
   const [terminal, setTerminal] = useState<Terminal | null>(null);
   const [done, setDone] = useState<Sale | null>(null);
@@ -95,7 +126,7 @@ export default function SellPage() {
   useEffect(() => {
     const box = list.current;
     const row = box?.querySelector<HTMLElement>(
-      `[data-variant="${added.current}"]`,
+      `[data-line="${added.current}"]`,
     );
     added.current = null;
     if (!box || !row) return;
@@ -177,6 +208,16 @@ export default function SellPage() {
       active = false;
     };
   }, [request]);
+  useEffect(() => {
+    if (!me || !canSell) return;
+    let active = true;
+    request<SavedDiscount[]>("GET", "discounts").then(
+      ({ data }) => active && setNamed(data ?? []),
+    );
+    return () => {
+      active = false;
+    };
+  }, [me, canSell, request]);
   const tipsOn = Boolean(payments?.tips.enabled) && canUse(addons, "tips");
 
   // The card machine next to this register, if any.
@@ -198,6 +239,8 @@ export default function SellPage() {
         variant_id: l.variant_id,
         quantity: String(l.quantity),
         discount: l.discount,
+        ...(l.price ? { price: l.price } : {}),
+        ...(l.modifiers.length ? { modifiers: l.modifiers } : {}),
       })),
       customer_id: customer?.id ?? null,
       discount: cartDiscount,
@@ -223,26 +266,65 @@ export default function SellPage() {
     };
   }, [cartBody, lines.length, request]);
 
-  function add(hit: VariantHit) {
-    added.current = hit.variant_id;
+  /** A tap or a scan: straight into the sale, or first ask what the item needs. */
+  function pick(hit: VariantHit) {
+    if (hit.available === false) {
+      feedback.toast(
+        `${itemName(hit.product_name, hit.variant_name)} isn't available now.`,
+        "error",
+      );
+      return;
+    }
+    if (
+      hit.price_type === "variable" ||
+      choices(hit).some((g) => g.show_by_default || least(g) > 0)
+    ) {
+      setDialog({ kind: "item", hit, index: null });
+      return;
+    }
+    add(hit, { price: null, modifiers: [] });
+  }
+
+  function add(hit: VariantHit, choice: Choice) {
+    const key = lineKey(hit.variant_id, choice);
+    added.current = key;
     setLines((list) => {
-      const at = list.findIndex((l) => l.variant_id === hit.variant_id);
-      if (at >= 0) {
-        return list.map((l, i) =>
-          i === at ? { ...l, quantity: l.quantity + 1 } : l,
+      if (list.some((l) => l.key === key)) {
+        return list.map((l) =>
+          l.key === key ? { ...l, quantity: l.quantity + 1 } : l,
         );
       }
       return [
         ...list,
         {
+          ...choice,
+          key,
           variant_id: hit.variant_id,
           product_name: hit.product_name,
           variant_name: hit.variant_name,
           quantity: 1,
           allow_decimal: hit.allow_decimal,
           discount: null,
+          hit,
         },
       ];
+    });
+  }
+
+  /** Other modifiers or another price for a line; it joins a line that is the same now. */
+  function change(index: number, choice: Choice) {
+    setLines((list) => {
+      const line = list[index];
+      if (!line) return list;
+      const key = lineKey(line.variant_id, choice);
+      const same = list.findIndex((l, i) => i !== index && l.key === key);
+      if (same < 0)
+        return list.map((l, i) => (i === index ? { ...l, ...choice, key } : l));
+      return list
+        .map((l, i) =>
+          i === same ? { ...l, quantity: l.quantity + line.quantity } : l,
+        )
+        .filter((_, i) => i !== index);
     });
   }
 
@@ -308,7 +390,10 @@ export default function SellPage() {
       cart.lines.map((l, i) => {
         const line = priced.data?.lines[i];
         const quantity = Number(l.quantity);
+        const choice = { price: l.price ?? null, modifiers: l.modifiers ?? [] };
         return {
+          ...choice,
+          key: lineKey(l.variant_id, choice),
           variant_id: l.variant_id,
           product_name: line?.product_name ?? "Item",
           variant_name: line?.variant_name ?? "",
@@ -416,7 +501,7 @@ export default function SellPage() {
               </button>
             </p>
           )}
-          <ItemSearch branchId={branchId} onPick={add} request={request} />
+          <ItemSearch branchId={branchId} onPick={pick} request={request} />
         </div>
         {/* On large screens only the list of items scrolls: the total and Charge stay in view. */}
         <section
@@ -477,21 +562,22 @@ export default function SellPage() {
                 {lines.map((line, i) => {
                   const priced = showQuote?.lines[i];
                   return (
-                    <li
-                      key={line.variant_id}
-                      data-variant={line.variant_id}
-                      className="py-3"
-                    >
+                    <li key={line.key} data-line={line.key} className="py-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-navy">
                             {itemName(line.product_name, line.variant_name)}
                           </p>
+                          {priced?.modifiers?.map((m, at) => (
+                            <p key={at} className="text-xs text-navy">
+                              + {modifierWords(m)}
+                            </p>
+                          ))}
                           <p className="text-xs text-muted">
                             {priced ? money(priced.unit_price) : "…"} each
                             {priced?.age_restricted && (
                               <span className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-700">
-                                21+
+                                {priced.minimum_age ?? 21}+
                               </span>
                             )}
                             {priced?.offers && priced.offers.length > 0 && (
@@ -541,6 +627,25 @@ export default function SellPage() {
                         >
                           +
                         </button>
+                        {line.hit &&
+                          (line.price !== null ||
+                            choices(line.hit).length > 0) && (
+                            <button
+                              onClick={() =>
+                                line.hit &&
+                                setDialog({
+                                  kind: "item",
+                                  hit: line.hit,
+                                  index: i,
+                                })
+                              }
+                              className="ml-auto text-xs font-semibold text-accent hover:underline"
+                            >
+                              {choices(line.hit).length > 0
+                                ? "Extras"
+                                : "Price"}
+                            </button>
+                          )}
                         <button
                           onClick={() =>
                             setDialog({ kind: "discount", index: i })
@@ -720,8 +825,21 @@ export default function SellPage() {
       }
     >
       {body}
+      {dialog?.kind === "item" && (
+        <ItemDialog
+          hit={dialog.hit}
+          value={dialog.index === null ? null : (lines[dialog.index] ?? null)}
+          onClose={() => setDialog(null)}
+          onSave={(choice) => {
+            if (dialog.index === null) add(dialog.hit, choice);
+            else change(dialog.index, choice);
+            setDialog(null);
+          }}
+        />
+      )}
       {dialog?.kind === "discount" && (
         <DiscountDialog
+          named={named}
           title={
             dialog.index === null
               ? "Discount the whole sale"
@@ -944,7 +1062,11 @@ function ItemSearch({
 
   const find = useCallback(
     async (search: string) => {
-      const params = new URLSearchParams({ search, limit: "24" });
+      const params = new URLSearchParams({
+        search,
+        limit: "24",
+        on_pos: "true",
+      });
       if (branchId) params.set("branch_id", branchId);
       const result = await request<VariantHit[]>(
         "GET",
@@ -1039,11 +1161,14 @@ function ItemSearch({
 /** One tap adds it to the sale. */
 function ItemTile({ hit, onPick }: { hit: VariantHit; onPick: () => void }) {
   const out = hit.track_stock && Number(hit.stock) <= 0;
+  const off = hit.available === false;
   return (
     <button
       type="button"
       onClick={onPick}
-      className="flex min-h-24 flex-col justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-left hover:border-accent hover:bg-accent/5 active:bg-accent/10"
+      aria-disabled={off}
+      style={hit.color ? { borderLeft: `4px solid ${hit.color}` } : undefined}
+      className={`${off ? "opacity-50" : ""} flex min-h-24 flex-col justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 p-3 text-left hover:border-accent hover:bg-accent/5 active:bg-accent/10`}
     >
       <span className="flex items-start gap-2">
         {hit.thumbnail && (
@@ -1060,9 +1185,14 @@ function ItemTile({ hit, onPick }: { hit: VariantHit; onPick: () => void }) {
       </span>
       <span className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="text-sm font-bold tabular-nums text-navy">
-          {money(hit.price)}
+          {hit.price_type === "variable" ? "Type price" : money(hit.price)}
         </span>
-        {hit.track_stock && (
+        {off && !out ? (
+          <span className="text-xs font-semibold text-rose-600">
+            Unavailable
+          </span>
+        ) : null}
+        {hit.track_stock && (out || !off) && (
           <span
             className={`text-xs ${out ? "font-semibold text-rose-600" : "text-muted"}`}
           >
@@ -1238,12 +1368,181 @@ function HeldList({
   );
 }
 
+/** The price of an item without a fixed one, and what is added to it. */
+function ItemDialog({
+  hit,
+  value,
+  onClose,
+  onSave,
+}: {
+  hit: VariantHit;
+  /** The line as it is, when changing it. */
+  value: Choice | null;
+  onClose: () => void;
+  onSave: (choice: Choice) => void;
+}) {
+  const variable = hit.price_type === "variable";
+  const groups = choices(hit);
+  const [price, setPrice] = useState(value?.price ?? "");
+  const [picked, setPicked] = useState<Record<string, number>>(() =>
+    Object.fromEntries(
+      (value?.modifiers ?? []).map((m) => [m.modifier_id, m.quantity]),
+    ),
+  );
+  const countIn = (group: ModifierPick) =>
+    group.modifiers.reduce((sum, m) => sum + (picked[m.id] ?? 0), 0);
+
+  function tap(group: ModifierPick, id: string) {
+    setPicked((now) => {
+      const count = countIn(group);
+      const max = group.max_allowed;
+      // Only one can be picked: another tap changes it, or takes it off.
+      if (max === 1) {
+        const rest = { ...now };
+        for (const m of group.modifiers) delete rest[m.id];
+        return now[id] ? rest : { ...rest, [id]: 1 };
+      }
+      if (max !== null && count >= max) return now;
+      return { ...now, [id]: (now[id] ?? 0) + 1 };
+    });
+  }
+
+  function less(id: string) {
+    setPicked((now) => ({ ...now, [id]: Math.max((now[id] ?? 0) - 1, 0) }));
+  }
+
+  const extra = groups
+    .flatMap((g) => g.modifiers)
+    .reduce((sum, m) => sum + cents(m.price) * (picked[m.id] ?? 0), 0);
+  const base = cents(variable ? price || "0" : hit.price);
+  const ready =
+    (!variable || base > 0) && groups.every((g) => countIn(g) >= least(g));
+
+  function rule(group: ModifierPick): string {
+    const min = least(group);
+    const max = group.max_allowed;
+    if (min && max === min) return `Pick ${min}`;
+    if (min) return `Pick at least ${min}${max ? `, up to ${max}` : ""}`;
+    return max ? `Optional, up to ${max}` : "Optional";
+  }
+
+  return (
+    <Dialog
+      title={itemName(hit.product_name, hit.variant_name)}
+      onClose={onClose}
+      wide={groups.length > 0}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ready) return;
+          onSave({
+            price: variable ? (base / 100).toFixed(2) : null,
+            modifiers: groups
+              .flatMap((g) => g.modifiers)
+              .filter((m) => (picked[m.id] ?? 0) > 0)
+              .map((m) => ({ modifier_id: m.id, quantity: picked[m.id] })),
+          });
+        }}
+        className="space-y-5"
+      >
+        {variable && (
+          <label className="block text-sm font-semibold text-navy">
+            Price
+            <span className="relative mt-1.5 block">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted">
+                $
+              </span>
+              <input
+                autoFocus
+                inputMode="decimal"
+                value={price}
+                onChange={(e) =>
+                  setPrice(e.target.value.replace(/[^\d.]/g, ""))
+                }
+                placeholder="0.00"
+                className={`${INPUT} pl-7 font-normal`}
+              />
+            </span>
+          </label>
+        )}
+        {groups.map((group) => (
+          <fieldset key={group.id} className="space-y-2">
+            <legend className="flex w-full items-baseline justify-between gap-3">
+              <span className="text-sm font-semibold text-navy">
+                {group.name}
+              </span>
+              <span
+                className={`text-xs ${countIn(group) < least(group) ? "font-semibold text-amber-700" : "text-muted"}`}
+              >
+                {rule(group)}
+              </span>
+            </legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {group.modifiers.map((m) => {
+                const count = picked[m.id] ?? 0;
+                return (
+                  <div
+                    key={m.id}
+                    className={`flex items-stretch overflow-hidden rounded-xl ring-1 ${count ? "bg-accent/5 ring-2 ring-accent" : "ring-slate-200"} ${m.available ? "" : "opacity-50"}`}
+                  >
+                    <button
+                      type="button"
+                      disabled={!m.available}
+                      aria-pressed={count > 0}
+                      onClick={() => tap(group, m.id)}
+                      className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:hover:bg-transparent"
+                    >
+                      <span className="font-semibold text-navy">
+                        {m.name}
+                        {count > 1 && ` x${count}`}
+                      </span>
+                      <span className="shrink-0 text-xs tabular-nums text-muted">
+                        {!m.available
+                          ? "Unavailable"
+                          : Number(m.price)
+                            ? `+${money(m.price)}`
+                            : "Free"}
+                      </span>
+                    </button>
+                    {count > 0 && (
+                      <button
+                        type="button"
+                        aria-label={`One less ${m.name}`}
+                        onClick={() => less(m.id)}
+                        className="w-11 border-l border-slate-200 text-lg font-bold text-navy hover:bg-slate-50"
+                      >
+                        −
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+        ))}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={SECONDARY}>
+            Cancel
+          </button>
+          <button type="submit" disabled={!ready} className={PRIMARY}>
+            {value ? "Save" : "Add"} {money(((base + extra) / 100).toFixed(2))}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 function DiscountDialog({
+  named,
   title,
   value,
   onClose,
   onSave,
 }: {
+  /** The shop's own discounts, to pick by name. */
+  named: SavedDiscount[];
   title: string;
   value: Discount | null;
   onClose: () => void;
@@ -1261,6 +1560,25 @@ function DiscountDialog({
         }}
         className="space-y-4"
       >
+        {named.length > 0 && (
+          <div className="grid max-h-60 grid-cols-2 gap-2 overflow-y-auto p-0.5">
+            {named.map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => onSave({ kind: d.kind, value: d.value })}
+                className="flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+              >
+                {d.name}
+                <span className="shrink-0 text-xs text-muted">
+                  {d.kind === "percent"
+                    ? `${Number(d.value)}%`
+                    : money(d.value)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex gap-2">
           {(["percent", "amount"] as const).map((k) => (
             <button

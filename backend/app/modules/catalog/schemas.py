@@ -47,6 +47,7 @@ class CategoryOut(BaseModel):
     parent_id: uuid.UUID | None
     color: str | None
     products: int
+    sort_order: int = 0
 
 
 class BrandIn(BaseModel):
@@ -97,6 +98,103 @@ class OptionOut(BaseModel):
     values: list[str]
 
 
+class LabelIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    show_in_reports: bool = False
+
+
+class LabelOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    show_in_reports: bool
+    products: int
+
+
+class SavedDiscountIn(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    kind: Literal["percent", "amount"] = "percent"
+    value: Decimal = Field(gt=0, le=1_000_000, max_digits=12, decimal_places=2)
+
+    @model_validator(mode="after")
+    def _check(self) -> SavedDiscountIn:
+        if self.kind == "percent" and self.value > 100:
+            raise ValueError("A percent discount is 0 to 100.")
+        return self
+
+
+class SavedDiscountOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    kind: str
+    value: Decimal
+
+
+class ModifierIn(BaseModel):
+    name: Name
+    alternate_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=80)] | None = None
+    # Added to the item's price.
+    price: Money = Decimal(0)
+    available: bool = True
+
+
+class ModifierRowIn(ModifierIn):
+    # Leave out for a new one.
+    id: uuid.UUID | None = None
+
+
+class ModifierOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    alternate_name: str | None
+    price: Decimal
+    available: bool
+
+
+class ModifierGroupIn(BaseModel):
+    name: Name
+    # How many must / may be picked; max null = any number. The same one can be picked more than once.
+    min_required: int = Field(default=0, ge=0, le=50)
+    max_allowed: int | None = Field(default=None, ge=1, le=50)
+    # Ask by itself when the item is added to a sale.
+    show_by_default: bool = True
+    # The whole list, in order; left out = keep them as they are.
+    modifiers: list[ModifierRowIn] | None = Field(default=None, max_length=100)
+
+    @model_validator(mode="after")
+    def _limits(self) -> ModifierGroupIn:
+        if self.max_allowed is not None and self.max_allowed < self.min_required:
+            raise ValueError("The most that can be picked is less than what is required.")
+        return self
+
+
+class ModifierPick(BaseModel):
+    """A group as the register needs it."""
+
+    id: uuid.UUID
+    name: str
+    min_required: int
+    max_allowed: int | None
+    show_by_default: bool
+    modifiers: list[ModifierOut]
+
+
+class ModifierGroupOut(ModifierPick):
+    products: int
+
+
+class GroupProductsIn(BaseModel):
+    add: list[uuid.UUID] = Field(default_factory=list, max_length=1000)
+    remove: list[uuid.UUID] = Field(default_factory=list, max_length=1000)
+
+
+class OrderIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class AvailabilityIn(BaseModel):
+    available: bool
+
+
 class PriceListIn(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
@@ -117,6 +215,20 @@ class PriceListOut(BaseModel):
 # ---------- Products ----------
 
 
+PriceType = Literal["fixed", "variable", "per_unit"]
+
+
+def _picture_url(value: str | None) -> str | None:
+    value = _blank(value)
+    if value and not LOGO_PATTERN.match(value):
+        raise ValueError("Use a PNG, JPG or WebP picture.")
+    return value
+
+
+Shelf = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+VARIANT_IMAGE_CHARS = 120_000
+
+
 class VariantIn(BaseModel):
     # Leave out for a new variant; an existing variant keeps its id, stock and history.
     id: uuid.UUID | None = None
@@ -129,6 +241,16 @@ class VariantIn(BaseModel):
     reorder_point: Quantity | None = None
     supplier_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
     is_active: bool = True
+    # Off = can't be sold for now. Left out = as it is.
+    available: bool = True
+    # These too, left out = as they are.
+    # Needs an ID check, also when the item as a whole doesn't.
+    age_restricted: bool = False
+    # Its own picture as data: URLs, up to 320 px and 96 px; null = the item's picture.
+    image: Annotated[str, StringConstraints(max_length=VARIANT_IMAGE_CHARS)] | None = None
+    thumbnail: Annotated[str, StringConstraints(max_length=THUMB_CHARS)] | None = None
+    # Where it sits at each location (location id -> e.g. "A2 / 1 / 3" for rack, row and position).
+    shelves: dict[uuid.UUID, Shelf] = Field(default_factory=dict, max_length=200)
     # Only for a new variant: stock on hand to start with, per location id.
     stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict, max_length=200)
     # Price on each price list (price list id -> price). Missing = the normal price.
@@ -141,6 +263,11 @@ class VariantIn(BaseModel):
         if value and not CODE.match(value):
             raise ValueError("Use letters, numbers, dot, dash, slash or underscore only.")
         return value
+
+    @field_validator("image", "thumbnail")
+    @classmethod
+    def _picture(cls, value: str | None) -> str | None:
+        return _picture_url(value)
 
 
 class ProductIn(BaseModel):
@@ -161,15 +288,29 @@ class ProductIn(BaseModel):
     # Left out = keep the current supplier.
     supplier_id: uuid.UUID | None = None
     is_active: bool = True
+    # The rest: left out = as it is.
+    # On receipts instead of the name, when the shop turned that on.
+    alternate_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
+    color: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")] | None = None
+    # variable: the cashier types it. per_unit: by weight or measure (needs a unit with decimals).
+    price_type: PriceType = "fixed"
+    show_on_pos: bool = True
+    # Off = sold for someone else, not in the sales figures.
+    is_revenue: bool = True
+    # Youngest buyer, when age restricted; null = the shop's age.
+    minimum_age: int | None = Field(default=None, ge=16, le=99)
+    # On = can't be sold at a location while none are left there.
+    auto_availability: bool = False
+    # Other categories it is also in.
+    more_category_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    label_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    modifier_group_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
     variants: list[VariantIn] = Field(min_length=1, max_length=MAX_VARIANTS)
 
     @field_validator("image", "thumbnail")
     @classmethod
     def _picture(cls, value: str | None) -> str | None:
-        value = _blank(value)
-        if value and not LOGO_PATTERN.match(value):
-            raise ValueError("Use a PNG, JPG or WebP picture.")
-        return value
+        return _picture_url(value)
 
     @model_validator(mode="after")
     def _check(self) -> ProductIn:
@@ -210,6 +351,11 @@ class VariantOut(BaseModel):
     reorder_point: Decimal | None
     supplier_code: str | None = None
     is_active: bool
+    available: bool
+    age_restricted: bool
+    image: str | None
+    thumbnail: str | None
+    shelves: dict[uuid.UUID, str]
     stock: dict[uuid.UUID, Decimal]
     prices: dict[uuid.UUID, Decimal]
 
@@ -231,6 +377,16 @@ class ProductOut(BaseModel):
     branch_ids: list[uuid.UUID]
     supplier_id: uuid.UUID | None = None
     is_active: bool
+    alternate_name: str | None
+    color: str | None
+    price_type: PriceType
+    show_on_pos: bool
+    is_revenue: bool
+    minimum_age: int | None
+    auto_availability: bool
+    more_category_ids: list[uuid.UUID]
+    label_ids: list[uuid.UUID]
+    modifier_group_ids: list[uuid.UUID]
     variants: list[VariantOut]
 
 
@@ -249,6 +405,11 @@ class ProductRow(BaseModel):
     low_stock: bool
     age_restricted: bool
     is_active: bool
+    variable_price: bool
+    show_on_pos: bool
+    minimum_age: int | None
+    # Off when none of its variants can be sold now (set by hand).
+    available: bool
 
 
 class ProductPage(BaseModel):
@@ -256,6 +417,9 @@ class ProductPage(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+StockFilter = Literal["all", "low", "out", "unavailable"]
 
 
 class ProductMatch(BaseModel):
@@ -266,7 +430,9 @@ class ProductMatch(BaseModel):
     brand_id: uuid.UUID | None = None
     branch_id: uuid.UUID | None = None
     status: Literal["active", "archived", "all"] = "active"
-    stock: Literal["all", "low", "out"] = "all"
+    stock: StockFilter = "all"
+    label_id: uuid.UUID | None = None
+    modifier_group_id: uuid.UUID | None = None
 
 
 class BulkAction(BaseModel):
@@ -274,9 +440,24 @@ class BulkAction(BaseModel):
     ids: list[uuid.UUID] = Field(default_factory=list, max_length=1000)
     match: ProductMatch | None = None
     action: Literal[
-        "archive", "activate", "delete", "set_category", "set_brand", "age_on", "age_off", "set_price"
+        "archive",
+        "activate",
+        "delete",
+        "set_category",
+        "set_brand",
+        "age_on",
+        "age_off",
+        "set_price",
+        "available",
+        "unavailable",
+        "show_on_pos",
+        "hide_on_pos",
+        "add_label",
+        "remove_label",
+        "add_modifier_group",
+        "remove_modifier_group",
     ]
-    # For set_category / set_brand; null clears it.
+    # The category, brand, label or modifier group. For set_category / set_brand null clears it.
     value: uuid.UUID | None = None
     # For set_price: the new price of every variant.
     price: Money | None = None
@@ -293,6 +474,8 @@ class BulkAction(BaseModel):
             raise ValueError("Pick the products to delete one page at a time")
         if self.action == "set_price" and not self.price:
             raise ValueError("Type a price above $0")
+        if self.action.startswith(("add_", "remove_")) and self.value is None:
+            raise ValueError("Pick which one")
         return self
 
 
@@ -322,6 +505,18 @@ class VariantHit(BaseModel):
     # On hand at the chosen location (or everywhere); None when not tracked.
     stock: Decimal | None
     reorder_point: Decimal | None
+    alternate_name: str | None = None
+    # Its button: its own colour, or its category's.
+    color: str | None = None
+    # variable = ask the cashier for the price and send it with the line.
+    price_type: PriceType = "fixed"
+    show_on_pos: bool = True
+    # Needs an ID check (the item, or this variant).
+    age_restricted: bool = False
+    # False = can't be sold here now (switched off, or none left and the item follows its stock).
+    available: bool = True
+    # Choices to offer when it is added to a sale.
+    modifier_groups: list[ModifierPick] = Field(default_factory=list)
 
 
 class ImportIn(BaseModel):

@@ -10,7 +10,17 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -100,6 +110,12 @@ class SaleLine(IdMixin, Base):
     # On a return line: put back on the shelf (False = damaged / thrown away).
     restock: Mapped[bool] = mapped_column(default=True)
     sort_order: Mapped[int] = mapped_column(default=0)
+    # What was added to it, for one: [{"name", "receipt_name", "price", "quantity"}]. Their price is in unit_price.
+    modifiers: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON(none_as_null=True))
+    # Printed instead of product_name (the shop uses alternate names on receipts).
+    receipt_name: Mapped[str | None] = mapped_column(String(200))
+    # Off = sold for someone else: not in the sales figures.
+    is_revenue: Mapped[bool] = mapped_column(default=True, server_default=true())
 
 
 class SalePayment(IdMixin, TimestampMixin, Base):

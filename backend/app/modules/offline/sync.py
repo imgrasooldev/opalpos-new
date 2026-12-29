@@ -24,11 +24,11 @@ from app.modules.business.models import Branch, Business
 from app.modules.catalog.models import Product, Variant
 from app.modules.inventory.service import change_stock
 from app.modules.offers.models import Offer, SaleOffer
-from app.modules.offline.schemas import OfflineSale, OfflineSaleResult, OfflineSalesOut
+from app.modules.offline.schemas import OfflineLine, OfflineSale, OfflineSaleResult, OfflineSalesOut
 from app.modules.registers.models import DrawerSession, Register
 from app.modules.registers.service import register_of_device, works_at
 from app.modules.sales.models import Sale, SaleLine, SalePayment
-from app.modules.sales.schemas import CartIn, CartLine
+from app.modules.sales.schemas import CartIn, CartLine, LineModifier, PickedModifier
 from app.modules.sales.service import ZERO, build_cart, cents, format_code, next_number, rules_of
 from app.modules.team.permissions import can
 
@@ -84,11 +84,20 @@ async def next_receipt(session: AsyncSession, register_id: uuid.UUID, prefix: st
 # ---------- one sale ----------
 
 
+def _added(line: OfflineLine) -> Decimal:
+    """What its modifiers cost, for one."""
+    return sum((m.price * m.quantity for m in line.modifiers), ZERO)
+
+
 def _add_up(sale: OfflineSale) -> tuple[Decimal, Decimal, Decimal]:
     """Subtotal, discount and tax; refused when the device's numbers don't add up."""
     subtotal = discount = tax = ZERO
     for line in sale.lines:
         gross = cents(line.unit_price * line.quantity)
+        if _added(line) > line.unit_price:
+            raise Refused(
+                "wrong_total", f"What was added to {line.product_name} is more than its price with it."
+            )
         if line.discount > gross:
             raise Refused("wrong_total", f"The discount on {line.product_name} is more than its price.")
         subtotal += gross
@@ -133,7 +142,16 @@ async def _compare(
     """What the shop's settings would have made of the same cart."""
     cart = CartIn(
         lines=[
-            CartLine(variant_id=x.variant_id, quantity=x.quantity, discount=x.hand_discount)
+            CartLine(
+                variant_id=x.variant_id,
+                quantity=x.quantity,
+                discount=x.hand_discount,
+                # Only looked at for an item whose price is typed.
+                price=x.unit_price - _added(x) or None,
+                modifiers=[
+                    PickedModifier(modifier_id=m.modifier_id, quantity=m.quantity) for m in x.modifiers
+                ],
+            )
             for x in sale.lines
         ],
         discount=sale.hand_discount,
@@ -307,6 +325,12 @@ async def _parts(session: AsyncSession, sale: Sale, data: OfflineSale) -> None:
                 total=cents(line.unit_price * line.quantity) - line.discount,
                 cost=variant.cost if variant else None,
                 sort_order=i,
+                modifiers=[
+                    LineModifier(name=m.name, price=m.price, quantity=m.quantity).model_dump(mode="json")
+                    for m in line.modifiers
+                ]
+                or None,
+                is_revenue=product.is_revenue if product else True,
             )
         )
         if variant is not None and product.track_stock:

@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import Select, String, Subquery, and_, case, cast, delete, func, or_, select, update
+from sqlalchemy import Select, String, Subquery, and_, case, cast, delete, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -14,14 +14,21 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch
+from app.modules.catalog import modifiers
 from app.modules.catalog.models import (
     Brand,
     Category,
+    ItemLabel,
     ItemOption,
+    ModifierGroup,
     PriceList,
     PriceListPrice,
     Product,
     ProductBranch,
+    ProductCategory,
+    ProductLabel,
+    ProductModifierGroup,
+    SavedDiscount,
     Unit,
     Variant,
 )
@@ -33,14 +40,19 @@ from app.modules.catalog.schemas import (
     BulkResult,
     CategoryIn,
     CategoryOut,
+    LabelIn,
+    LabelOut,
     OptionIn,
     OptionOut,
     PriceListIn,
     PriceListOut,
+    PriceType,
     ProductIn,
     ProductOut,
     ProductPage,
     ProductRow,
+    SavedDiscountIn,
+    SavedDiscountOut,
     UnitIn,
     UnitOut,
     VariantHit,
@@ -64,10 +76,12 @@ LABELS: dict[type, str] = {
     Unit: "unit",
     ItemOption: "option",
     PriceList: "price list",
+    ItemLabel: "label",
+    SavedDiscount: "discount",
 }
 
 
-async def _get[T: (Category, Brand, Unit, ItemOption, PriceList)](
+async def _get[T: (Category, Brand, Unit, ItemOption, PriceList, ItemLabel, SavedDiscount)](
     session: AsyncSession, user: User, model: type[T], item_id: uuid.UUID
 ) -> T:
     row = await session.get(model, item_id)
@@ -76,7 +90,7 @@ async def _get[T: (Category, Brand, Unit, ItemOption, PriceList)](
     return row
 
 
-async def _unique_name[T: (Category, Brand, Unit, ItemOption, PriceList)](
+async def _unique_name[T: (Category, Brand, Unit, ItemOption, PriceList, ItemLabel, SavedDiscount)](
     session: AsyncSession, user: User, model: type[T], name: str, skip: uuid.UUID | None, **same: Any
 ) -> None:
     query = select(model.id).where(
@@ -92,7 +106,7 @@ async def _unique_name[T: (Category, Brand, Unit, ItemOption, PriceList)](
         raise AppError(409, "name_taken", f"A {LABELS[model]} called {name} already exists.")
 
 
-async def _room[T: (Category, Brand, Unit, ItemOption, PriceList)](
+async def _room[T: (Category, Brand, Unit, ItemOption, PriceList, ItemLabel, SavedDiscount)](
     session: AsyncSession, user: User, model: type[T]
 ) -> None:
     count = await session.scalar(select(func.count(model.id)).where(model.business_id == user.business_id))
@@ -112,15 +126,51 @@ async def _product_counts(session: AsyncSession, user: User, column: Any) -> dic
 # ---------- Categories ----------
 
 
-async def list_categories(session: AsyncSession, user: User) -> list[CategoryOut]:
+async def _category_counts(session: AsyncSession, user: User) -> dict[uuid.UUID, int]:
+    """Items in each category, also those that have it as one of their other categories."""
     counts = await _product_counts(session, user, Product.category_id)
-    rows = await session.scalars(
-        select(Category).where(Category.business_id == user.business_id).order_by(func.lower(Category.name))
+    for category_id, count in await session.execute(
+        select(ProductCategory.category_id, func.count())
+        .join(Category, Category.id == ProductCategory.category_id)
+        .where(Category.business_id == user.business_id)
+        .group_by(ProductCategory.category_id)
+    ):
+        counts[category_id] = counts.get(category_id, 0) + count
+    return counts
+
+
+def _category_out(row: Category, counts: dict[uuid.UUID, int]) -> CategoryOut:
+    return CategoryOut(
+        id=row.id,
+        name=row.name,
+        parent_id=row.parent_id,
+        color=row.color,
+        products=counts.get(row.id, 0),
+        sort_order=row.sort_order,
     )
-    return [
-        CategoryOut(id=c.id, name=c.name, parent_id=c.parent_id, color=c.color, products=counts.get(c.id, 0))
-        for c in rows
-    ]
+
+
+async def list_categories(session: AsyncSession, user: User) -> list[CategoryOut]:
+    counts = await _category_counts(session, user)
+    rows = await session.scalars(
+        select(Category)
+        .where(Category.business_id == user.business_id)
+        .order_by(Category.sort_order, func.lower(Category.name))
+    )
+    return [_category_out(c, counts) for c in rows]
+
+
+async def order_categories(session: AsyncSession, user: User, ids: list[uuid.UUID]) -> list[CategoryOut]:
+    rows = {
+        c.id: c
+        for c in await session.scalars(select(Category).where(Category.business_id == user.business_id))
+    }
+    if set(ids) != set(rows) or len(ids) != len(rows):
+        raise AppError(422, "bad_order", "Send every category once.")
+    for place, category_id in enumerate(ids):
+        rows[category_id].sort_order = place
+    await session.commit()
+    return await list_categories(session, user)
 
 
 async def _check_parent(session: AsyncSession, user: User, data: CategoryIn, me: uuid.UUID | None) -> None:
@@ -146,14 +196,15 @@ async def save_category(
     await _unique_name(session, user, Category, data.name, category_id, parent_id=data.parent_id)
     if row is None:
         await _room(session, user, Category)
-        row = Category(business_id=user.business_id)
+        # After the others, once they have been put in order.
+        last = await session.scalar(
+            select(func.max(Category.sort_order)).where(Category.business_id == user.business_id)
+        )
+        row = Category(business_id=user.business_id, sort_order=last + 1 if last else 0)
         session.add(row)
     row.name, row.parent_id, row.color = data.name, data.parent_id, data.color
     await session.commit()
-    counts = await _product_counts(session, user, Product.category_id)
-    return CategoryOut(
-        id=row.id, name=row.name, parent_id=row.parent_id, color=row.color, products=counts.get(row.id, 0)
-    )
+    return _category_out(row, await _category_counts(session, user))
 
 
 # ---------- Brands ----------
@@ -261,6 +312,76 @@ async def save_option(
     return OptionOut(id=row.id, name=row.name, values=list(row.values))
 
 
+# ---------- Labels ----------
+
+
+async def _label_counts(session: AsyncSession, user: User) -> dict[uuid.UUID, int]:
+    rows = await session.execute(
+        select(ProductLabel.label_id, func.count())
+        .join(ItemLabel, ItemLabel.id == ProductLabel.label_id)
+        .where(ItemLabel.business_id == user.business_id)
+        .group_by(ProductLabel.label_id)
+    )
+    return {label_id: count for label_id, count in rows}
+
+
+def _label_out(row: ItemLabel, counts: dict[uuid.UUID, int]) -> LabelOut:
+    return LabelOut(
+        id=row.id, name=row.name, show_in_reports=row.show_in_reports, products=counts.get(row.id, 0)
+    )
+
+
+async def list_labels(session: AsyncSession, user: User) -> list[LabelOut]:
+    counts = await _label_counts(session, user)
+    rows = await session.scalars(
+        select(ItemLabel)
+        .where(ItemLabel.business_id == user.business_id)
+        .order_by(func.lower(ItemLabel.name))
+    )
+    return [_label_out(row, counts) for row in rows]
+
+
+async def save_label(
+    session: AsyncSession, user: User, data: LabelIn, label_id: uuid.UUID | None = None
+) -> LabelOut:
+    row = await _get(session, user, ItemLabel, label_id) if label_id else None
+    await _unique_name(session, user, ItemLabel, data.name, label_id)
+    if row is None:
+        await _room(session, user, ItemLabel)
+        row = ItemLabel(business_id=user.business_id)
+        session.add(row)
+    row.name, row.show_in_reports = data.name, data.show_in_reports
+    await session.commit()
+    return _label_out(row, await _label_counts(session, user))
+
+
+# ---------- Discounts the cashier picks ----------
+
+
+async def list_discounts(session: AsyncSession, user: User) -> list[SavedDiscountOut]:
+    rows = await session.scalars(
+        select(SavedDiscount)
+        .where(SavedDiscount.business_id == user.business_id)
+        .order_by(func.lower(SavedDiscount.name))
+    )
+    return [SavedDiscountOut.model_validate(row, from_attributes=True) for row in rows]
+
+
+async def save_discount(
+    session: AsyncSession, user: User, data: SavedDiscountIn, discount_id: uuid.UUID | None = None
+) -> SavedDiscountOut:
+    row = await _get(session, user, SavedDiscount, discount_id) if discount_id else None
+    await _unique_name(session, user, SavedDiscount, data.name, discount_id)
+    if row is None:
+        await _room(session, user, SavedDiscount)
+        row = SavedDiscount(business_id=user.business_id)
+        session.add(row)
+    row.name, row.kind, row.value = data.name, data.kind, data.value
+    await session.commit()
+    await session.refresh(row)
+    return SavedDiscountOut.model_validate(row, from_attributes=True)
+
+
 # ---------- Price lists ----------
 
 
@@ -335,7 +456,7 @@ async def save_price_list(
     )
 
 
-async def delete_row[T: (Category, Brand, Unit, ItemOption, PriceList)](
+async def delete_row[T: (Category, Brand, Unit, ItemOption, PriceList, ItemLabel, SavedDiscount)](
     session: AsyncSession, user: User, model: type[T], item_id: uuid.UUID
 ) -> None:
     """Products keep working: their category / brand / unit is cleared; price list prices go with the list."""
@@ -344,6 +465,9 @@ async def delete_row[T: (Category, Brand, Unit, ItemOption, PriceList)](
     if model is Category:
         await session.execute(update(Category).where(Category.parent_id == row.id).values(parent_id=None))
         await session.execute(update(Product).where(Product.category_id == row.id).values(category_id=None))
+        await session.execute(delete(ProductCategory).where(ProductCategory.category_id == row.id))
+    elif model is ItemLabel:
+        await session.execute(delete(ProductLabel).where(ProductLabel.label_id == row.id))
     elif model is Brand:
         await session.execute(update(Product).where(Product.brand_id == row.id).values(brand_id=None))
     elif model is Unit:
@@ -384,9 +508,12 @@ async def _check_refs(
             raise AppError(404, "not_found", f"{label} not found.")
 
     await owned(TaxRate, set(data.tax_ids or []), "Tax")
+    await owned(Category, set(data.more_category_ids), "Category")
+    await owned(ItemLabel, set(data.label_ids), "Label")
+    await owned(ModifierGroup, set(data.modifier_group_ids), "Modifier group")
     branches = set(data.branch_ids)
     for variant in data.variants:
-        branches |= set(variant.stock)
+        branches |= set(variant.stock) | set(variant.shelves)
     await owned(Branch, branches, "Location")
     await owned(PriceList, {pl for v in data.variants for pl in v.prices}, "Price list")
     existing = {v.id for v in data.variants if v.id}
@@ -400,6 +527,10 @@ async def _check_refs(
         )
         if mine != existing:
             raise AppError(404, "not_found", "Variant not found.")
+    if data.price_type == "per_unit":
+        measure = await session.get(Unit, data.unit_id) if data.unit_id else None
+        if measure is None or not measure.allow_decimal:
+            raise AppError(422, "no_unit", "Pick the unit it is measured in, e.g. Gram.")
     if data.unit_id:
         unit = await session.get(Unit, data.unit_id)
         if unit and not unit.allow_decimal:
@@ -438,9 +569,54 @@ def _apply(product: Product, data: ProductIn) -> None:
     if "supplier_id" in data.model_fields_set:
         product.supplier_id = data.supplier_id
     product.is_active = data.is_active
+    # Left out by an older app: as it was.
+    sent = data.model_fields_set
+    if "alternate_name" in sent:
+        product.alternate_name = data.alternate_name or None
+    if "color" in sent:
+        product.color = data.color.upper() if data.color else None
+    if "price_type" in sent:
+        product.variable_price = data.price_type == "variable"
+    if "show_on_pos" in sent:
+        product.show_on_pos = data.show_on_pos
+    if "is_revenue" in sent:
+        product.is_revenue = data.is_revenue
+    if "minimum_age" in sent:
+        product.minimum_age = data.minimum_age
+    if "auto_availability" in sent:
+        product.auto_availability = data.auto_availability
+
+
+async def _save_links(session: AsyncSession, product: Product, data: ProductIn) -> None:
+    sent = data.model_fields_set
+    # Its main category isn't one of the others too.
+    more = (
+        set(data.more_category_ids)
+        if "more_category_ids" in sent
+        else set(
+            await session.scalars(
+                select(ProductCategory.category_id).where(ProductCategory.product_id == product.id)
+            )
+        )
+    )
+    await session.execute(delete(ProductCategory).where(ProductCategory.product_id == product.id))
+    session.add_all(
+        ProductCategory(product_id=product.id, category_id=c) for c in more - {product.category_id}
+    )
+    if "label_ids" in sent:
+        await session.execute(delete(ProductLabel).where(ProductLabel.product_id == product.id))
+        session.add_all(ProductLabel(product_id=product.id, label_id=i) for i in set(data.label_ids))
+    if "modifier_group_ids" in sent:
+        await session.execute(
+            delete(ProductModifierGroup).where(ProductModifierGroup.product_id == product.id)
+        )
+        session.add_all(
+            ProductModifierGroup(product_id=product.id, group_id=i) for i in set(data.modifier_group_ids)
+        )
 
 
 async def _save_children(session: AsyncSession, user: User, product: Product, data: ProductIn) -> None:
+    await _save_links(session, product, data)
     await session.execute(delete(ProductBranch).where(ProductBranch.product_id == product.id))
     if not data.all_locations:
         session.add_all(ProductBranch(product_id=product.id, branch_id=b) for b in set(data.branch_ids))
@@ -463,6 +639,15 @@ async def _save_children(session: AsyncSession, user: User, product: Product, da
         row.price, row.cost = item.price, item.cost
         row.volume_ml, row.reorder_point = item.volume_ml, item.reorder_point
         row.is_active, row.sort_order = item.is_active, position
+        if "available" in item.model_fields_set:
+            row.available = item.available
+        if "age_restricted" in item.model_fields_set:
+            row.age_restricted = item.age_restricted
+        if "image" in item.model_fields_set:
+            row.image = item.image
+            row.thumbnail = item.thumbnail if item.image else None
+            # Registers look at the item for a new picture.
+            product.updated_at = utcnow()
         if "supplier_code" in item.model_fields_set:
             row.supplier_code = item.supplier_code or None
         await session.flush()
@@ -483,6 +668,19 @@ async def _save_children(session: AsyncSession, user: User, product: Product, da
                         set_to=quantity,
                         user_id=user.id,
                     )
+        for branch_id, shelf in item.shelves.items():
+            level = await session.get(StockLevel, (row.id, branch_id))
+            if level is None:
+                if not shelf:
+                    continue
+                level = StockLevel(
+                    variant_id=row.id,
+                    branch_id=branch_id,
+                    business_id=user.business_id,
+                    quantity=Decimal(0),
+                )
+                session.add(level)
+            level.bin_location = shelf or None
 
 
 async def _product(session: AsyncSession, user: User, product_id: uuid.UUID) -> Product:
@@ -490,6 +688,12 @@ async def _product(session: AsyncSession, user: User, product_id: uuid.UUID) -> 
     if product is None or product.business_id != user.business_id:
         raise AppError(404, "not_found", "Item not found.")
     return product
+
+
+def price_type(product: Product, by_measure: bool | None) -> PriceType:
+    if product.variable_price:
+        return "variable"
+    return "per_unit" if by_measure else "fixed"
 
 
 async def product_out(session: AsyncSession, product: Product, *, show_cost: bool) -> ProductOut:
@@ -500,14 +704,24 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
     )
     ids = [v.id for v in variants]
     stock: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
+    shelves: dict[uuid.UUID, dict[uuid.UUID, str]] = {}
+    pictures: dict[uuid.UUID, tuple[str | None, str | None]] = {}
     prices: dict[uuid.UUID, dict[uuid.UUID, Decimal]] = {}
     if ids:
-        for variant_id, branch_id, quantity in await session.execute(
-            select(StockLevel.variant_id, StockLevel.branch_id, StockLevel.quantity).where(
-                StockLevel.variant_id.in_(ids)
-            )
+        for variant_id, branch_id, quantity, shelf in await session.execute(
+            select(
+                StockLevel.variant_id, StockLevel.branch_id, StockLevel.quantity, StockLevel.bin_location
+            ).where(StockLevel.variant_id.in_(ids))
         ):
             stock.setdefault(variant_id, {})[branch_id] = quantity
+            if shelf:
+                shelves.setdefault(variant_id, {})[branch_id] = shelf
+        for variant_id, image, thumbnail in await session.execute(
+            select(Variant.id, Variant.image, Variant.thumbnail).where(
+                Variant.id.in_(ids), Variant.image.is_not(None)
+            )
+        ):
+            pictures[variant_id] = (image, thumbnail)
         for variant_id, list_id, price in await session.execute(
             select(PriceListPrice.variant_id, PriceListPrice.price_list_id, PriceListPrice.price).where(
                 PriceListPrice.variant_id.in_(ids)
@@ -517,6 +731,11 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
     branch_ids = list(
         await session.scalars(select(ProductBranch.branch_id).where(ProductBranch.product_id == product.id))
     )
+    unit = await session.get(Unit, product.unit_id) if product.unit_id else None
+
+    async def linked(column: Any, product_column: Any) -> list[uuid.UUID]:
+        return sorted(await session.scalars(select(column).where(product_column == product.id)), key=str)
+
     return ProductOut(
         id=product.id,
         name=product.name,
@@ -534,6 +753,16 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
         branch_ids=[] if product.all_locations else sorted(branch_ids, key=str),
         supplier_id=product.supplier_id,
         is_active=product.is_active,
+        alternate_name=product.alternate_name,
+        color=product.color,
+        price_type=price_type(product, unit.allow_decimal if unit else None),
+        show_on_pos=product.show_on_pos,
+        is_revenue=product.is_revenue,
+        minimum_age=product.minimum_age,
+        auto_availability=product.auto_availability,
+        more_category_ids=await linked(ProductCategory.category_id, ProductCategory.product_id),
+        label_ids=await linked(ProductLabel.label_id, ProductLabel.product_id),
+        modifier_group_ids=await linked(ProductModifierGroup.group_id, ProductModifierGroup.product_id),
         variants=[
             VariantOut(
                 id=v.id,
@@ -547,6 +776,11 @@ async def product_out(session: AsyncSession, product: Product, *, show_cost: boo
                 reorder_point=v.reorder_point,
                 supplier_code=v.supplier_code,
                 is_active=v.is_active,
+                available=v.available,
+                age_restricted=v.age_restricted,
+                image=pictures.get(v.id, (None, None))[0],
+                thumbnail=pictures.get(v.id, (None, None))[1],
+                shelves=shelves.get(v.id, {}),
                 stock=stock.get(v.id, {}),
                 prices=prices.get(v.id, {}),
             )
@@ -594,6 +828,14 @@ async def update_product(
     return await product_out(session, product, show_cost=True)
 
 
+async def set_available(session: AsyncSession, user: User, variant_id: uuid.UUID, available: bool) -> None:
+    variant = await session.get(Variant, variant_id)
+    if variant is None or variant.business_id != user.business_id:
+        raise AppError(404, "not_found", "Variant not found.")
+    variant.available = available
+    await session.commit()
+
+
 async def delete_product(session: AsyncSession, user: User, product_id: uuid.UUID) -> None:
     product = await _product(session, user, product_id)
     await session.delete(product)
@@ -614,6 +856,10 @@ async def bulk(session: AsyncSession, user: User, data: BulkAction) -> BulkResul
         await _get(session, user, Category, data.value)
     elif data.action == "set_brand" and data.value:
         await _get(session, user, Brand, data.value)
+    elif data.action.endswith("_label") and data.value:
+        await _get(session, user, ItemLabel, data.value)
+    elif data.action.endswith("_modifier_group") and data.value:
+        await modifiers.get_group(session, user, data.value)
     result = BulkResult(changed=0)
     for start in range(0, len(found), BULK_PART):
         await _bulk_part(session, user, data, found[start : start + BULK_PART], result)
@@ -634,10 +880,34 @@ async def _bulk_part(
         changed = await _activate(session, user, ids, result)
     elif data.action in ("age_on", "age_off"):
         await session.execute(update(Product).where(where).values(age_restricted=data.action == "age_on"))
+        if data.action == "age_off":
+            await session.execute(
+                update(Variant).where(Variant.product_id.in_(ids)).values(age_restricted=False)
+            )
     elif data.action == "set_category":
         await session.execute(update(Product).where(where).values(category_id=data.value))
     elif data.action == "set_brand":
         await session.execute(update(Product).where(where).values(brand_id=data.value))
+    elif data.action in ("available", "unavailable"):
+        await session.execute(
+            update(Variant).where(Variant.product_id.in_(ids)).values(available=data.action == "available")
+        )
+    elif data.action in ("show_on_pos", "hide_on_pos"):
+        await session.execute(update(Product).where(where).values(show_on_pos=data.action == "show_on_pos"))
+    elif data.action.endswith("_label"):
+        await session.execute(
+            delete(ProductLabel).where(ProductLabel.label_id == data.value, ProductLabel.product_id.in_(ids))
+        )
+        if data.action == "add_label":
+            session.add_all(ProductLabel(product_id=i, label_id=data.value) for i in ids)
+    elif data.action.endswith("_modifier_group"):
+        await session.execute(
+            delete(ProductModifierGroup).where(
+                ProductModifierGroup.group_id == data.value, ProductModifierGroup.product_id.in_(ids)
+            )
+        )
+        if data.action == "add_modifier_group":
+            session.add_all(ProductModifierGroup(product_id=i, group_id=data.value) for i in ids)
     elif data.action == "set_price":
         priced: ColumnElement[bool] = Variant.product_id.in_(ids)
         if data.only_unpriced:
@@ -662,6 +932,7 @@ async def _activate(session: AsyncSession, user: User, ids: list[uuid.UUID], res
                 Variant.product_id.in_(ids),
                 Variant.is_active,
                 Variant.price <= 0,
+                Product.variable_price.is_(False),
                 Product.is_active.is_(False),
             )
         )
@@ -697,7 +968,7 @@ def _stock_per_variant(business_id: uuid.UUID, branch_id: uuid.UUID | None) -> A
 
 
 ProductStatus = Literal["active", "archived", "all"]
-StockStatus = Literal["all", "low", "out"]
+StockStatus = Literal["all", "low", "out", "unavailable"]
 ProductSort = Literal["name", "-name", "price", "-price", "stock", "-stock", "-updated"]
 
 
@@ -710,6 +981,8 @@ def _filtered(
     branch_id: uuid.UUID | None,
     status: ProductStatus,
     stock: StockStatus,
+    label_id: uuid.UUID | None = None,
+    modifier_group_id: uuid.UUID | None = None,
 ) -> tuple[Select[*tuple[Any, ...]], Subquery]:
     """The products these filters show, with each one's prices and stock."""
     per_variant = _stock_per_variant(user.business_id, branch_id)
@@ -748,7 +1021,24 @@ def _filtered(
         query = query.where(or_(func.lower(Product.name).like(f"%{text}%"), Product.id.in_(codes)))
     if category_id:
         children = select(Category.id).where(Category.parent_id == category_id)
-        query = query.where(or_(Product.category_id == category_id, Product.category_id.in_(children)))
+        also = select(ProductCategory.product_id).where(
+            or_(ProductCategory.category_id == category_id, ProductCategory.category_id.in_(children))
+        )
+        query = query.where(
+            or_(Product.category_id == category_id, Product.category_id.in_(children), Product.id.in_(also))
+        )
+    if label_id:
+        query = query.where(
+            Product.id.in_(select(ProductLabel.product_id).where(ProductLabel.label_id == label_id))
+        )
+    if modifier_group_id:
+        query = query.where(
+            Product.id.in_(
+                select(ProductModifierGroup.product_id).where(
+                    ProductModifierGroup.group_id == modifier_group_id
+                )
+            )
+        )
     if brand_id:
         query = query.where(Product.brand_id == brand_id)
     if branch_id:
@@ -758,6 +1048,12 @@ def _filtered(
         query = query.where(Product.track_stock, per_product.c.low == 1)
     elif stock == "out":
         query = query.where(Product.track_stock, per_product.c.qty <= 0)
+    elif stock == "unavailable":
+        off = select(Variant.product_id).where(
+            Variant.business_id == user.business_id, Variant.is_active, Variant.available.is_(False)
+        )
+        empty = and_(Product.auto_availability, Product.track_stock, per_product.c.qty <= 0)
+        query = query.where(or_(Product.id.in_(off), empty))
     return query, per_product
 
 
@@ -774,6 +1070,8 @@ async def list_products(
     sort: ProductSort,
     page: int,
     page_size: int,
+    label_id: uuid.UUID | None = None,
+    modifier_group_id: uuid.UUID | None = None,
 ) -> ProductPage:
     query, per_product = _filtered(
         user,
@@ -783,6 +1081,8 @@ async def list_products(
         branch_id=branch_id,
         status=status,
         stock=stock,
+        label_id=label_id,
+        modifier_group_id=modifier_group_id,
     )
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     order: dict[str, Sequence[Any]] = {
@@ -799,6 +1099,20 @@ async def list_products(
             query.order_by(*order[sort], Product.id).offset((page - 1) * page_size).limit(page_size)
         )
     ).all()
+    can_sell = set(
+        await session.scalars(
+            select(Variant.product_id).where(
+                Variant.product_id.in_([row[0].id for row in rows]), Variant.is_active, Variant.available
+            )
+        )
+    )
+    checked = set(
+        await session.scalars(
+            select(Variant.product_id).where(
+                Variant.product_id.in_([row[0].id for row in rows]), Variant.age_restricted
+            )
+        )
+    )
     items = []
     for row in rows:
         product: Product = row[0]
@@ -816,15 +1130,26 @@ async def list_products(
                 price_max=row.pmax or Decimal(0),
                 stock=Decimal(row.qty or 0) if product.track_stock else None,
                 low_stock=bool(product.track_stock and row.low),
-                age_restricted=product.age_restricted,
+                age_restricted=product.age_restricted or product.id in checked,
                 is_active=product.is_active,
+                variable_price=product.variable_price,
+                show_on_pos=product.show_on_pos,
+                minimum_age=product.minimum_age,
+                available=product.id in can_sell
+                and not (product.auto_availability and product.track_stock and Decimal(row.qty or 0) <= 0),
             )
         )
     return ProductPage(items=items, total=total, page=page, page_size=page_size)
 
 
 async def find_variants(
-    session: AsyncSession, user: User, *, search: str, branch_id: uuid.UUID | None, limit: int
+    session: AsyncSession,
+    user: User,
+    *,
+    search: str,
+    branch_id: uuid.UUID | None,
+    limit: int,
+    on_pos: bool = False,
 ) -> list[VariantHit]:
     """Exact barcode / SKU first (a scan), then names containing the words."""
     text = search.strip()
@@ -840,10 +1165,15 @@ async def find_variants(
         session,
         user.business_id,
         branch_id,
-        where=[or_(exact, name_match)],
+        where=[or_(exact, name_match), Product.show_on_pos.is_(True) if on_pos else true()],
         order_by=[case((exact, 0), else_=1), func.lower(Product.name), Variant.sort_order],
         limit=limit,
     )
+
+
+def can_be_sold(product: Product, variant: Variant, on_hand: Decimal) -> bool:
+    """Not switched off, and not empty when the item follows its stock."""
+    return variant.available and not (product.auto_availability and product.track_stock and on_hand <= 0)
 
 
 async def variant_hits(
@@ -866,9 +1196,18 @@ async def variant_hits(
         .scalar_subquery()
     )
     rows = await session.execute(
-        select(Variant, Product, Unit.abbreviation, Unit.allow_decimal, qty.label("qty"))
+        select(
+            Variant,
+            Product,
+            Variant.thumbnail,
+            Unit.abbreviation,
+            Unit.allow_decimal,
+            Category.color,
+            qty.label("qty"),
+        )
         .join(Product, Product.id == Variant.product_id)
         .outerjoin(Unit, Unit.id == Product.unit_id)
+        .outerjoin(Category, Category.id == Product.category_id)
         .where(
             Variant.business_id == business_id,
             Variant.is_active,
@@ -880,6 +1219,7 @@ async def variant_hits(
     )
     found = rows.all()
     prices = await location_prices(session, business_id, branch_id, [variant.id for variant, *_ in found])
+    groups = await modifiers.of_products(session, business_id, {product.id for _, product, *_ in found})
     return [
         VariantHit(
             variant_id=variant.id,
@@ -890,14 +1230,21 @@ async def variant_hits(
             barcode=variant.barcode,
             price=prices.get(variant.id, variant.price),
             base_price=variant.price,
-            thumbnail=product.thumbnail,
+            thumbnail=picture or product.thumbnail,
             unit=unit,
             allow_decimal=bool(decimals),
             track_stock=product.track_stock,
             stock=Decimal(quantity) if product.track_stock else None,
             reorder_point=variant.reorder_point,
+            alternate_name=product.alternate_name,
+            color=product.color or color,
+            price_type=price_type(product, decimals),
+            show_on_pos=product.show_on_pos,
+            age_restricted=product.age_restricted or variant.age_restricted,
+            available=can_be_sold(product, variant, Decimal(quantity)),
+            modifier_groups=groups.get(product.id, []),
         )
-        for variant, product, unit, decimals, quantity in found
+        for variant, product, picture, unit, decimals, color, quantity in found
     ]
 
 

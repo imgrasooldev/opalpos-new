@@ -89,6 +89,7 @@ async def hold(session: AsyncSession, user: User, token: str | None, data: HoldI
     cart = (await build_cart(session, user, branch, data, await rules_of(session, user.business_id))).quote
     parts = [
         f"{line.product_name}{f' · {line.variant_name}' if line.variant_name else ''}"
+        + (f" ({', '.join(m.name for m in line.modifiers)})" if line.modifiers else "")
         + (f" x{line.quantity.normalize():f}" if line.quantity != 1 else "")
         for line in cart.lines
     ]

@@ -132,6 +132,13 @@ export default function ReceiptsPage() {
                   onChange={(v) => setR({ show_tax_breakdown: v })}
                 />
                 <Toggle
+                  label="Use alternate names"
+                  description="Print the alternate name of an item or modifier that has one."
+                  checked={r.use_alternate_names ?? false}
+                  disabled={locked}
+                  onChange={(v) => setR({ use_alternate_names: v })}
+                />
+                <Toggle
                   label="Receipt barcode"
                   description="Scan it to find the sale quickly for a return or exchange."
                   checked={r.show_barcode}

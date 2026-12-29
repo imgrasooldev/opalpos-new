@@ -6,6 +6,7 @@ export type Category = {
   parent_id: string | null;
   color: string | null;
   products: number;
+  sort_order?: number;
 };
 export type Brand = {
   id: string;
@@ -20,6 +21,41 @@ export type Unit = {
   allow_decimal: boolean;
   products: number;
 };
+/** Extras added to an item when it is sold, e.g. extra coal. */
+export type Modifier = {
+  id: string;
+  name: string;
+  /** On receipts instead of the name. */
+  alternate_name: string | null;
+  price: string;
+  available: boolean;
+};
+export type ModifierPick = {
+  id: string;
+  name: string;
+  min_required: number;
+  /** null = any number. */
+  max_allowed: number | null;
+  /** Ask by itself when the item is added to a sale. */
+  show_by_default: boolean;
+  modifiers: Modifier[];
+};
+export type ModifierGroup = ModifierPick & { products: number };
+export type ItemLabel = {
+  id: string;
+  name: string;
+  show_in_reports: boolean;
+  products: number;
+};
+/** A discount the cashier picks by name. */
+export type SavedDiscount = {
+  id: string;
+  name: string;
+  kind: "percent" | "amount";
+  value: string;
+};
+export type PriceType = "fixed" | "variable" | "per_unit";
+
 export type ItemOption = { id: string; name: string; values: string[] };
 export type PriceList = {
   id: string;
@@ -50,6 +86,12 @@ export type Variant = {
   reorder_point: string | null;
   supplier_code?: string | null;
   is_active: boolean;
+  available?: boolean;
+  age_restricted?: boolean;
+  image?: string | null;
+  thumbnail?: string | null;
+  /** Location id -> where it sits, e.g. "A2 / 1 / 3". */
+  shelves?: Record<string, string>;
   stock: Record<string, string>;
   prices: Record<string, string>;
 };
@@ -71,6 +113,17 @@ export type Product = {
   branch_ids: string[];
   supplier_id?: string | null;
   is_active: boolean;
+  /** Missing from an API not updated yet. */
+  alternate_name?: string | null;
+  color?: string | null;
+  price_type?: PriceType;
+  show_on_pos?: boolean;
+  is_revenue?: boolean;
+  minimum_age?: number | null;
+  auto_availability?: boolean;
+  more_category_ids?: string[];
+  label_ids?: string[];
+  modifier_group_ids?: string[];
   variants: Variant[];
 };
 
@@ -88,6 +141,10 @@ export type ProductRow = {
   low_stock: boolean;
   age_restricted: boolean;
   is_active: boolean;
+  variable_price?: boolean;
+  show_on_pos?: boolean;
+  available?: boolean;
+  minimum_age?: number | null;
 };
 
 export type Page<T> = {
@@ -114,6 +171,11 @@ export type VariantHit = {
   track_stock: boolean;
   stock: string | null;
   reorder_point: string | null;
+  color?: string | null;
+  price_type?: PriceType;
+  /** false = can't be sold here now. */
+  available?: boolean;
+  modifier_groups?: ModifierPick[];
 };
 
 export type StockRow = {

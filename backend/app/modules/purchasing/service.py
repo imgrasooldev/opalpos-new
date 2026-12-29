@@ -19,7 +19,7 @@ from app.modules.catalog.models import Product, Variant
 from app.modules.inventory import items as docs
 from app.modules.inventory.lots import LotPart
 from app.modules.inventory.models import StockLevel, StockTransfer, StockTransferLine
-from app.modules.inventory.service import change_stock
+from app.modules.inventory.service import change_stock, new_cost
 from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.modules.purchasing.schemas import (
     OrderEdit,
@@ -268,15 +268,6 @@ async def mark_ordered(session: AsyncSession, user: User, order_id: uuid.UUID) -
     return await _out(session, user, order, with_lines=True)
 
 
-async def _total_on_hand(session: AsyncSession, variant_id: uuid.UUID) -> Decimal:
-    total = await session.scalar(
-        select(func.coalesce(func.sum(StockLevel.quantity), 0)).where(
-            StockLevel.variant_id == variant_id, StockLevel.quantity > 0
-        )
-    )
-    return Decimal(total or 0)
-
-
 async def _learn_supplier(session: AsyncSession, variant_id: uuid.UUID, supplier_id: uuid.UUID) -> None:
     """An item with no supplier yet gets the one it was just bought from."""
     product = await session.scalar(
@@ -328,14 +319,7 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
         if cost is not None:
             line.unit_cost = docs.q2(cost)
         if data.update_cost:
-            variant = await session.get(Variant, variant_id)
-            if variant is not None:
-                before = await _total_on_hand(session, variant_id)
-                if variant.cost is None or before <= 0:
-                    variant.cost = line.unit_cost
-                else:
-                    average = (before * variant.cost + quantity * line.unit_cost) / (before + quantity)
-                    variant.cost = average.quantize(CENT, ROUND_HALF_UP)
+            await new_cost(session, variant_id, quantity, line.unit_cost)
         await change_stock(
             session,
             business_id=user.business_id,

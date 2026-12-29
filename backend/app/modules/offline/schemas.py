@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
+from app.modules.catalog.schemas import ModifierPick, PriceType, SavedDiscountOut
 from app.modules.sales.schemas import Discount, Money, Qty, ReceiptShop, TaxPart
 from app.modules.shop_settings.schemas import (
     AgeCheckSettings,
@@ -27,6 +28,7 @@ class CategoryPick(BaseModel):
     name: str
     parent_id: uuid.UUID | None
     color: str | None
+    sort_order: int = 0
 
 
 class TaxHere(BaseModel):
@@ -82,7 +84,12 @@ class RegisterData(BaseModel):
     taxes: list[TaxHere]
     # Oldest first: when two save the same, the first one is given.
     offers: list[OfferHere]
+    # In the order to show them.
     categories: list[CategoryPick]
+    # In the order to ask for them. An item names its groups by id.
+    modifier_groups: list[ModifierPick] = []
+    # Discounts the cashier can pick by name.
+    discounts: list[SavedDiscountOut] = []
     # People with a PIN who work here. Never the PIN itself.
     people: list[PersonHere]
     # Everything sold here. Ask for the ones that are new or have another version; drop the ones not listed.
@@ -116,6 +123,12 @@ class VariantHere(BaseModel):
     price: Decimal
     # For tax charged per ml.
     volume_ml: Decimal | None
+    # Off = switched off by the shop: show it, but don't sell it.
+    available: bool = True
+    # Needs an ID check: the item does, or this variant alone. Go by this one, not the item's.
+    age_restricted: bool = False
+    # Its own small picture; null = the item's.
+    thumbnail: str | None = None
 
 
 class ItemHere(ItemRef):
@@ -131,6 +144,19 @@ class ItemHere(ItemRef):
     tax_ids: list[uuid.UUID] | None
     # Small picture as a data: URL.
     thumbnail: str | None
+    # On receipts instead of the name, when the receipt settings say so.
+    alternate_name: str | None = None
+    # Its button; null = its category's colour.
+    color: str | None = None
+    # variable = the cashier types the price.
+    price_type: PriceType = "fixed"
+    # Off = not among the buttons.
+    show_on_pos: bool = True
+    # Youngest buyer; null = the shop's age.
+    minimum_age: int | None = None
+    # Other categories it is also in.
+    more_category_ids: list[uuid.UUID] = []
+    modifier_group_ids: list[uuid.UUID] = []
     variants: list[VariantHere]
 
 
@@ -142,13 +168,25 @@ class ItemsOut(BaseModel):
 # ---------- sales made offline ----------
 
 
+class OfflineModifier(BaseModel):
+    modifier_id: uuid.UUID
+    # As printed on the receipt.
+    name: Annotated[str, Field(min_length=1, max_length=80)]
+    # For one of it.
+    price: Money = Decimal(0)
+    # How many for one item.
+    quantity: Annotated[int, Field(ge=1, le=50)] = 1
+
+
 class OfflineLine(BaseModel):
     variant_id: uuid.UUID
     # As printed on the receipt.
     product_name: Annotated[str, Field(min_length=1, max_length=200)]
     variant_name: Annotated[str, Field(max_length=200)] = ""
     quantity: Qty
+    # For one, its modifiers included.
     unit_price: Money
+    modifiers: Annotated[list[OfflineModifier], Field(max_length=100)] = []
     # Everything taken off this line in dollars: offers, by hand, and its share of a discount on the cart.
     discount: Money = Decimal(0)
     # Tax added on top (not tax included in the price).

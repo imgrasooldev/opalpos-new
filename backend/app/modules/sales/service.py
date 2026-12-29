@@ -20,9 +20,10 @@ from app.modules.addons.service import REWARDS, TIPS, require_addon
 from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
 from app.modules.catalog.models import PriceListPrice, Product, ProductBranch, Unit, Variant
+from app.modules.catalog.modifiers import of_products as modifiers_of
 from app.modules.catalog.pricing import location_prices
-from app.modules.catalog.schemas import VariantHit
-from app.modules.catalog.service import variant_hits
+from app.modules.catalog.schemas import ModifierPick, VariantHit
+from app.modules.catalog.service import can_be_sold, variant_hits
 from app.modules.customers.models import Customer
 from app.modules.inventory.models import StockLevel
 from app.modules.inventory.service import change_stock, variant_name
@@ -40,9 +41,11 @@ from app.modules.sales.schemas import (
     CartIn,
     CheckoutIn,
     Discount,
+    LineModifier,
     OfferPart,
     PaymentIn,
     PaymentOut,
+    PickedModifier,
     Quote,
     QuoteLine,
     ReceiptShop,
@@ -139,8 +142,16 @@ class Priced:
     discount: Decimal = ZERO
     tax: Decimal = ZERO
     on_hand: Decimal | None = None
+    # The item alone, without its modifiers: automatic discounts and price lists are on this.
+    base_price: Decimal = ZERO
+    modifiers: list[LineModifier] = field(default_factory=list)
+    receipt_name: str | None = None
     offers: list[str] = field(default_factory=list)  # automatic discounts it got
     parts: dict[str, Decimal] = field(default_factory=dict)  # tax name -> amount (added and included)
+
+    @property
+    def age_restricted(self) -> bool:
+        return self.product.age_restricted or self.variant.age_restricted
 
     @property
     def net(self) -> Decimal:
@@ -223,7 +234,7 @@ async def _give_offers(
     covers = await offer_service.covers(session, branch.business_id, offers)
     items = [
         offer_engine.Item(
-            price=line.unit_price,
+            price=line.base_price,
             quantity=line.quantity,
             offers=set()
             if line.discount > 0
@@ -243,6 +254,45 @@ async def _give_offers(
             lines[i].offers.append(offers[place].name)
             given[place] = given.get(place, ZERO) + amount
     return [(offers[place], amount) for place, amount in sorted(given.items())]
+
+
+def _modifiers(
+    label: str, picked: list[PickedModifier], groups: list[ModifierPick], *, now: bool
+) -> list[LineModifier]:
+    """What was picked, in the shop's order. `now` = also check what can be sold at the moment."""
+    left: dict[uuid.UUID, int] = {}
+    for pick in picked:
+        left[pick.modifier_id] = left.get(pick.modifier_id, 0) + pick.quantity
+    found = []
+    for group in groups:
+        count = 0
+        for modifier in group.modifiers:
+            quantity = left.pop(modifier.id, 0)
+            if not quantity:
+                continue
+            if now and not modifier.available:
+                raise AppError(409, "not_available", f"{modifier.name} isn't available now.")
+            count += quantity
+            found.append(
+                LineModifier(
+                    name=modifier.name,
+                    receipt_name=modifier.alternate_name,
+                    price=modifier.price,
+                    quantity=quantity,
+                )
+            )
+        # Nothing left to pick from: the item can still be sold.
+        if count < group.min_required and any(m.available for m in group.modifiers):
+            raise AppError(
+                422, "modifiers_needed", f"Pick at least {group.min_required} from {group.name} for {label}."
+            )
+        if group.max_allowed is not None and count > group.max_allowed:
+            raise AppError(
+                422, "too_many_modifiers", f"Pick at most {group.max_allowed} from {group.name} for {label}."
+            )
+    if left:
+        raise AppError(422, "bad_modifier", f"Something added to {label} is no longer offered with it.")
+    return found
 
 
 async def build_cart(
@@ -300,6 +350,9 @@ async def build_cart(
         ).all()
     )
 
+    groups = await modifiers_of(session, user.business_id, {p.id for _, p in found.values()})
+    now = at is None
+
     lines: list[Priced] = []
     discounted = False
     for item in data.lines:
@@ -315,7 +368,21 @@ async def build_cart(
         allow = decimals.get(product.unit_id, False) if product.unit_id else False
         if not allow and item.quantity != item.quantity.to_integral_value():
             raise AppError(422, "whole_numbers", f"{label} is sold in whole numbers.")
-        price = Decimal(prices.get(variant.id, variant.price))
+        on_hand = Decimal(stock.get(variant.id) or 0)
+        if now and not can_be_sold(product, variant, on_hand):
+            why = "is sold out" if variant.available else "isn't available now"
+            raise AppError(409, "not_available", f"{label} {why}.")
+        base_price = Decimal(prices.get(variant.id, variant.price))
+        if product.variable_price:
+            if item.price is None:
+                raise AppError(422, "price_needed", f"Type the price of {label}.")
+            base_price = item.price
+        elif item.price is not None and now:
+            raise AppError(
+                422, "fixed_price", f"The price of {label} can't be typed. Give a discount instead."
+            )
+        added = _modifiers(label, item.modifiers, groups.get(product.id, []), now=now)
+        price = base_price + sum((m.price * m.quantity for m in added), ZERO)
         gross = cents(price * item.quantity)
         line = Priced(
             variant=variant,
@@ -323,7 +390,10 @@ async def build_cart(
             quantity=item.quantity,
             unit_price=price,
             gross=gross,
-            on_hand=Decimal(stock.get(variant.id) or 0) if product.track_stock else None,
+            on_hand=on_hand if product.track_stock else None,
+            base_price=base_price,
+            modifiers=added,
+            receipt_name=product.alternate_name if rules.receipt.use_alternate_names else None,
         )
         line.discount = _off(item.discount, gross)
         discounted = discounted or line.discount > 0
@@ -375,9 +445,20 @@ async def build_cart(
     total = subtotal - discount + tax + data.tip
     cash_total = to_nickel(total) if rules.payments.cash_rounding == "nickel" else total
     earned = earned_on(subtotal - discount, reward_rules) if reward_rules else 0
-    restricted = any(line.product.age_restricted for line in lines)
+    restricted = any(line.age_restricted for line in lines)
     age = rules.age
-    known = bool(customer and customer.id_checked_at and age.remember_verified_customers)
+    # Items can have their own age; everything else goes by the shop's.
+    minimum_age = max(
+        [line.product.minimum_age or age.minimum_age for line in lines if line.age_restricted]
+        + ([age.minimum_age] if age.when == "every_sale" or not restricted else [])
+    )
+    # "Known" customers were checked against the shop's age, not a higher one.
+    known = bool(
+        customer
+        and customer.id_checked_at
+        and age.remember_verified_customers
+        and minimum_age <= age.minimum_age
+    )
     needs_age = age.enabled and (age.when == "every_sale" or restricted) and not known
     quote = Quote(
         lines=[
@@ -391,10 +472,12 @@ async def build_cart(
                 discount=line.discount,
                 tax=line.tax,
                 total=line.net,
-                age_restricted=line.product.age_restricted,
+                age_restricted=line.age_restricted,
                 track_stock=line.product.track_stock,
                 on_hand=line.on_hand,
                 offers=line.offers,
+                modifiers=line.modifiers,
+                minimum_age=(line.product.minimum_age or age.minimum_age) if line.age_restricted else None,
             )
             for line in lines
         ],
@@ -407,7 +490,7 @@ async def build_cart(
         total=total,
         cash_total=cash_total,
         needs_age_check=needs_age,
-        minimum_age=age.minimum_age,
+        minimum_age=minimum_age,
         customer_name=_person(customer),
         rewards_on=points_on,
         points_balance=customer.points if points_on and customer else None,
@@ -492,7 +575,7 @@ async def quick_items(session: AsyncSession, user: User, token: str | None) -> l
         session,
         user.business_id,
         branch_id,
-        where=[Variant.id.in_(rank), sold_here],
+        where=[Variant.id.in_(rank), sold_here, Product.show_on_pos.is_(True)],
         order_by=[Variant.id],
         limit=len(rank),
     )
@@ -514,6 +597,7 @@ async def quick_items(session: AsyncSession, user: User, token: str | None) -> l
             Variant.sort_order == first,
             Product.id.not_in({hit.product_id for hit in best}),
             sold_here,
+            Product.show_on_pos.is_(True),
         ],
         order_by=[func.lower(Product.name), Variant.id],
         limit=QUICK_ITEMS - len(best),
@@ -544,9 +628,10 @@ def _age_on(birth: date, today: date) -> int:
     return today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
 
 
-def check_age(rules: AgeCheckSettings, data: AgeCheckIn | None, today: date) -> str:
+def check_age(rules: AgeCheckSettings, data: AgeCheckIn | None, today: date, minimum: int) -> int:
+    """The customer's age; an error when they are too young or it wasn't checked."""
     if data is None:
-        raise AppError(428, "age_check_needed", f"Check the customer's ID: {rules.minimum_age}+ only.")
+        raise AppError(428, "age_check_needed", f"Check the customer's ID: {minimum}+ only.")
     if data.method == "entered" and not rules.allow_manual_entry:
         raise AppError(422, "scan_id", "Scan the ID. Typing the date of birth is turned off.")
     birth = (
@@ -556,9 +641,10 @@ def check_age(rules: AgeCheckSettings, data: AgeCheckIn | None, today: date) -> 
         raise AppError(422, "no_birth_date", "Couldn't read a date of birth. Scan again or type it in.")
     if birth > today or birth.year < 1900:
         raise AppError(422, "no_birth_date", "That date of birth isn't right.")
-    if _age_on(birth, today) < rules.minimum_age:
-        raise AppError(422, "too_young", f"Under {rules.minimum_age}. This sale can't go ahead.")
-    return data.method
+    years = _age_on(birth, today)
+    if years < minimum:
+        raise AppError(422, "too_young", f"Under {minimum}. This sale can't go ahead.")
+    return years
 
 
 # ---------- Payments ----------
@@ -616,15 +702,18 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
     business = await session.get(Business, user.business_id)
     tz = ZoneInfo(business.timezone if business else "America/New_York")
     now = datetime.now(UTC)
-    age_check = None
+    age_check: str | None = None
     if q.needs_age_check:
-        age_check = check_age(rules.age, data.age, now.astimezone(tz).date())
-        if cart.customer is not None:
+        years = check_age(rules.age, data.age, now.astimezone(tz).date(), q.minimum_age)
+        assert data.age is not None
+        age_check = data.age.method
+        # Remembered only when old enough for everything here, not just for an 18+ item.
+        if cart.customer is not None and years >= rules.age.minimum_age:
             cart.customer.id_checked_at = now
     elif (
         cart.customer is not None
         and cart.customer.id_checked_at
-        and any(line.product.age_restricted for line in cart.lines)
+        and any(line.age_restricted for line in cart.lines)
     ):
         age_check = "known"
 
@@ -699,6 +788,9 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
                 total=line.net,
                 cost=line.variant.cost,
                 sort_order=i,
+                modifiers=[m.model_dump(mode="json") for m in line.modifiers] or None,
+                receipt_name=line.receipt_name,
+                is_revenue=line.product.is_revenue,
             )
         )
         if line.product.track_stock:
@@ -837,6 +929,9 @@ async def return_sale(
                 cost=line.cost,
                 restock=restock,
                 sort_order=i,
+                modifiers=line.modifiers,
+                receipt_name=line.receipt_name,
+                is_revenue=line.is_revenue,
             )
         )
         if restock and line.variant_id:
@@ -893,6 +988,7 @@ def receipt_shop(business: Business | None, branch: Branch, rules: ReceiptSettin
         show_cashier=rules.show_cashier,
         show_tax_breakdown=rules.show_tax_breakdown,
         show_barcode=rules.show_barcode,
+        use_alternate_names=rules.use_alternate_names,
     )
 
 
@@ -977,6 +1073,8 @@ async def get_sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sal
                 cost=line.cost if show_cost else None,
                 returned=line.returned,
                 restock=line.restock,
+                modifiers=[LineModifier.model_validate(m) for m in line.modifiers or []],
+                receipt_name=line.receipt_name,
             )
             for line in lines
         ],
@@ -1158,6 +1256,16 @@ async def cash_by_drawer(session: AsyncSession, drawer_ids: list[uuid.UUID]) -> 
     return found
 
 
+def modifier_words(added: list[LineModifier], alternate: bool = False) -> list[str]:
+    """ "Extra coal x2 ($1.00)": the price of one, when it isn't free."""
+    return [
+        ((m.receipt_name if alternate else None) or m.name)
+        + (f" x{m.quantity}" if m.quantity > 1 else "")
+        + (f" (${m.price})" if m.price else "")
+        for m in added
+    ]
+
+
 def receipt_text(sale: SaleOut) -> str:
     r = sale.receipt
     out = [r.name, r.location, *(r.address if r.show_address else [])]
@@ -1171,8 +1279,9 @@ def receipt_text(sale: SaleOut) -> str:
         out.append(f"Cashier: {sale.cashier}")
     out.append("")
     for line in sale.lines:
-        name = " ".join(filter(None, [line.product_name, line.variant_name]))
-        out.append(f"{line.quantity.normalize()} x {name}  ${line.total}")
+        name = " ".join(filter(None, [line.receipt_name or line.product_name, line.variant_name]))
+        out.append(f"{line.quantity.normalize():f} x {name}  ${line.total}")
+        out += [f"  + {words}" for words in modifier_words(line.modifiers, r.use_alternate_names)]
     out += ["", f"Subtotal  ${sale.subtotal}"]
     out += [f"{o.name}  -${o.amount}" for o in sale.offers]
     other = sale.discount - sum((o.amount for o in sale.offers), ZERO)

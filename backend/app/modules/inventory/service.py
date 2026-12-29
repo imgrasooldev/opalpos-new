@@ -4,7 +4,7 @@ Every change goes through change_stock so the level and its history row always a
 """
 
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from sqlalchemy import and_, case, func, or_, select
@@ -27,7 +27,8 @@ from app.modules.inventory.schemas import (
     StockSummary,
 )
 
-ADDS = {"received", "returned"}
+CENT = Decimal("0.01")
+ADDS = {"initial", "received", "returned"}
 REMOVES = {"damaged", "theft", "lost", "expired"}
 
 
@@ -99,6 +100,28 @@ async def change_stock(
     return movement
 
 
+async def new_cost(
+    session: AsyncSession, variant_id: uuid.UUID, quantity: Decimal, unit_cost: Decimal
+) -> None:
+    """Before stock comes in: the purchase price becomes the average of what is there and what comes."""
+    variant = await session.get(Variant, variant_id)
+    if variant is None:
+        return
+    before = Decimal(
+        await session.scalar(
+            select(func.coalesce(func.sum(StockLevel.quantity), 0)).where(
+                StockLevel.variant_id == variant_id, StockLevel.quantity > 0
+            )
+        )
+        or 0
+    )
+    if variant.cost is None or before <= 0:
+        variant.cost = unit_cost
+    else:
+        average = (before * variant.cost + quantity * unit_cost) / (before + quantity)
+        variant.cost = average.quantize(CENT, ROUND_HALF_UP)
+
+
 async def _branch(session: AsyncSession, user: User, branch_id: uuid.UUID) -> Branch:
     branch = await session.get(Branch, branch_id)
     if branch is None or branch.business_id != user.business_id:
@@ -132,6 +155,8 @@ async def adjust(session: AsyncSession, user: User, data: AdjustIn) -> AdjustRes
             raise AppError(422, "whole_numbers", f"{name} is counted in whole numbers.")
         if data.reason != "recount" and line.quantity <= 0:
             raise AppError(422, "quantity_required", f"Enter how many for {name}.")
+        if line.unit_cost is not None and data.reason not in ("initial", "received"):
+            raise AppError(422, "no_cost", "Only stock that comes in has a cost.")
     for line in data.lines:
         if data.reason == "recount":
             await change_stock(
@@ -141,11 +166,13 @@ async def adjust(session: AsyncSession, user: User, data: AdjustIn) -> AdjustRes
                 branch_id=branch.id,
                 reason="recount",
                 set_to=line.quantity,
-                note=data.note,
+                note=line.note or data.note,
                 user_id=user.id,
             )
         else:
             sign = Decimal(1) if data.reason in ADDS else Decimal(-1)
+            if line.unit_cost is not None:
+                await new_cost(session, line.variant_id, line.quantity, line.unit_cost)
             lots_in = (
                 [LotPart(line.expires_on, line.lot_code, line.quantity)]
                 if line.expires_on and data.reason == "received"
@@ -158,7 +185,7 @@ async def adjust(session: AsyncSession, user: User, data: AdjustIn) -> AdjustRes
                 branch_id=branch.id,
                 reason=data.reason,
                 change=sign * line.quantity,
-                note=data.note,
+                note=line.note or data.note,
                 user_id=user.id,
                 lots_in=lots_in,
             )
