@@ -227,7 +227,7 @@ async def test_products_variants_and_stock(client: AsyncClient) -> None:
     done = await client.post(
         f"{API}/products/bulk", json={"ids": [vape["id"]], "action": "archive"}, headers=h
     )
-    assert done.json() == {"changed": 1}
+    assert done.json() == {"changed": 1, "unpriced": 0}
     active = (await client.get(f"{API}/products", headers=h)).json()
     assert [r["name"] for r in active["items"]] == ["Zippo lighter"]
     archived = (await client.get(f"{API}/products", params={"status": "archived"}, headers=h)).json()
@@ -390,3 +390,68 @@ async def test_location_price_list(client: AsyncClient) -> None:
     # Clearing it again is fine.
     cleared = await client.patch(f"{API}/branches/{main}", json={"price_list_id": None}, headers=h)
     assert cleared.status_code == 200
+
+
+async def test_bulk_price(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    cigars = await _post(client, owner, "categories", {"name": "Cigars"})
+
+    async def add(name: str, prices: list[str], **more: Any) -> str:
+        options = {"option_names": ["Size"]} if len(prices) > 1 else {}
+        variants = [
+            {"price": p, **({"option_values": [f"S{i}"]} if options else {})} for i, p in enumerate(prices)
+        ]
+        made = await _post(client, owner, "products", {"name": name, "variants": variants, **options, **more})
+        return str(made["id"])
+
+    async def bulk(code: int = 200, **body: Any) -> Any:
+        done = await client.post(f"{API}/products/bulk", json=body, headers=h)
+        assert done.status_code == code, done.text
+        return done.json()
+
+    async def listed(status: str) -> dict[str, tuple[Decimal, Decimal]]:
+        rows = (await client.get(f"{API}/products", params={"status": status}, headers=h)).json()["items"]
+        return {r["name"]: (Decimal(r["price_min"]), Decimal(r["price_max"])) for r in rows}
+
+    hidden = {"category_id": cigars["id"], "is_active": False}
+    robusto = await add("Robusto", ["0", "0"], **hidden)
+    await add("Toro", ["0", "7.50"], **hidden)
+    await add("Old one", ["5"], **hidden)
+    lighter = await add("Lighter", ["3"])
+
+    # A product with a $0 variant is not put back on sale.
+    back = await bulk(ids=[robusto], action="activate")
+    assert back == {"changed": 0, "unpriced": 1}
+
+    # Every archived cigar: only the $0 variants get the price, and only those products go on sale.
+    match = {"status": "archived", "category_id": cigars["id"]}
+    done = await bulk(match=match, action="set_price", price="9.99", only_unpriced=True, activate=True)
+    assert done == {"changed": 2, "unpriced": 0}
+    price = Decimal("9.99")
+    assert await listed("active") == {
+        "Lighter": (Decimal(3), Decimal(3)),
+        "Robusto": (price, price),
+        "Toro": (Decimal("7.50"), price),
+    }
+    assert list(await listed("archived")) == ["Old one"]
+
+    # Without that switch every variant changes; the rest of the shop doesn't.
+    assert (await bulk(ids=[robusto, lighter], action="set_price", price="4"))["changed"] == 2
+    assert (await listed("active"))["Robusto"] == (Decimal(4), Decimal(4))
+    assert (await listed("active"))["Toro"] == (Decimal("7.50"), price)
+
+    # No price, a $0 price, nothing picked, and deleting a whole list are refused.
+    await bulk(422, ids=[lighter], action="set_price")
+    await bulk(422, ids=[lighter], action="set_price", price="0")
+    await bulk(422, action="archive")
+    await bulk(422, match=match, action="delete")
+
+    # Another shop's products are out of reach, and a cashier can't set prices.
+    cashier = await add_user(client, owner, Role.Cashier)
+    body = {"ids": [lighter], "action": "set_price", "price": "1"}
+    assert (await client.post(f"{API}/products/bulk", json=body, headers=bearer(cashier))).status_code == 403
+    other = await register(client, username="other", email="other@example.com", phone="(202) 555-0188")
+    outside = await client.post(f"{API}/products/bulk", json=body, headers=bearer(other))
+    assert outside.json() == {"changed": 0, "unpriced": 0}
+    assert (await listed("active"))["Lighter"] == (Decimal(4), Decimal(4))

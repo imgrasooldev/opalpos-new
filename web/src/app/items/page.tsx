@@ -92,6 +92,9 @@ export default function ItemsPage() {
   const [brands, setBrands] = useState<Brand[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
+  // The whole list the filters show, not only the ticked rows of this page.
+  const [everything, setEverything] = useState(false);
+  const [pricing, setPricing] = useState(false);
   const [importing, setImporting] = useState(false);
   const canView = can(me, "products.view");
   const canAdd = can(me, "products.add");
@@ -146,8 +149,13 @@ export default function ItemsPage() {
     return () => clearTimeout(timer);
   }, [typed]);
 
+  function pick(ids: string[]) {
+    setPicked(ids);
+    setEverything(false);
+  }
+
   function set<K extends keyof Filters>(key: K, value: Filters[K]) {
-    setPicked([]);
+    pick([]);
     setFilters((f) => ({
       ...f,
       [key]: value,
@@ -166,22 +174,42 @@ export default function ItemsPage() {
       });
       if (!ok) return;
     }
-    const { data, error } = await request<{ changed: number }>(
-      "POST",
-      "products/bulk",
-      {
-        ids: picked,
-        action,
-        value,
-      },
-    );
-    if (error) {
-      feedback.toast(error, "error");
-      return;
+    const problem = await send({ action, value });
+    if (problem) feedback.toast(problem, "error");
+  }
+
+  /** One change for every picked product. Returns what went wrong, if anything. */
+  async function send(body: Record<string, unknown>): Promise<string | null> {
+    const { data, error } = await request<{
+      changed: number;
+      unpriced: number;
+    }>("POST", "products/bulk", {
+      ...body,
+      ...(everything
+        ? {
+            match: {
+              search: filters.search || null,
+              category_id: filters.category_id || null,
+              brand_id: filters.brand_id || null,
+              branch_id: filters.branch_id || null,
+              status: filters.status,
+              stock: filters.stock,
+            },
+          }
+        : { ids: picked }),
+    });
+    if (!data) return error ?? "Could not save. Please try again.";
+    if (data.unpriced > 0) {
+      feedback.toast(
+        `${count(data.changed, "item")} updated. ${count(data.unpriced, "item")} still archived: set a price first.`,
+        "error",
+      );
+    } else {
+      feedback.toast(`${count(data.changed, "item")} updated`);
     }
-    feedback.toast(`${count(data?.changed ?? 0, "item")} updated`);
-    setPicked([]);
+    pick([]);
     await load();
+    return null;
   }
 
   async function exportCsv() {
@@ -200,6 +228,8 @@ export default function ItemsPage() {
 
   const rows = page?.items ?? [];
   const allPicked = rows.length > 0 && rows.every((r) => picked.includes(r.id));
+  const total = page?.total ?? 0;
+  const chosen = everything ? total : picked.length;
   const filtered =
     filters.search ||
     filters.category_id ||
@@ -263,7 +293,10 @@ export default function ItemsPage() {
               />
               <input
                 value={typed}
-                onChange={(e) => setTyped(e.target.value)}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setEverything(false);
+                }}
                 placeholder="Search by name, SKU or barcode"
                 aria-label="Search items"
                 className={`${FILTER} w-full pl-9`}
@@ -362,10 +395,21 @@ export default function ItemsPage() {
             {picked.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-semibold text-navy">
-                  {picked.length} selected
+                  {chosen.toLocaleString("en-US")} selected
                 </span>
+                {allPicked && !everything && total > rows.length && (
+                  <button
+                    onClick={() => setEverything(true)}
+                    className="font-semibold text-accent hover:underline"
+                  >
+                    Select all {total.toLocaleString("en-US")}
+                  </button>
+                )}
                 {canEdit && (
                   <>
+                    <button onClick={() => setPricing(true)} className={BULK}>
+                      Set price
+                    </button>
                     <select
                       aria-label="Move to category"
                       value=""
@@ -398,7 +442,7 @@ export default function ItemsPage() {
                     )}
                   </>
                 )}
-                {canDelete && (
+                {canDelete && !everything && (
                   <button
                     onClick={() => bulk("delete")}
                     className={`${BULK} text-rose-600`}
@@ -425,9 +469,7 @@ export default function ItemsPage() {
                         aria-label="Select all on this page"
                         checked={allPicked}
                         onChange={(e) =>
-                          setPicked(
-                            e.target.checked ? rows.map((r) => r.id) : [],
-                          )
+                          pick(e.target.checked ? rows.map((r) => r.id) : [])
                         }
                         className="h-4 w-4 accent-accent"
                       />
@@ -477,12 +519,12 @@ export default function ItemsPage() {
                         <input
                           type="checkbox"
                           aria-label={`Select ${row.name}`}
-                          checked={picked.includes(row.id)}
+                          checked={everything || picked.includes(row.id)}
                           onChange={(e) =>
-                            setPicked((list) =>
+                            pick(
                               e.target.checked
-                                ? [...list, row.id]
-                                : list.filter((id) => id !== row.id),
+                                ? [...picked, row.id]
+                                : picked.filter((id) => id !== row.id),
                             )
                           }
                           className="h-4 w-4 accent-accent"
@@ -570,6 +612,22 @@ export default function ItemsPage() {
         </Card>
       )}
 
+      {pricing && (
+        <PriceDialog
+          items={chosen}
+          someUnpriced={rows.some(
+            (r) => picked.includes(r.id) && Number(r.price_min) === 0,
+          )}
+          someArchived={
+            everything
+              ? filters.status !== "active"
+              : rows.some((r) => picked.includes(r.id) && !r.is_active)
+          }
+          onClose={() => setPricing(false)}
+          onSave={(body) => send({ action: "set_price", ...body })}
+        />
+      )}
+
       {importing && (
         <ImportDialog
           locations={locations}
@@ -611,6 +669,150 @@ function Badge({
     >
       {children}
     </span>
+  );
+}
+
+/** One price for every variant of the picked products. */
+function PriceDialog({
+  items,
+  someUnpriced,
+  someArchived,
+  onClose,
+  onSave,
+}: {
+  items: number;
+  someUnpriced: boolean;
+  someArchived: boolean;
+  onClose: () => void;
+  onSave: (body: {
+    price: string;
+    only_unpriced: boolean;
+    activate: boolean;
+  }) => Promise<string | null>;
+}) {
+  const [price, setPrice] = useState("");
+  const [onlyUnpriced, setOnlyUnpriced] = useState(someUnpriced);
+  const [activate, setActivate] = useState(someArchived);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!/^\d+(\.\d{1,2})?$/.test(price.trim()) || Number(price) <= 0) {
+      return setError("Type a price above $0, like 9.99.");
+    }
+    setBusy(true);
+    setError(null);
+    const problem = await onSave({
+      price: price.trim(),
+      only_unpriced: onlyUnpriced,
+      activate,
+    });
+    setBusy(false);
+    if (problem) return setError(problem);
+    onClose();
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Set price"
+    >
+      <div
+        className="absolute inset-0 bg-overlay backdrop-blur-sm"
+        onClick={onClose}
+      />
+      <form
+        onSubmit={save}
+        className="dialog-in relative w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl"
+      >
+        <div>
+          <h2 className="text-lg font-bold text-navy">
+            Set price for {items.toLocaleString("en-US")}{" "}
+            {items === 1 ? "item" : "items"}
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Every variant gets this price. You can change single items later.
+          </p>
+        </div>
+        <label className="block text-sm font-semibold text-navy">
+          Price
+          <span className="relative mt-1.5 block">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted">
+              $
+            </span>
+            <input
+              autoFocus
+              inputMode="decimal"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              placeholder="9.99"
+              className={`${FILTER} w-full pl-7 font-normal`}
+            />
+          </span>
+        </label>
+        <label className="flex items-start gap-3 text-sm text-navy">
+          <input
+            type="checkbox"
+            checked={onlyUnpriced}
+            onChange={(e) => setOnlyUnpriced(e.target.checked)}
+            className="mt-0.5 h-4 w-4 accent-accent"
+          />
+          <span>
+            Only where the price is $0
+            <span className="block text-xs text-muted">
+              Prices already set stay as they are.
+            </span>
+          </span>
+        </label>
+        {someArchived && (
+          <label className="flex items-start gap-3 text-sm text-navy">
+            <input
+              type="checkbox"
+              checked={activate}
+              onChange={(e) => setActivate(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-accent"
+            />
+            <span>
+              Put them on sale
+              <span className="block text-xs text-muted">
+                Archived items that get this price show on the register.
+              </span>
+            </span>
+          </label>
+        )}
+        {error && (
+          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="h-10 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Set price"}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 

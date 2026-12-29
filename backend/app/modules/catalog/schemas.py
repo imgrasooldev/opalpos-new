@@ -3,7 +3,7 @@
 import re
 import uuid
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
@@ -258,15 +258,48 @@ class ProductPage(BaseModel):
     page_size: int
 
 
+class ProductMatch(BaseModel):
+    """The filters of the product list: a bulk action then covers every product they show."""
+
+    search: str | None = Field(default=None, max_length=100)
+    category_id: uuid.UUID | None = None
+    brand_id: uuid.UUID | None = None
+    branch_id: uuid.UUID | None = None
+    status: Literal["active", "archived", "all"] = "active"
+    stock: Literal["all", "low", "out"] = "all"
+
+
 class BulkAction(BaseModel):
-    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
-    action: Literal["archive", "activate", "delete", "set_category", "set_brand", "age_on", "age_off"]
+    # Send ids, or match for everything the list shows (not for delete).
+    ids: list[uuid.UUID] = Field(default_factory=list, max_length=1000)
+    match: ProductMatch | None = None
+    action: Literal[
+        "archive", "activate", "delete", "set_category", "set_brand", "age_on", "age_off", "set_price"
+    ]
     # For set_category / set_brand; null clears it.
     value: uuid.UUID | None = None
+    # For set_price: the new price of every variant.
+    price: Money | None = None
+    # For set_price: leave prices that are already set, fill only the $0 ones.
+    only_unpriced: bool = False
+    # For set_price: also put archived products back on sale.
+    activate: bool = False
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if bool(self.ids) == (self.match is not None):
+            raise ValueError("Pick the products first")
+        if self.action == "delete" and self.match is not None:
+            raise ValueError("Pick the products to delete one page at a time")
+        if self.action == "set_price" and not self.price:
+            raise ValueError("Type a price above $0")
+        return self
 
 
 class BulkResult(BaseModel):
     changed: int
+    # Left archived because a variant has no price ($0).
+    unpriced: int = 0
 
 
 class VariantHit(BaseModel):

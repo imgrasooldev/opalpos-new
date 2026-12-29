@@ -217,7 +217,7 @@ PATCH /price-lists/{item_id} | Change a price list
 DELETE /price-lists/{item_id} | Delete a price list
 GET /products | List and filter the shop's products
 POST /products | Add a product
-POST /products/bulk | Change or delete many products at once
+POST /products/bulk | Change, price or delete many products at once
 GET /products/export | Download the products as a CSV file
 POST /products/import | Add or update many products from a CSV file
 GET /products/{product_id} | Open one product with its variants

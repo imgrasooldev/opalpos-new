@@ -187,7 +187,8 @@ async def create_product(data: ProductIn, user: Add, session: SessionDep) -> Pro
 
 @router.post("/products/bulk", response_model=BulkResult)
 async def bulk(data: BulkAction, user: Edit, session: SessionDep) -> BulkResult:
-    """Needs products.edit (and products.delete to delete)."""
+    """Needs products.edit (and products.delete to delete). Send ids, or match to cover every product the
+    list shows with those filters. Archived products with a $0 variant are not put back on sale."""
     if data.action == "delete":
         if not await can(session, user, "products.delete"):
             raise AppError(403, "forbidden", "You don't have permission to do this.")

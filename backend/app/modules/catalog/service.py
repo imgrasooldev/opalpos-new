@@ -5,10 +5,11 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import String, and_, case, cast, delete, func, or_, select, update
+from sqlalchemy import Select, String, Subquery, and_, case, cast, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.database import utcnow
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.billing.service import check_limit
@@ -599,32 +600,80 @@ async def delete_product(session: AsyncSession, user: User, product_id: uuid.UUI
     await session.commit()
 
 
+BULK_PART = 1000
+
+
 async def bulk(session: AsyncSession, user: User, data: BulkAction) -> BulkResult:
-    ids = set(data.ids)
-    owned = select(Product.id).where(Product.business_id == user.business_id, Product.id.in_(ids))
-    found = list(await session.scalars(owned))
-    if not found:
-        return BulkResult(changed=0)
-    where = Product.id.in_(found)
+    if data.match is not None:
+        query, _ = _filtered(user, **data.match.model_dump())
+        found = list(await session.scalars(query.with_only_columns(Product.id)))
+    else:
+        owned = select(Product.id).where(Product.business_id == user.business_id)
+        found = list(await session.scalars(owned.where(Product.id.in_(set(data.ids)))))
+    if data.action == "set_category" and data.value:
+        await _get(session, user, Category, data.value)
+    elif data.action == "set_brand" and data.value:
+        await _get(session, user, Brand, data.value)
+    result = BulkResult(changed=0)
+    for start in range(0, len(found), BULK_PART):
+        await _bulk_part(session, user, data, found[start : start + BULK_PART], result)
+    await session.commit()
+    return result
+
+
+async def _bulk_part(
+    session: AsyncSession, user: User, data: BulkAction, ids: list[uuid.UUID], result: BulkResult
+) -> None:
+    where = Product.id.in_(ids)
+    changed = len(ids)
     if data.action == "delete":
         await session.execute(delete(Product).where(where))
-    elif data.action in ("archive", "activate"):
-        if data.action == "activate":
-            inactive = await session.scalar(select(func.count()).where(where, Product.is_active.is_(False)))
-            await check_limit(session, user.business_id, "products", adding=inactive or 0)
-        await session.execute(update(Product).where(where).values(is_active=data.action == "activate"))
+    elif data.action == "archive":
+        await session.execute(update(Product).where(where).values(is_active=False))
+    elif data.action == "activate":
+        changed = await _activate(session, user, ids, result)
     elif data.action in ("age_on", "age_off"):
         await session.execute(update(Product).where(where).values(age_restricted=data.action == "age_on"))
     elif data.action == "set_category":
-        if data.value:
-            await _get(session, user, Category, data.value)
         await session.execute(update(Product).where(where).values(category_id=data.value))
     elif data.action == "set_brand":
-        if data.value:
-            await _get(session, user, Brand, data.value)
         await session.execute(update(Product).where(where).values(brand_id=data.value))
-    await session.commit()
-    return BulkResult(changed=len(found))
+    elif data.action == "set_price":
+        priced: ColumnElement[bool] = Variant.product_id.in_(ids)
+        if data.only_unpriced:
+            priced = and_(priced, Variant.price <= 0)
+        touched = set(await session.scalars(select(Variant.product_id).where(priced)))
+        await session.execute(update(Variant).where(priced).values(price=data.price))
+        # The product counts as changed too ("Recently changed").
+        await session.execute(update(Product).where(Product.id.in_(touched)).values(updated_at=utcnow()))
+        changed = len(touched)
+        if data.activate:
+            await _activate(session, user, list(touched), result)
+    result.changed += changed
+
+
+async def _activate(session: AsyncSession, user: User, ids: list[uuid.UUID], result: BulkResult) -> int:
+    """Back on sale, except products with a $0 variant: a cashier would give those away."""
+    free = set(
+        await session.scalars(
+            select(Variant.product_id)
+            .join(Product, Product.id == Variant.product_id)
+            .where(
+                Variant.product_id.in_(ids),
+                Variant.is_active,
+                Variant.price <= 0,
+                Product.is_active.is_(False),
+            )
+        )
+    )
+    ready = [i for i in ids if i not in free]
+    where = Product.id.in_(ready)
+    inactive = await session.scalar(select(func.count()).where(where, Product.is_active.is_(False)))
+    if inactive:
+        await check_limit(session, user.business_id, "products", adding=inactive)
+        await session.execute(update(Product).where(where).values(is_active=True))
+    result.unpriced += len(free)
+    return len(ready)
 
 
 def _stock_per_variant(business_id: uuid.UUID, branch_id: uuid.UUID | None) -> Any:
@@ -652,8 +701,7 @@ StockStatus = Literal["all", "low", "out"]
 ProductSort = Literal["name", "-name", "price", "-price", "stock", "-stock", "-updated"]
 
 
-async def list_products(
-    session: AsyncSession,
+def _filtered(
     user: User,
     *,
     search: str | None,
@@ -662,10 +710,8 @@ async def list_products(
     branch_id: uuid.UUID | None,
     status: ProductStatus,
     stock: StockStatus,
-    sort: ProductSort,
-    page: int,
-    page_size: int,
-) -> ProductPage:
+) -> tuple[Select[Any], Subquery]:
+    """The products these filters show, with each one's prices and stock."""
     per_variant = _stock_per_variant(user.business_id, branch_id)
     low_case = case(
         (and_(per_variant.c.reorder_point.is_not(None), per_variant.c.qty <= per_variant.c.reorder_point), 1),
@@ -712,6 +758,32 @@ async def list_products(
         query = query.where(Product.track_stock, per_product.c.low == 1)
     elif stock == "out":
         query = query.where(Product.track_stock, per_product.c.qty <= 0)
+    return query, per_product
+
+
+async def list_products(
+    session: AsyncSession,
+    user: User,
+    *,
+    search: str | None,
+    category_id: uuid.UUID | None,
+    brand_id: uuid.UUID | None,
+    branch_id: uuid.UUID | None,
+    status: ProductStatus,
+    stock: StockStatus,
+    sort: ProductSort,
+    page: int,
+    page_size: int,
+) -> ProductPage:
+    query, per_product = _filtered(
+        user,
+        search=search,
+        category_id=category_id,
+        brand_id=brand_id,
+        branch_id=branch_id,
+        status=status,
+        stock=stock,
+    )
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
     order: dict[str, Sequence[Any]] = {
         "name": [func.lower(Product.name)],
