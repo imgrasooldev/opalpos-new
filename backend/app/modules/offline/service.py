@@ -39,6 +39,7 @@ from app.modules.offline.schemas import (
     TaxHere,
     VariantHere,
 )
+from app.modules.offline.sync import next_receipt, receipt_prefix
 from app.modules.registers.models import Register
 from app.modules.registers.service import branch_ids_for, register_of_device
 from app.modules.sales.service import open_branch, rates_at, receipt_shop, rules_of
@@ -181,6 +182,7 @@ async def _people(session: AsyncSession, branch: Branch) -> list[PersonHere]:
 
 async def register_data(session: AsyncSession, token: str | None, version: str | None) -> RegisterDataOut:
     register, branch, business = await _device(session, token)
+    prefix = await receipt_prefix(session, register.id)
     rules = await rules_of(session, business.id)
     row = await session.get(ShopSettings, business.id)
     categories = await session.scalars(
@@ -213,7 +215,13 @@ async def register_data(session: AsyncSession, token: str | None, version: str |
     now = _hash(data.model_dump(mode="json"))
     register.last_seen_at = datetime.now(UTC)
     await session.commit()
-    return RegisterDataOut(version=now, server_time=datetime.now(UTC), data=None if now == version else data)
+    return RegisterDataOut(
+        version=now,
+        server_time=datetime.now(UTC),
+        receipt_prefix=prefix,
+        next_receipt=await next_receipt(session, register.id, prefix),
+        data=None if now == version else data,
+    )
 
 
 async def register_items(session: AsyncSession, token: str | None, ids: list[uuid.UUID]) -> ItemsOut:

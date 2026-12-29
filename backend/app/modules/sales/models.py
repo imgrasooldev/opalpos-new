@@ -6,10 +6,11 @@ document (kind "return", numbered on its own) that points at the sale it came fr
 """
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -20,7 +21,10 @@ QTY = Numeric(12, 3)
 
 class Sale(IdMixin, TimestampMixin, AdminTempMixin, Base):
     __tablename__ = "sales"
-    __table_args__ = (UniqueConstraint("business_id", "kind", "number"),)
+    __table_args__ = (
+        UniqueConstraint("business_id", "kind", "number"),
+        Index("ix_sales_register_offline", "register_id", "offline_code"),
+    )
 
     business_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
@@ -29,6 +33,11 @@ class Sale(IdMixin, TimestampMixin, AdminTempMixin, Base):
     number: Mapped[int] = mapped_column(Integer)
     # The number as printed, e.g. S-00042 (from Settings > Numbering at the time).
     code: Mapped[str] = mapped_column(String(30), index=True)
+    # Made while the internet was down: the number on the customer's receipt, when it reached us, and what
+    # the owner should look at: [{"code", "message"}]. created_at is when it was sold.
+    offline_code: Mapped[str | None] = mapped_column(String(20))
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review: Mapped[list[dict[str, str]] | None] = mapped_column(JSON)
     branch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("branches.id", ondelete="CASCADE"), index=True)
     register_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("registers.id", ondelete="SET NULL"))
     drawer_id: Mapped[uuid.UUID | None] = mapped_column(

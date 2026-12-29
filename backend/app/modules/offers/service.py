@@ -22,8 +22,10 @@ async def _now(session: AsyncSession, business_id: uuid.UUID) -> datetime:
     return datetime.now(UTC).astimezone(ZoneInfo(business.timezone if business else "America/New_York"))
 
 
-async def running(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID) -> list[Offer]:
-    """Offers on right now at a location, oldest first."""
+async def running(
+    session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID, at: datetime | None = None
+) -> list[Offer]:
+    """Offers on right now (or `at` that time) at a location, oldest first."""
     rows = await session.scalars(
         select(Offer)
         .where(Offer.business_id == business_id, Offer.is_active)
@@ -33,6 +35,8 @@ async def running(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid
     if not found:
         return []
     now = await _now(session, business_id)
+    if at is not None:
+        now = at.astimezone(now.tzinfo)
     return [o for o in found if runs_at(o, now)]
 
 

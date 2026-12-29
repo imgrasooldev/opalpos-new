@@ -313,6 +313,7 @@ PUT /timecards/{entry_id} | Correct someone's clock-in or clock-out time
 DELETE /timecards/{entry_id} | Delete a wrong time entry
 GET /register/offline | Offline: get the settings, taxes, offers, people and item list to keep on the device
 POST /register/offline/items | Offline: get the new and changed items, with their prices here
+POST /register/offline/sales | Offline: send the cash sales made while the internet was down
 POST /register/quote | Work out the total of a cart with tax and discounts; nothing is saved
 POST /register/sales | Finish the sale: take the payment and make the receipt
 GET /register/quick-items | Get the one-tap items for the selling screen

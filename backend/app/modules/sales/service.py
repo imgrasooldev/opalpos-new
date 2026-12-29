@@ -102,7 +102,7 @@ def format_code(fmt: NumberFormat, number: int, year: int) -> str:
     return f"{fmt.prefix}{middle}{str(number).zfill(fmt.digits)}"
 
 
-async def _next(session: AsyncSession, business_id: uuid.UUID, kind: str, fmt: NumberFormat) -> int:
+async def next_number(session: AsyncSession, business_id: uuid.UUID, kind: str, fmt: NumberFormat) -> int:
     current = await session.scalar(
         select(func.max(Sale.number)).where(Sale.business_id == business_id, Sale.kind == kind)
     )
@@ -211,13 +211,13 @@ class Cart:
 
 
 async def _give_offers(
-    session: AsyncSession, branch: Branch, customer: Customer | None, lines: list[Priced]
+    session: AsyncSession, branch: Branch, customer: Customer | None, lines: list[Priced], at: datetime | None
 ) -> list[tuple[Offer, Decimal]]:
     """Take the shop's automatic discounts off the lines. Not on a line the cashier discounted by hand,
     nor for customers with their own price list (wholesale, staff)."""
     if customer is not None and customer.price_list_id:
         return []
-    offers = await offer_service.running(session, branch.business_id, branch.id)
+    offers = await offer_service.running(session, branch.business_id, branch.id, at)
     if not offers:
         return []
     covers = await offer_service.covers(session, branch.business_id, offers)
@@ -245,7 +245,15 @@ async def _give_offers(
     return [(offers[place], amount) for place, amount in sorted(given.items())]
 
 
-async def build_cart(session: AsyncSession, user: User, branch: Branch, data: CartIn, rules: Rules) -> Cart:
+async def build_cart(
+    session: AsyncSession,
+    user: User,
+    branch: Branch,
+    data: CartIn,
+    rules: Rules,
+    at: datetime | None = None,
+) -> Cart:
+    """`at`: offers as they were at that time (a sale made offline); None = now."""
     customer = None
     if data.customer_id:
         customer = await session.get(Customer, data.customer_id)
@@ -321,7 +329,7 @@ async def build_cart(session: AsyncSession, user: User, branch: Branch, data: Ca
         discounted = discounted or line.discount > 0
         lines.append(line)
 
-    offers = await _give_offers(session, branch, customer, lines)
+    offers = await _give_offers(session, branch, customer, lines, at)
 
     # A discount on the whole cart is shared over the lines by what each costs.
     base = sum((line.net for line in lines), ZERO)
@@ -638,7 +646,7 @@ async def checkout(session: AsyncSession, user: User, token: str | None, data: C
     drawer = await _open_drawer(session, register) if any(p.method == "cash" for p in payments) else None
 
     fmt = rules.numbering.sale
-    number = await _next(session, user.business_id, "sale", fmt)
+    number = await next_number(session, user.business_id, "sale", fmt)
     sale = Sale(
         business_id=user.business_id,
         kind="sale",
@@ -770,7 +778,7 @@ async def return_sale(
     business = await session.get(Business, user.business_id)
     year = datetime.now(ZoneInfo(business.timezone if business else "America/New_York")).year
     fmt = rules.numbering.refund
-    number = await _next(session, user.business_id, "return", fmt)
+    number = await next_number(session, user.business_id, "return", fmt)
     ret = Sale(
         business_id=user.business_id,
         kind="return",
@@ -922,6 +930,8 @@ async def get_sale(session: AsyncSession, user: User, sale_id: uuid.UUID) -> Sal
         id=sale.id,
         kind=sale.kind,
         code=sale.code,
+        offline_code=sale.offline_code,
+        review=sale.review or [] if await can(session, user, "sales.view") else [],
         created_at=_utc(sale.created_at),
         branch_id=sale.branch_id,
         branch_name=branch.name,
@@ -1036,7 +1046,13 @@ async def list_sales(
                 func.lower(Customer.email).like(text),
             ),
         )
-        query = query.where(or_(func.lower(Sale.code).like(text), Sale.customer_id.in_(matches)))
+        query = query.where(
+            or_(
+                func.lower(Sale.code).like(text),
+                func.lower(Sale.offline_code).like(text),
+                Sale.customer_id.in_(matches),
+            )
+        )
 
     sub = query.subquery()
     total, count_sales, net = (
@@ -1101,6 +1117,7 @@ async def list_sales(
                 id=s.id,
                 kind=s.kind,
                 code=s.code,
+                offline_code=s.offline_code,
                 created_at=_utc(s.created_at),
                 branch_name=branches.get(s.branch_id, ""),
                 cashier=people.get(s.user_id) if s.user_id else None,

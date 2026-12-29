@@ -175,6 +175,9 @@ class SaleOut(BaseModel):
     id: uuid.UUID
     kind: str
     code: str
+    # Sold while the internet was down: the number printed on the receipt, and what the owner should look at.
+    offline_code: str | None = None
+    review: list[dict[str, str]] = Field(default_factory=list)
     created_at: datetime
     branch_id: uuid.UUID
     branch_name: str
@@ -211,6 +214,7 @@ class SaleRow(BaseModel):
     id: uuid.UUID
     kind: str
     code: str
+    offline_code: str | None = None
     created_at: datetime
     branch_name: str
     cashier: str | None

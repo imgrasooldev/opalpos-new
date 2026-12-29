@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, UniqueConstraint, false
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -19,7 +19,10 @@ MONEY = Numeric(12, 2)
 
 class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     __tablename__ = "registers"
-    __table_args__ = (UniqueConstraint("business_id", "name", name="uq_registers_name"),)
+    __table_args__ = (
+        UniqueConstraint("business_id", "name", name="uq_registers_name"),
+        Index("uq_registers_offline_no", "business_id", "offline_no", unique=True),
+    )
 
     business_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
@@ -43,6 +46,8 @@ class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # The web app build the device has loaded (git commit), and its browser ("Chrome on Windows").
     app_version: Mapped[str | None] = mapped_column(String(40))
     browser: Mapped[str | None] = mapped_column(String(60))
+    # Its own receipt numbers while the internet is down: 2 = "C2-000017" (see app.modules.offline.sync).
+    offline_no: Mapped[int | None]
     # Receipt printer that opens the cash drawer: {"kind", "address", "secure"} (schemas.Printer).
     printer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     is_active: Mapped[bool] = mapped_column(default=True)
