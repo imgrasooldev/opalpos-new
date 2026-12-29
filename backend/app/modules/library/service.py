@@ -1,5 +1,6 @@
 """The product library: admins fill it, shops copy from it."""
 
+import asyncio
 import csv
 import io
 import uuid
@@ -7,7 +8,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import Select, distinct, func, or_, select
+from sqlalchemy import Select, distinct, func, insert, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.csvsafe import uncell
@@ -18,7 +19,7 @@ from app.modules.billing.service import check_limit
 from app.modules.catalog import service as catalog
 from app.modules.catalog.models import Brand, Category, Product, Unit, Variant
 from app.modules.catalog.schemas import ImportResult, ProductIn, VariantIn
-from app.modules.catalog.transfer import MAX_ERRORS, MAX_ROWS, NameLookup, read_flag, read_money
+from app.modules.catalog.transfer import MAX_ERRORS, NameLookup, read_flag, read_money
 from app.modules.library.models import LibraryProduct, LibraryVariant
 from app.modules.library.schemas import (
     Added,
@@ -30,6 +31,10 @@ from app.modules.library.schemas import (
     LibraryVariantIn,
     LibraryVariantOut,
 )
+
+# More than a shop's own file: one distributor list can fill the whole library.
+MAX_ROWS = 20_000
+BATCH = 500
 
 
 async def _variants(session: AsyncSession, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[LibraryVariant]]:
@@ -195,17 +200,8 @@ async def save_product(
         taken = await session.scalar(clash.limit(1))
         if taken:
             raise AppError(409, "barcode_taken", f"Barcode {taken} is already on another library product.")
-    product.name = data.name
-    product.description = data.description or None
-    product.category = data.category or None
-    product.brand = data.brand or None
-    product.unit = data.unit or None
-    product.image = data.image
-    product.thumbnail = data.thumbnail if data.image else None
-    product.option_names = list(data.option_names)
-    product.age_restricted = data.age_restricted
-    product.track_stock = data.track_stock
-    product.is_active = data.is_active
+    for field, value in _product_values(data).items():
+        setattr(product, field, value)
     session.add(product)
     await session.flush()
     old = {
@@ -221,9 +217,8 @@ async def save_product(
     await session.flush()
     for position, item in enumerate(data.variants):
         row = old.get(tuple(x.lower() for x in item.option_values)) or LibraryVariant(product_id=product.id)
-        row.option_values = list(item.option_values)
-        row.sku, row.barcode = item.sku, item.barcode
-        row.price, row.volume_ml = item.price, item.volume_ml
+        for field, value in _variant_values(item).items():
+            setattr(row, field, value)
         row.sort_order = position
         session.add(row)
     await session.flush()
@@ -251,45 +246,139 @@ async def import_csv(session: AsyncSession, text: str) -> ImportResult:
     if not rows:
         raise AppError(422, "bad_file", "The file has no items.")
     if len(rows) > MAX_ROWS:
-        raise AppError(422, "too_many_rows", f"Import up to {MAX_ROWS} rows at a time.")
+        raise AppError(422, "too_many_rows", f"Import up to {MAX_ROWS:,} rows at a time.")
 
-    known = {p.name.lower(): p for p in await session.scalars(select(LibraryProduct))}
+    known = {
+        name.lower(): key
+        for key, name in await session.execute(select(LibraryProduct.id, LibraryProduct.name))
+    }
     groups: dict[str, list[tuple[int, dict[str, str]]]] = {}
-    errors: list[str] = []
+    errors: list[tuple[int, str]] = []
     for number, row in enumerate(rows, start=2):
         if row.get("Item name"):
             groups.setdefault(row["Item name"].lower(), []).append((number, row))
         else:
-            errors.append(f"Row {number}: Item name is empty")
-    created = updated = 0
-    for key, lines in groups.items():
-        line, first = lines[0]
-        old = known.get(key)
-        try:
-            data = _from_rows([row for _, row in lines], old)
-            if old is not None:
-                present = {tuple(x.lower() for x in v.option_values) for v in data.variants}
-                if old.option_names and [n.lower() for n in old.option_names] != [
-                    n.lower() for n in data.option_names
-                ]:
-                    raise ValueError(f"{old.name} has the options {', '.join(old.option_names)}")
-                if old.option_names:
-                    for v in (await _variants(session, [old.id])).get(old.id, []):
-                        if tuple(x.lower() for x in v.option_values) not in present:
-                            data.variants.append(_keep(v))
-            async with session.begin_nested():
-                await save_product(session, data, old.id if old else None)
-            if old is None:
-                created += 1
-            else:
+            errors.append((number, "Item name is empty"))
+    fresh: list[tuple[int, LibraryProductIn]] = []
+    updated = 0
+    names = list(groups)
+    for start in range(0, len(names), BATCH):
+        part = names[start : start + BATCH]
+        ids = [known[key] for key in part if key in known]
+        olds = {
+            p.id: p for p in await session.scalars(select(LibraryProduct).where(LibraryProduct.id.in_(ids)))
+        }
+        kept = await _variants(session, ids)
+        for key in part:
+            line = groups[key][0][0]
+            old = olds.get(known[key]) if key in known else None
+            try:
+                data = _from_rows([row for _, row in groups[key]], old)
+                if old is None:
+                    fresh.append((line, data))
+                    continue
+                _merge(data, old, kept.get(old.id, []))
+                if not _same(data, old, kept.get(old.id, [])):
+                    async with session.begin_nested():
+                        await save_product(session, data, old.id)
                 updated += 1
-        except ValidationError as exc:
-            errors.append(f"Row {line}: {str(exc.errors()[0]['msg']).removeprefix('Value error, ')}")
-        except AppError as exc:
-            errors.append(f"Row {line}: {exc.message}")
-        except ValueError as exc:
-            errors.append(f"Row {line}: {exc}")
-    return ImportResult(created=created, updated=updated, errors=errors[:MAX_ERRORS])
+            except ValidationError as exc:
+                errors.append((line, str(exc.errors()[0]["msg"]).removeprefix("Value error, ")))
+            except AppError as exc:
+                errors.append((line, exc.message))
+            except ValueError as exc:
+                errors.append((line, str(exc)))
+        await asyncio.sleep(0)  # let the tills' requests through between the parts
+    created = await _add_new(session, fresh, errors)
+    errors.sort()
+    return ImportResult(
+        created=created, updated=updated, errors=[f"Row {n}: {text}" for n, text in errors[:MAX_ERRORS]]
+    )
+
+
+async def _add_new(
+    session: AsyncSession, fresh: list[tuple[int, LibraryProductIn]], errors: list[tuple[int, str]]
+) -> int:
+    """Many new products with few statements. One with a barcode already in use is skipped and named."""
+    created = 0
+    used: set[str] = set()
+    for start in range(0, len(fresh), BATCH):
+        part = fresh[start : start + BATCH]
+        codes = [v.barcode for _, data in part for v in data.variants if v.barcode]
+        for i in range(0, len(codes), BATCH):
+            used.update(
+                code
+                for code in await session.scalars(
+                    select(LibraryVariant.barcode).where(LibraryVariant.barcode.in_(codes[i : i + BATCH]))
+                )
+                if code
+            )
+        products: list[dict[str, Any]] = []
+        variants: list[dict[str, Any]] = []
+        for line, data in part:
+            own = [v.barcode for v in data.variants if v.barcode]
+            taken = next((code for code in own if code in used), None)
+            if taken:
+                errors.append((line, f"Barcode {taken} is already on another library product."))
+                continue
+            used.update(own)
+            product_id = uuid.uuid7()
+            products.append({"id": product_id, **_product_values(data)})
+            variants += [
+                {"product_id": product_id, "sort_order": position, **_variant_values(v)}
+                for position, v in enumerate(data.variants)
+            ]
+        if products:
+            await session.execute(insert(LibraryProduct), products)
+            await session.execute(insert(LibraryVariant), variants)
+        created += len(products)
+        await asyncio.sleep(0)
+    return created
+
+
+def _product_values(data: LibraryProductIn) -> dict[str, Any]:
+    return {
+        "name": data.name,
+        "description": data.description or None,
+        "category": data.category or None,
+        "brand": data.brand or None,
+        "unit": data.unit or None,
+        "image": data.image,
+        "thumbnail": data.thumbnail if data.image else None,
+        "option_names": list(data.option_names),
+        "age_restricted": data.age_restricted,
+        "track_stock": data.track_stock,
+        "is_active": data.is_active,
+    }
+
+
+def _variant_values(data: LibraryVariantIn) -> dict[str, Any]:
+    return {
+        "option_values": list(data.option_values),
+        "sku": data.sku,
+        "barcode": data.barcode,
+        "price": data.price,
+        "volume_ml": data.volume_ml,
+    }
+
+
+def _merge(data: LibraryProductIn, old: LibraryProduct, variants: list[LibraryVariant]) -> None:
+    """Variants the file doesn't name stay."""
+    if not old.option_names:
+        return
+    if [n.lower() for n in old.option_names] != [n.lower() for n in data.option_names]:
+        raise ValueError(f"{old.name} has the options {', '.join(old.option_names)}")
+    present = {tuple(x.lower() for x in v.option_values) for v in data.variants}
+    for v in variants:
+        if tuple(x.lower() for x in v.option_values) not in present:
+            data.variants.append(_keep(v))
+
+
+def _same(data: LibraryProductIn, old: LibraryProduct, variants: list[LibraryVariant]) -> bool:
+    """Nothing to save: sending the same file twice is quick."""
+    return all(getattr(old, name) == value for name, value in _product_values(data).items()) and [
+        _variant_values(v) for v in data.variants
+    ] == [_variant_values(_keep(v)) for v in variants]
 
 
 def _keep(variant: LibraryVariant) -> LibraryVariantIn:

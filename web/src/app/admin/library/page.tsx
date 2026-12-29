@@ -418,7 +418,7 @@ function ImportFile({
                 {file ? file.name : "Choose an Excel or CSV file"}
               </span>
               <span className="mt-1 block text-xs text-muted">
-                Up to 5,000 rows at a time
+                Up to 20,000 rows at a time
               </span>
             </label>
           </>
