@@ -303,8 +303,9 @@ export default function ItemsPage() {
         <NoAccess what="items" />
       ) : (
         <Card flush>
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-6 py-4">
-            <label className="relative min-w-[220px] flex-1">
+          {/* One line on a wide screen: a long brand name must not widen its list. */}
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-6 py-4 xl:flex-nowrap [&>select]:max-w-48 [&>select]:truncate xl:[&>select]:w-0 xl:[&>select]:min-w-0 xl:[&>select]:flex-1">
+            <label className="relative min-w-[220px] flex-1 xl:min-w-[180px] xl:flex-[2]">
               <Icon
                 name="search"
                 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
