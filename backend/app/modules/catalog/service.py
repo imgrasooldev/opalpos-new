@@ -710,7 +710,7 @@ def _filtered(
     branch_id: uuid.UUID | None,
     status: ProductStatus,
     stock: StockStatus,
-) -> tuple[Select[Any], Subquery]:
+) -> tuple[Select[*tuple[Any, ...]], Subquery]:
     """The products these filters show, with each one's prices and stock."""
     per_variant = _stock_per_variant(user.business_id, branch_id)
     low_case = case(
