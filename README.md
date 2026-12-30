@@ -397,7 +397,8 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
 - **Adding an item** is one page and one Save: name, single or with variations, prices and the quantity at each
   location (with more than three, one location at a time). Several names typed in one row ("Mango, Mint, Grape") make a
-  row each. Rack, unit, supplier, taxes and the rest wait under "More details". Stock that comes in later:
+  row each. Cartons, unit, supplier, rack, taxes and the rest are tabs under "More details", one open at
+  a time; long lists scroll inside their own box. Stock that comes in later:
   `/items/{id}/stock` (quantity, unit cost, note); unit cost follows the purchase order rule, the average with what was
   on hand.
 - **Age check** on the item covers all its variants; `product_variants.age_restricted` asks for only that one. A

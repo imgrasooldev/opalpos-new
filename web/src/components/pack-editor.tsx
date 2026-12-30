@@ -105,7 +105,7 @@ export function PackEditor({
           </button>
         </div>
       )}
-      <div className="divide-y divide-slate-100">
+      <div className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto">
         {rows.map((row) => {
           const set = (key: string, part: Partial<DraftPack>) =>
             onChange(
