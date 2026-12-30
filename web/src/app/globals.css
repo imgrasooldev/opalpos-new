@@ -398,3 +398,35 @@ html:has([aria-modal="true"]) {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* A long form with small fields, so most of it is on the screen at once (add product).
+   Phones keep the normal size, for fingers. */
+@media (min-width: 640px) {
+  .dense > section > .p-6 {
+    padding-block: 1rem;
+  }
+  .dense :is(.h-11, .h-9) {
+    height: 2rem;
+  }
+  .dense .w-11 {
+    width: 2rem;
+  }
+  .dense :is(input, select, textarea) {
+    font-size: 0.8125rem;
+  }
+  .dense :is(.rounded-xl) {
+    border-radius: 0.5rem;
+  }
+  .dense .mt-1\.5 {
+    margin-top: 0.125rem;
+  }
+  .dense label > .text-xs.font-semibold {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dense td {
+    padding-block: 0.25rem;
+  }
+}

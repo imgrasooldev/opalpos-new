@@ -111,6 +111,7 @@ export function AppShell({
   search,
   navLoading = false,
   compact = false,
+  slim = false,
   children,
 }: {
   badge?: string;
@@ -135,6 +136,8 @@ export function AppShell({
   /** A working screen (Sell): a slim title bar, no footer, and on large screens the page fills the
    * window and only its own parts scroll. */
   compact?: boolean;
+  /** A low title, for a page with a long form. */
+  slim?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -346,11 +349,11 @@ export function AppShell({
             {actions}
           </div>
         ) : (
-          <div className="relative border-b border-slate-100 bg-sidebar px-4 pb-28 pt-8 sm:px-8">
+          <div className={`relative border-b border-slate-100 bg-sidebar px-4 sm:px-8 ${slim ? "pb-24 pt-3" : "pb-28 pt-8"}`}>
             <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-xs font-medium text-muted">{breadcrumb.join("  /  ")}</p>
-                <h1 className="mt-2 text-2xl font-bold text-navy sm:text-3xl">{title}</h1>
+                <h1 className={`font-bold text-navy ${slim ? "text-xl" : "mt-2 text-2xl sm:text-3xl"}`}>{title}</h1>
                 {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
               </div>
               {actions}

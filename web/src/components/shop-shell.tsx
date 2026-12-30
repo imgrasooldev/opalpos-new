@@ -514,6 +514,7 @@ export function ShopShell({
   breadcrumb,
   actions,
   compact,
+  slim,
   children,
 }: {
   shop: Shop;
@@ -524,6 +525,8 @@ export function ShopShell({
   actions?: ReactNode;
   /** The register screen: slim title bar, and nothing that gets between the cashier and the sale. */
   compact?: boolean;
+  /** A low title, for a page with a long form. */
+  slim?: boolean;
   children: ReactNode;
 }) {
   const { me } = shop;
@@ -548,6 +551,7 @@ export function ShopShell({
       breadcrumb={breadcrumb}
       actions={actions}
       compact={compact}
+      slim={slim}
       search={
         <GlobalSearch
           pages={searchPages(me)}
