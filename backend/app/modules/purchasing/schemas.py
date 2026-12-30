@@ -60,7 +60,9 @@ class SupplierOut(BaseModel):
 class OrderPack(BaseModel):
     """What it is bought in, e.g. a carton of 10 for 95.00."""
 
+    # e.g. "Carton".
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] = "Pack"
+    # How many single units it holds.
     units: int = Field(ge=2, le=100_000)
     cost: Money  # of one pack
 
@@ -98,11 +100,13 @@ class OrderEdit(BaseModel):
 
 class ReceiveLine(BaseModel):
     variant_id: uuid.UUID
+    # How many came, always in single units.
     received: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
     unit_cost: Money | None = None  # the invoice price, if it differs from the order
     pack_cost: Money | None = None  # the same for one pack, on a line bought in packs
-    # The batch's expiry date (and code), for items that expire.
+    # The batch's expiry date, for items that expire.
     expires_on: date | None = None
+    # The batch's code, as printed on it.
     lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
 
 
@@ -177,7 +181,7 @@ class Forecast(ItemLine):
     per_day: Decimal  # days with none left aren't counted
     days_left: Decimal | None  # how long what is on hand lasts; null = none sold lately
     low: bool  # at or below its reorder point
-    suggested: Decimal
+    suggested: Decimal  # how many to order, in single units; round it up to whole packs yourself
     unit_cost: Decimal | None
     supplier_id: uuid.UUID | None = None
     supplier_code: str | None = None

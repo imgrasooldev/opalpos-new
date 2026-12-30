@@ -14,7 +14,24 @@ from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
+from app.core.api_fields import describe_fields
 from app.core.api_purposes import GROUPS, purpose_of
+
+# The top of the Swagger page.
+INTRO = """Every JSON answer has one shape.
+
+- Good: `{"success": true, "data": ...}`. A list with pages also has `"meta"` (total, page, page_size, pages).
+- Bad: `{"success": false, "error": {"code": ..., "message": ..., "details": [...]}}`. Go by `code`; show `message`.
+
+Files (CSV, zip, images) and 204 answers have no JSON body.
+
+**Cartons and more barcodes.** Stock, prices and sales are always in single units. An item's `packs` say how
+many of it a carton holds; a pack of 1 is just another barcode of the same item. When a scan finds an item by
+such a barcode, `GET /variants` fills in `pack`: add `pack.units` of the item instead of 1.
+
+**A field left out is not the same as null.** When changing something, "left out = as it is" means don't send
+the field at all.
+"""
 
 
 def is_page(content: object) -> bool:
@@ -109,8 +126,9 @@ def install_openapi(app: FastAPI) -> None:
     def openapi() -> dict[str, Any]:
         if app.openapi_schema:
             return app.openapi_schema
-        spec = get_openapi(title=app.title, version=app.version, description=__doc__, routes=app.routes)
+        spec = get_openapi(title=app.title, version=app.version, description=INTRO, routes=app.routes)
         schemas = spec["components"]["schemas"]
+        describe_fields(schemas)
         spec["tags"] = [{"name": name, "description": text} for name, text in GROUPS.items()]
         for address, path in spec["paths"].items():
             for method, operation in path.items():

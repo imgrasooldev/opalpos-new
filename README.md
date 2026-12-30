@@ -62,6 +62,8 @@ HTTPS certificates. `app.opalpossystems.com` â†’ web, `api.opalpossystems.com` â
 
 ## API so far
 
+In the Swagger page, the line next to an API comes from `app/core/api_purposes.py` and what a field means from the comment next to it in its schema class (`app/core/api_fields.py`); start a comment with "Internal:" to keep it out of the page.
+
 Every JSON answer has one shape (`app/core/responses.py`, `app/core/errors.py`; also in the Swagger page):
 
 ```json

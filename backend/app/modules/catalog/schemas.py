@@ -242,6 +242,7 @@ class PackIn(BaseModel):
 
     # e.g. "Carton". Left out = "Pack of 10".
     name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)] | None = None
+    # How many single units it holds. 1 = just another barcode, which is then needed.
     units: int = Field(default=1, ge=1, le=100_000)
     # Letters, numbers, dot, dash, slash or underscore. A pack can go without.
     barcode: str | None = Field(default=None, max_length=40)
@@ -272,6 +273,7 @@ class PackOut(BaseModel):
 class VariantIn(BaseModel):
     # Leave out for a new variant; an existing variant keeps its id, stock and history.
     id: uuid.UUID | None = None
+    # One for each of the item's option_names, in the same order, e.g. ["Mint", "50 ml"].
     option_values: list[OptionValue] = Field(default_factory=list, max_length=3)
     sku: str | None = Field(default=None, max_length=40)
     barcode: str | None = Field(default=None, max_length=40)
@@ -283,11 +285,11 @@ class VariantIn(BaseModel):
     is_active: bool = True
     # Off = can't be sold for now. Left out = as it is.
     available: bool = True
-    # These too, left out = as they are.
-    # Needs an ID check, also when the item as a whole doesn't.
+    # Needs an ID check, also when the item as a whole doesn't. Left out = as it is.
     age_restricted: bool = False
-    # Its own picture as data: URLs, up to 320 px and 96 px; null = the item's picture.
+    # Its own picture as a data: URL, up to 320 px; null = the item's picture. Left out = as it is.
     image: Annotated[str, StringConstraints(max_length=VARIANT_IMAGE_CHARS)] | None = None
+    # The same picture, up to 96 px. Send it together with `image`.
     thumbnail: Annotated[str, StringConstraints(max_length=THUMB_CHARS)] | None = None
     # Where it sits at each location (location id -> e.g. "A2 / 1 / 3" for rack, row and position).
     shelves: dict[uuid.UUID, Shelf] = Field(default_factory=dict, max_length=200)
@@ -295,7 +297,7 @@ class VariantIn(BaseModel):
     stock: dict[uuid.UUID, Quantity] = Field(default_factory=dict, max_length=200)
     # Price on each price list (price list id -> price). Missing = the normal price.
     prices: dict[uuid.UUID, Money] = Field(default_factory=dict, max_length=200)
-    # Cartons and other barcodes. Left out = as they are.
+    # Cartons and other barcodes: the whole list. Left out = as they are; [] = none.
     packs: list[PackIn] = Field(default_factory=list, max_length=30)
 
     @field_validator("sku", "barcode")
@@ -320,22 +322,27 @@ class ProductIn(BaseModel):
     unit_id: uuid.UUID | None = None
     image: str | None = None
     thumbnail: str | None = None
+    # What its variants differ in, e.g. ["Flavor", "Size"]. [] = one variant, no options.
     option_names: list[OptionValue] = Field(default_factory=list, max_length=3)
+    # The whole item needs an ID check. Off = only the variants that say so themselves.
     age_restricted: bool = True
+    # Off = its stock is not counted.
     track_stock: bool = True
     # None = every tax the shop charges; [] = no tax.
     tax_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
+    # Off = sold only at the locations in branch_ids.
     all_locations: bool = True
     branch_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
     # Left out = keep the current supplier.
     supplier_id: uuid.UUID | None = None
     is_active: bool = True
-    # The rest: left out = as it is.
-    # On receipts instead of the name, when the shop turned that on.
+    # On receipts instead of the name, when the shop turned that on. Left out = as it is, like the
+    # ones after it down to modifier_group_ids.
     alternate_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None = None
     color: Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")] | None = None
     # variable: the cashier types it. per_unit: by weight or measure (needs a unit with decimals).
     price_type: PriceType = "fixed"
+    # Off = not among the buttons.
     show_on_pos: bool = True
     # Off = sold for someone else, not in the sales figures.
     is_revenue: bool = True

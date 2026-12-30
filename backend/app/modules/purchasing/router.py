@@ -101,6 +101,8 @@ async def reorder(data: ReorderRequest, user: Order, session: SessionDep) -> Reo
 
 @router.post("/purchase-orders", response_model=OrderOut, status_code=201)
 async def create_order(data: OrderIn, user: Order, session: SessionDep) -> OrderOut:
+    """A draft: stock changes when it is received. For a line bought by the carton send `pack` with the
+    carton's cost, and `quantity` in single units (3 cartons of 10 = 30)."""
     return await service.create_order(session, user, data)
 
 
@@ -121,7 +123,8 @@ async def mark_ordered(order_id: uuid.UUID, user: Order, session: SessionDep) ->
 
 @router.post("/purchase-orders/{order_id}/receive", response_model=OrderOut)
 async def receive(order_id: uuid.UUID, data: OrderReceive, user: Receive, session: SessionDep) -> OrderOut:
-    """Add what arrived to stock at the delivery location."""
+    """Add what arrived to stock at the delivery location. Quantities are in single units, also on a line
+    bought by the carton; a different invoice price then goes in `pack_cost`."""
     return await service.receive(session, user, order_id, data)
 
 

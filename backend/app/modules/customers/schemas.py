@@ -219,7 +219,7 @@ class SignupInfo(BaseModel):
 class SignupIn(_Person):
     first_name: str = Field(min_length=1, max_length=80)
     birthday: date
-    # Left empty by people; bots fill it in.
+    # Internal: left empty by people; bots fill it in.
     website: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")

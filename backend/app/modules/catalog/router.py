@@ -378,6 +378,10 @@ async def find_variants(
 ) -> list[VariantHit]:
     """Exact barcode or SKU first (a scan), then names containing every word.
 
+    A scanned carton, or another barcode of the item, finds the item with `pack` filled in: add
+    `pack.units` of it instead of 1. An empty list = no item on sale has it: offer to add the item
+    with POST /products (409 barcode_taken = an archived item has this barcode).
+
     `on_pos=true` leaves out items that are not shown on the POS."""
     return await service.find_variants(
         session, user, search=search, branch_id=branch_id, limit=limit, on_pos=on_pos
