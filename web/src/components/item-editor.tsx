@@ -863,23 +863,28 @@ export function ItemEditor({ productId }: { productId: string | null }) {
     </>
   );
 
-  const taxPicker = draft && lists && draft.tax_mode === "some" && (
-    <div className="mt-3 border-t border-slate-100 pt-3">
-      <p className="mb-1.5 text-xs font-semibold text-muted">Taxes it gets</p>
-      <Chips
-        items={lists.taxes.map((t) => [t.id, t.name])}
-        picked={draft.tax_ids}
-        onChange={(tax_ids) => patch({ tax_ids })}
-        empty={
-          <>
-            No taxes yet.{" "}
-            <Link href="/settings/taxes" className="font-semibold text-accent">
-              Add taxes
-            </Link>
-          </>
-        }
-      />
-    </div>
+  const taxPicker = draft && lists && (
+    <Reveal open={draft.tax_mode === "some"}>
+      <div className="mt-3 border-t border-slate-100 pt-3">
+        <p className="mb-1.5 text-xs font-semibold text-muted">Taxes it gets</p>
+        <Chips
+          items={lists.taxes.map((t) => [t.id, t.name])}
+          picked={draft.tax_ids}
+          onChange={(tax_ids) => patch({ tax_ids })}
+          empty={
+            <>
+              No taxes yet.{" "}
+              <Link
+                href="/settings/taxes"
+                className="font-semibold text-accent"
+              >
+                Add taxes
+              </Link>
+            </>
+          }
+        />
+      </div>
+    </Reveal>
   );
 
   const alternateName = draft && (
@@ -980,7 +985,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
             )}
 
             <div className="@container">
-              <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_15.5rem]">
+              <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_15.5rem] lg:grid-rows-[auto_auto_1fr]">
                 <Box title="Basic details" className="h-full">
                   <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-4">
                     <div className="col-span-2">
@@ -1292,7 +1297,8 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                     packs={packEditor}
                     stock={
                       <StockTable
-                        places={places}
+                        locations={lists.locations}
+                        sold={places}
                         variant={draft.variants[0]}
                         decimals={Boolean(unit?.allow_decimal)}
                         shelves={draft.shelves}
@@ -1365,7 +1371,16 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         label="Sold at every location"
                         note="Also locations you add later."
                         checked={draft.all_locations}
-                        onChange={(all_locations) => patch({ all_locations })}
+                        onChange={(all_locations) =>
+                          patch({
+                            all_locations,
+                            // Starts with all of them: tap the ones that don't sell it.
+                            branch_ids:
+                              all_locations || draft.branch_ids.length
+                                ? draft.branch_ids
+                                : lists.locations.map((l) => l.id),
+                          })
+                        }
                       />
                       <Switch
                         label="Show on POS"
@@ -1383,22 +1398,26 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                           }
                         />
                       )}
-                      {draft.track_stock && (
+                      <div>
+                        <Reveal open={draft.track_stock}>
+                          <div className="pb-2.5">
+                            <Switch
+                              label="Unavailable when out of stock"
+                              note="Can't be sold at a location while none are left there. Off = the cashier is only warned."
+                              checked={draft.auto_availability}
+                              onChange={(auto_availability) =>
+                                patch({ auto_availability })
+                              }
+                            />
+                          </div>
+                        </Reveal>
                         <Switch
-                          label="Unavailable when out of stock"
-                          note="Can't be sold at a location while none are left there. Off = the cashier is only warned."
-                          checked={draft.auto_availability}
-                          onChange={(auto_availability) =>
-                            patch({ auto_availability })
-                          }
+                          label="Counts as revenue"
+                          note="Off for money that isn't yours, e.g. gift cards or donations: kept out of net sales."
+                          checked={draft.is_revenue}
+                          onChange={(is_revenue) => patch({ is_revenue })}
                         />
-                      )}
-                      <Switch
-                        label="Counts as revenue"
-                        note="Off for money that isn't yours, e.g. gift cards or donations: kept out of net sales."
-                        checked={draft.is_revenue}
-                        onChange={(is_revenue) => patch({ is_revenue })}
-                      />
+                      </div>
                       <div className="flex items-center gap-2">
                         <Switch
                           label="Own POS button colour"
@@ -1429,7 +1448,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         />
                       )}
                     </div>
-                    {!draft.all_locations && (
+                    <Reveal open={!draft.all_locations}>
                       <div className="mt-3 border-t border-slate-100 pt-3">
                         <p className="mb-1.5 text-xs font-semibold text-muted">
                           Sold at
@@ -1441,7 +1460,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                           empty="No locations."
                         />
                       </div>
-                    )}
+                    </Reveal>
                   </Box>
                   {!variableItem && <Box>{alternateName}</Box>}
                 </div>
@@ -1453,24 +1472,30 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         <Box title="Cartons and extra barcodes">
                           {packEditor}
                         </Box>
-                        {draft.track_stock && places.length > 0 && (
-                          <Box title="Rack">
-                            {draft.shelves_differ && (
-                              <p className="mb-2 text-xs text-muted">
-                                Its variations sit in different places. What you
-                                type here is for all of them; for one, use
-                                Inventory → Stock.
-                              </p>
-                            )}
-                            <RackList
-                              places={places}
-                              shelves={draft.shelves}
-                              onChange={(shelves) =>
-                                patch({ shelves, shelf_new: true })
-                              }
-                            />
-                          </Box>
-                        )}
+                        <Reveal
+                          open={draft.track_stock && places.length > 0}
+                          className="-mt-3"
+                        >
+                          <div className="pt-3">
+                            <Box title="Rack">
+                              {draft.shelves_differ && (
+                                <p className="mb-2 text-xs text-muted">
+                                  Its variations sit in different places. What
+                                  you type here is for all of them; for one, use
+                                  Inventory → Stock.
+                                </p>
+                              )}
+                              <RackList
+                                locations={lists.locations}
+                                sold={places}
+                                shelves={draft.shelves}
+                                onChange={(shelves) =>
+                                  patch({ shelves, shelf_new: true })
+                                }
+                              />
+                            </Box>
+                          </div>
+                        </Reveal>
                       </div>
                       <Box title="Tax and receipt">
                         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
@@ -1694,6 +1719,25 @@ function Box({
       )}
       {children}
     </section>
+  );
+}
+
+/** Opens and closes smoothly instead of making the page jump. What is closed can't be filled in. */
+function Reveal({
+  open,
+  className = "",
+  children,
+}: {
+  open: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`reveal min-w-0 ${className}`} data-open={open}>
+      <fieldset disabled={!open} className="min-w-0">
+        {children}
+      </fieldset>
+    </div>
   );
 }
 
@@ -2418,29 +2462,31 @@ function ShelfInputs({
 }
 
 function RackList({
-  places,
+  locations,
+  sold,
   shelves,
   onChange,
 }: {
-  places: Location[];
+  locations: Location[];
+  /** The ones that sell it: the others have no row. */
+  sold: Location[];
   shelves: Record<string, Shelf>;
   onChange: (shelves: Record<string, Shelf>) => void;
 }) {
   return (
-    <div className="max-h-[40vh] space-y-2 overflow-y-auto">
-      {places.map((l) => (
-        <div
-          key={l.id}
-          className="grid grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))] items-center gap-1.5"
-        >
-          <span
-            className="truncate text-xs font-semibold text-navy"
-            title={l.name}
-          >
-            {l.name}
-          </span>
-          <ShelfInputs at={l} shelves={shelves} onChange={onChange} />
-        </div>
+    <div className="-mb-2 max-h-[40vh] overflow-y-auto">
+      {locations.map((l) => (
+        <Reveal key={l.id} open={sold.includes(l)}>
+          <div className="mb-2 grid grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))] items-center gap-1.5">
+            <span
+              className="truncate text-xs font-semibold text-navy"
+              title={l.name}
+            >
+              {l.name}
+            </span>
+            <ShelfInputs at={l} shelves={shelves} onChange={onChange} />
+          </div>
+        </Reveal>
       ))}
     </div>
   );
@@ -2448,14 +2494,17 @@ function RackList({
 
 /** How many there are at each location, and where they sit. */
 function StockTable({
-  places,
+  locations,
+  sold,
   variant,
   decimals,
   shelves,
   onStart,
   onShelves,
 }: {
-  places: Location[];
+  locations: Location[];
+  /** The ones that sell it: the others have no row. */
+  sold: Location[];
   variant: DraftVariant;
   decimals: boolean;
   shelves: Record<string, Shelf>;
@@ -2465,7 +2514,7 @@ function StockTable({
   const row =
     "grid grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))] items-center gap-2";
   return (
-    <div className="max-h-[40vh] space-y-1.5 overflow-y-auto">
+    <div className="max-h-[40vh] overflow-y-auto">
       <div className={`${row} text-xs font-semibold text-muted`}>
         <span>Store</span>
         <span>{variant.id ? "In stock" : "Quantity"}</span>
@@ -2473,35 +2522,37 @@ function StockTable({
           <span key={label}>{label}</span>
         ))}
       </div>
-      {places.map((l) => (
-        <div key={l.id} className={row}>
-          <span
-            className="truncate text-xs font-semibold text-navy"
-            title={l.name}
-          >
-            {l.name}
-          </span>
-          {variant.id ? (
-            <span className="text-sm font-semibold text-navy tabular-nums">
-              {qty(Number(variant.stock[l.id] ?? 0))}
+      {locations.map((l) => (
+        <Reveal key={l.id} open={sold.includes(l)}>
+          <div className={`${row} pt-1.5`}>
+            <span
+              className="truncate text-xs font-semibold text-navy"
+              title={l.name}
+            >
+              {l.name}
             </span>
-          ) : (
-            <input
-              type="number"
-              aria-label={`Quantity at ${l.name}`}
-              min="0"
-              max="10000000"
-              step={decimals ? "0.001" : "1"}
-              placeholder="0"
-              value={variant.start[l.id] ?? ""}
-              onChange={(e) =>
-                onStart({ ...variant.start, [l.id]: e.target.value })
-              }
-              className={CELL}
-            />
-          )}
-          <ShelfInputs at={l} shelves={shelves} onChange={onShelves} />
-        </div>
+            {variant.id ? (
+              <span className="text-sm font-semibold text-navy tabular-nums">
+                {qty(Number(variant.stock[l.id] ?? 0))}
+              </span>
+            ) : (
+              <input
+                type="number"
+                aria-label={`Quantity at ${l.name}`}
+                min="0"
+                max="10000000"
+                step={decimals ? "0.001" : "1"}
+                placeholder="0"
+                value={variant.start[l.id] ?? ""}
+                onChange={(e) =>
+                  onStart({ ...variant.start, [l.id]: e.target.value })
+                }
+                className={CELL}
+              />
+            )}
+            <ShelfInputs at={l} shelves={shelves} onChange={onShelves} />
+          </div>
+        </Reveal>
       ))}
     </div>
   );
@@ -2791,25 +2842,27 @@ function SingleVariant({
           {packs}
         </Box>
       </div>
-      {trackStock && (
-        <Box title="Stock by store">
-          <div className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
-            {stock}
-            <TextInput
-              label="Low stock alert at"
-              title="Per location"
-              max="10000000"
-              type="number"
-              min="0"
-              step={decimals ? "0.001" : "1"}
-              value={variant.reorder_point}
-              onChange={(e) => onChange({ reorder_point: e.target.value })}
-              placeholder="e.g. 5"
-            />
-          </div>
-          {stockNote}
-        </Box>
-      )}
+      <Reveal open={trackStock} className="-mt-3">
+        <div className="pt-3">
+          <Box title="Stock by store">
+            <div className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+              {stock}
+              <TextInput
+                label="Low stock alert at"
+                title="Per location"
+                max="10000000"
+                type="number"
+                min="0"
+                step={decimals ? "0.001" : "1"}
+                value={variant.reorder_point}
+                onChange={(e) => onChange({ reorder_point: e.target.value })}
+                placeholder="e.g. 5"
+              />
+            </div>
+            {stockNote}
+          </Box>
+        </div>
+      </Reveal>
     </div>
   );
 }
