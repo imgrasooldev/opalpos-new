@@ -9,10 +9,12 @@ from httpx import AsyncClient
 from sqlalchemy import update
 
 from app.core.database import SessionLocal
+from app.modules.auth.models import Role
 from app.modules.catalog.models import Variant
 from app.modules.inventory.models import StockLevel, StockMovement
 from app.modules.purchasing.forecast import days_without
 from app.modules.sales.models import Sale, SaleLine
+from tests.test_business import add_user
 from tests.test_registers import _call
 from tests.test_stock_ops import _shop
 
@@ -157,3 +159,62 @@ async def test_days_out_of_stock_and_low_items(client: AsyncClient) -> None:
     assert abs(Decimal(rows[0]["per_day"]) - Decimal("1.25")) < Decimal("0.01")
     assert Decimal(rows[0]["days_left"]) == 0 and Decimal(rows[0]["suggested"]) == 18
     assert rows[1]["low"] is True and rows[1]["days_left"] is None and Decimal(rows[1]["suggested"]) == 8
+
+
+async def test_product_list_counts_and_sales(client: AsyncClient) -> None:
+    s = await _shop(client)
+    owner, main, mango, mint = s["owner"], s["main"], s["mango"], s["mint"]
+    listed = (await _call(client, "GET", owner, "products"))["items"]
+    vape = next(r["id"] for r in listed if r["variants"] > 1)
+
+    async def add(name: str, **more: Any) -> str:
+        variant = {"price": "5", "barcode": name, **more.pop("variant", {})}
+        body = {"name": name, "variants": [variant], **more}
+        return str((await _call(client, "POST", owner, "products", body, 201))["id"])
+
+    async def names(stock: str) -> set[str]:
+        return {r["name"] for r in (await _call(client, "GET", owner, f"products?stock={stock}"))["items"]}
+
+    before = await _call(client, "GET", owner, "products/counts")
+    await add("free", variant={"price": "0"})
+    await add("typed", price_type="variable", variant={"price": "0"})
+    await add("no code", variant={"barcode": None}, track_stock=False)
+    await add("other code", variant={"barcode": None, "packs": [{"units": 1, "barcode": "X1"}]})
+    await add("carton code", variant={"barcode": None, "packs": [{"units": 10, "barcode": "X10"}]})
+    after = await _call(client, "GET", owner, "products/counts")
+    assert {k: after[k] - before[k] for k in after} == {
+        "all": 5,
+        "low": 0,
+        "out": 4,
+        "no_price": 1,
+        "no_barcode": 2,
+    }
+    assert await names("no_price") == {"free"}
+    assert {"no code", "carton code"} <= await names("no_barcode")
+    for kind in ("low", "out", "no_price", "no_barcode"):
+        assert len(await names(kind)) == after[kind]
+    assert (await _call(client, "GET", owner, "products/counts?search=carton"))["all"] == 1
+    assert (await _call(client, "GET", owner, "products/counts?search=nothing-like-this"))["low"] == 0
+
+    # 7 mango (2 came back) and 3 mint; the one from 40 days ago is too old.
+    await _sold(s, mango, 0, 7, back=2)
+    await _sold(s, mint, 10, 3)
+    await _sold(s, mango, 40, 50)
+    other = await add("quiet")
+    url = f"products/sales?ids={vape}&ids={other}"
+    (row,) = await _call(client, "GET", owner, url)
+    daily = [Decimal(n) for n in row["daily"]]
+    assert row["product_id"] == vape and Decimal(row["sold"]) == 8
+    assert len(daily) == 30 and daily[-1] == 5 and sum(daily) == 8
+    assert {k: Decimal(v) for k, v in row["variants"].items()} == {mango["id"]: 5, mint["id"]: 3}
+    assert len(await _call(client, "GET", owner, f"{url}&branch_id={main['id']}")) == 1
+    assert await _call(client, "GET", owner, f"{url}&branch_id={uuid.uuid4()}") == []
+
+    best = (await _call(client, "GET", owner, "products?sort=-sold"))["items"]
+    assert best[0]["id"] == vape
+    assert (await _call(client, "GET", owner, "products?sort=sold"))["items"][-1]["id"] == vape
+
+    cashier = await add_user(client, owner, Role.Cashier)
+    await _call(client, "GET", cashier, "products/counts")
+    await _call(client, "GET", cashier, url, code=403)
+    await _call(client, "GET", cashier, "products?sort=-sold", code=403)

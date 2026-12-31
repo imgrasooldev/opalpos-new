@@ -477,7 +477,28 @@ class ProductPage(BaseModel):
     page_size: int
 
 
-StockFilter = Literal["all", "low", "out", "unavailable"]
+# no_price: a variant costs $0 (not for "price typed at the register"). no_barcode: a variant has none.
+StockFilter = Literal["all", "low", "out", "unavailable", "no_price", "no_barcode"]
+
+
+class ProductCounts(BaseModel):
+    """How many products need something, among those the other filters show."""
+
+    all: int
+    low: int
+    out: int
+    no_price: int
+    no_barcode: int
+
+
+class ProductSales(BaseModel):
+    product_id: uuid.UUID
+    # In the last 30 days with today, less what came back.
+    sold: Decimal
+    # One number a day, oldest first; the last one is today (the shop's own days).
+    daily: list[Decimal]
+    # The same total for each variant that sold.
+    variants: dict[uuid.UUID, Decimal]
 
 
 class ProductMatch(BaseModel):

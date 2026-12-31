@@ -237,6 +237,8 @@ DELETE /price-lists/{item_id} | Delete a price list
 GET /products | List and filter the shop's products
 POST /products | Add a product
 POST /products/bulk | Change, price or delete many products at once
+GET /products/counts | Count the products that are low, sold out, or have no price or barcode
+GET /products/sales | See how many of each product sold in the last 30 days
 GET /products/export | Download the products as a CSV file
 POST /products/import | Add or update many products from a CSV file
 GET /products/{product_id} | Open one product with its variants

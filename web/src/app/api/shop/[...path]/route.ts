@@ -21,7 +21,7 @@ const ALLOWED = [
   /^(categories|brands|units|item-options|price-lists|labels|discounts|modifier-groups)\/[0-9a-f-]{36}$/,
   /^(categories|modifier-groups)\/order$/,
   /^products$/,
-  /^products\/(bulk|export|import)$/,
+  /^products\/(bulk|counts|export|import|sales)$/,
   /^products\/[0-9a-f-]{36}$/,
   /^variants$/,
   /^library(\/(filters|add))?$/,

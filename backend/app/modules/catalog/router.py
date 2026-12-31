@@ -8,7 +8,7 @@ from app.core.errors import AppError
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
-from app.modules.catalog import modifiers, service, transfer
+from app.modules.catalog import modifiers, service, sold, transfer
 from app.modules.catalog.models import Brand, Category, ItemLabel, ItemOption, PriceList, SavedDiscount, Unit
 from app.modules.catalog.schemas import (
     AvailabilityIn,
@@ -32,9 +32,11 @@ from app.modules.catalog.schemas import (
     OrderIn,
     PriceListIn,
     PriceListOut,
+    ProductCounts,
     ProductIn,
     ProductOut,
     ProductPage,
+    ProductSales,
     SavedDiscountIn,
     SavedDiscountOut,
     UnitIn,
@@ -294,7 +296,9 @@ async def list_products(
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: PageSizeParam = 50,
 ) -> ProductPage:
-    """Costs (cost_min, cost_max) only for products.edit."""
+    """Costs (cost_min, cost_max) only for products.edit. Sorting by what sold needs reports.view."""
+    if sort in ("sold", "-sold") and not await can(session, user, "reports.view"):
+        raise AppError(403, "forbidden", "You don't have permission to do this.")
     return await service.list_products(
         session,
         user,
@@ -311,6 +315,43 @@ async def list_products(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get("/products/counts", response_model=ProductCounts)
+async def product_counts(
+    user: View,
+    session: SessionDep,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    category_id: uuid.UUID | None = None,
+    brand_id: uuid.UUID | None = None,
+    branch_id: uuid.UUID | None = None,
+    status: service.ProductStatus = "active",
+    label_id: uuid.UUID | None = None,
+    modifier_group_id: uuid.UUID | None = None,
+) -> ProductCounts:
+    """Same filters as the list. Send the one that is picked as the list's `stock` to see those products."""
+    return await service.product_counts(
+        session,
+        user,
+        search=search,
+        category_id=category_id,
+        brand_id=brand_id,
+        branch_id=branch_id,
+        status=status,
+        label_id=label_id,
+        modifier_group_id=modifier_group_id,
+    )
+
+
+@router.get("/products/sales", response_model=list[ProductSales])
+async def product_sales(
+    user: Annotated[User, allowed("reports.view")],
+    session: SessionDep,
+    ids: Annotated[list[uuid.UUID], Query(min_length=1, max_length=100)],
+    branch_id: uuid.UUID | None = None,
+) -> list[ProductSales]:
+    """Units sold in the last 30 days, at one location or everywhere. Products that sold none are left out."""
+    return await sold.recent(session, user, ids, branch_id)
 
 
 @router.post("/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)

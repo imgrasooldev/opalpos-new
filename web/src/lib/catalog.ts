@@ -168,6 +168,23 @@ export type ProductRow = {
   minimum_age?: number | null;
 };
 
+/** How many products need something, for the cards above the list. */
+export type ProductCounts = {
+  all: number;
+  low: number;
+  out: number;
+  no_price: number;
+  no_barcode: number;
+};
+
+/** Units sold in the last 30 days; `daily` is oldest first, today last. */
+export type ProductSales = {
+  product_id: string;
+  sold: string;
+  daily: string[];
+  variants: Record<string, string>;
+};
+
 export type Page<T> = {
   items: T[];
   total: number;
@@ -258,6 +275,13 @@ const DOLLARS = new Intl.NumberFormat("en-US", {
 export function money(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
   return DOLLARS.format(Number(value));
+}
+
+/** "$9.00", or "$9.00 – $12.00" when the variants differ. */
+export function priceRange(from: string, to: string): string {
+  return Number(from) === Number(to)
+    ? money(from)
+    : `${money(from)} – ${money(to)}`;
 }
 
 /** 12 or 12.5, never 12.000. */

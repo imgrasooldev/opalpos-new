@@ -14,7 +14,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch
-from app.modules.catalog import modifiers, packs
+from app.modules.catalog import modifiers, packs, sold
 from app.modules.catalog.models import (
     Brand,
     Category,
@@ -31,6 +31,7 @@ from app.modules.catalog.models import (
     SavedDiscount,
     Unit,
     Variant,
+    VariantPack,
 )
 from app.modules.catalog.pricing import location_prices
 from app.modules.catalog.schemas import (
@@ -47,12 +48,14 @@ from app.modules.catalog.schemas import (
     PriceListIn,
     PriceListOut,
     PriceType,
+    ProductCounts,
     ProductIn,
     ProductOut,
     ProductPage,
     ProductRow,
     SavedDiscountIn,
     SavedDiscountOut,
+    StockFilter,
     UnitIn,
     UnitOut,
     VariantHit,
@@ -1043,8 +1046,30 @@ def _stock_per_variant(business_id: uuid.UUID, branch_id: uuid.UUID | None) -> A
 
 
 ProductStatus = Literal["active", "archived", "all"]
-StockStatus = Literal["all", "low", "out", "unavailable"]
-ProductSort = Literal["name", "-name", "price", "-price", "stock", "-stock", "-updated"]
+StockStatus = StockFilter
+ProductSort = Literal["name", "-name", "price", "-price", "stock", "-stock", "sold", "-sold", "-updated"]
+
+
+def _needs(user: User, what: StockStatus, per_product: Subquery) -> ColumnElement[bool]:
+    """The products behind one choice of the stock filter (and behind the count above the list)."""
+    if what == "low":
+        return and_(Product.track_stock, per_product.c.low == 1)
+    if what == "out":
+        return and_(Product.track_stock, per_product.c.qty <= 0)
+    mine = select(Variant.product_id).where(Variant.business_id == user.business_id, Variant.is_active)
+    if what == "unavailable":
+        empty = and_(Product.auto_availability, Product.track_stock, per_product.c.qty <= 0)
+        return or_(Product.id.in_(mine.where(Variant.available.is_(False))), empty)
+    if what == "no_price":
+        return and_(per_product.c.pmin <= 0, Product.variable_price.is_(False))
+    if what == "no_barcode":
+        other = select(VariantPack.variant_id).where(
+            VariantPack.business_id == user.business_id,
+            VariantPack.units == 1,
+            VariantPack.barcode.is_not(None),
+        )
+        return Product.id.in_(mine.where(Variant.barcode.is_(None), Variant.id.not_in(other)))
+    return true()
 
 
 def _filtered(
@@ -1125,17 +1150,29 @@ def _filtered(
     if branch_id:
         here = select(ProductBranch.product_id).where(ProductBranch.branch_id == branch_id)
         query = query.where(or_(Product.all_locations, Product.id.in_(here)))
-    if stock == "low":
-        query = query.where(Product.track_stock, per_product.c.low == 1)
-    elif stock == "out":
-        query = query.where(Product.track_stock, per_product.c.qty <= 0)
-    elif stock == "unavailable":
-        off = select(Variant.product_id).where(
-            Variant.business_id == user.business_id, Variant.is_active, Variant.available.is_(False)
-        )
-        empty = and_(Product.auto_availability, Product.track_stock, per_product.c.qty <= 0)
-        query = query.where(or_(Product.id.in_(off), empty))
+    if stock != "all":
+        query = query.where(_needs(user, stock, per_product))
     return query, per_product
+
+
+async def product_counts(session: AsyncSession, user: User, **filters: Any) -> ProductCounts:
+    query, per_product = _filtered(user, stock="all", **filters)
+    kinds: tuple[StockStatus, ...] = ("low", "out", "no_price", "no_barcode")
+    row = (
+        await session.execute(
+            query.with_only_columns(
+                func.count().label("all"),
+                *(
+                    func.coalesce(func.sum(case((_needs(user, kind, per_product), 1), else_=0)), 0).label(
+                        kind
+                    )
+                    for kind in kinds
+                ),
+                maintain_column_froms=True,
+            )
+        )
+    ).one()
+    return ProductCounts.model_validate(dict(row._mapping))
 
 
 async def list_products(
@@ -1167,7 +1204,16 @@ async def list_products(
         modifier_group_id=modifier_group_id,
     )
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    if sort in ("sold", "-sold"):
+        lately = await sold.totals(session, user, branch_id)
+        query = query.outerjoin(lately, lately.c.pid == Product.id)
+        n = func.coalesce(lately.c.n, 0)
+        by_sold = [n if sort == "sold" else n.desc(), func.lower(Product.name)]
+    else:
+        by_sold = []
     order: dict[str, Sequence[Any]] = {
+        "sold": by_sold,
+        "-sold": by_sold,
         "name": [func.lower(Product.name)],
         "-name": [func.lower(Product.name).desc()],
         "price": [per_product.c.pmin],

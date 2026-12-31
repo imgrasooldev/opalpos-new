@@ -112,7 +112,9 @@ files (CSV, zip, SVG) come as they are. The web app unwraps the data in one plac
 | GET, POST | `/api/v1/modifier-groups` | Extras with prices, how many must / may be picked. `/{id}` GET, PATCH, DELETE; `/{id}/products` PUT; `/{id}/modifiers` POST, `/{id}/modifiers/{mid}` PATCH, DELETE |
 | PUT | `/api/v1/categories/order`, `/modifier-groups/order` | The order they show in on the POS |
 | PUT | `/api/v1/variants/{id}/availability` | Can it be sold now (`products.edit`) |
-| GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, archived, sort |
+| GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, no price, no barcode, archived, sort (also by what sold) |
+| GET | `/api/v1/products/counts` | How many are low, sold out, without a price or without a barcode (same filters as the list) |
+| GET | `/api/v1/products/sales?ids=` | Units sold in the last 30 days: total, per day and per variant (`reports.view`) |
 | POST | `/api/v1/products` | Add an item with its variants (`products.add`) |
 | GET, PUT, DELETE | `/api/v1/products/{id}` | One item; PUT sends the whole item (`products.edit`) |
 | POST | `/api/v1/products/bulk` | Many items at once: archive, restore, delete, category, brand, price, age check, available, show on POS, labels, modifier groups, add to / remove from a location |
