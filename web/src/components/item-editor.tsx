@@ -604,6 +604,13 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       setError("Add a variation, or set Product type to Single.");
       return;
     }
+    if (!draft.all_locations && !draft.branch_ids.length) {
+      setError(
+        "Pick at least one location under Sold at, or turn on Sold at every location.",
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (
       hasOptions &&
       draft.variants.some((v) => v.option_values.some((x) => !x.trim()))
@@ -1372,14 +1379,8 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         note="Also locations you add later."
                         checked={draft.all_locations}
                         onChange={(all_locations) =>
-                          patch({
-                            all_locations,
-                            // Starts with all of them: tap the ones that don't sell it.
-                            branch_ids:
-                              all_locations || draft.branch_ids.length
-                                ? draft.branch_ids
-                                : lists.locations.map((l) => l.id),
-                          })
+                          // Starts with none: the ones that sell it are tapped.
+                          patch({ all_locations, branch_ids: [] })
                         }
                       />
                       <Switch
@@ -1452,6 +1453,12 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                       <div className="mt-3 border-t border-slate-100 pt-3">
                         <p className="mb-1.5 text-xs font-semibold text-muted">
                           Sold at
+                          {!draft.branch_ids.length && (
+                            <span className="font-normal">
+                              {" "}
+                              · tap where it is sold
+                            </span>
+                          )}
                         </p>
                         <Chips
                           items={lists.locations.map((l) => [l.id, l.name])}
@@ -2136,9 +2143,12 @@ function VariantTable({
               {fresh &&
                 draft.track_stock &&
                 quantityAt.map((l) => (
-                  <th key={l.id} className="w-24 min-w-[4.25rem] px-1.5 py-2">
+                  <th
+                    key={l.id}
+                    className="fade-in w-24 min-w-[4.25rem] px-1.5 py-2"
+                  >
                     {quantityAt.length > 1 ? "Qty" : "Quantity"}
-                    {quantityAt.length > 1 && (
+                    {(quantityAt.length > 1 || !draft.all_locations) && (
                       <span
                         className="block max-w-[4.25rem] truncate font-normal normal-case"
                         title={l.name}
@@ -2239,7 +2249,7 @@ function VariantTable({
                 {fresh &&
                   draft.track_stock &&
                   quantityAt.map((l) => (
-                    <td key={l.id} className="px-1.5 py-2">
+                    <td key={l.id} className="fade-in px-1.5 py-2">
                       {!v.id && (
                         <input
                           type="number"
@@ -2555,6 +2565,11 @@ function StockTable({
           <span key={label}>{label}</span>
         ))}
       </div>
+      <Reveal open={!sold.length}>
+        <p className="pt-1.5 text-xs text-muted">
+          Pick where it is sold, under Settings, to fill in its stock.
+        </p>
+      </Reveal>
       {locations.map((l) => (
         <Reveal key={l.id} open={sold.includes(l)}>
           <div className={`${row} pt-1.5`}>

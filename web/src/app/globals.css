@@ -453,7 +453,18 @@ html:has([aria-modal="true"]) {
   overflow: visible;
   transition: overflow 0s 0.25s allow-discrete;
 }
+.fade-in {
+  animation: fade-in 0.3s ease;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .fade-in {
+    animation: none;
+  }
   .reveal,
   .reveal > fieldset {
     transition: none !important;
