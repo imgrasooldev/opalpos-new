@@ -904,8 +904,8 @@ export default function ItemsPage() {
                         />
                       )}
                     </th>
-                    <th className="py-3 pl-3 pr-1">Actions</th>
                     <th className="px-2.5 py-3">Item</th>
+                    <th className="px-2.5 py-3">Actions</th>
                     {columns.filter(shows).map((c) => (
                       <th
                         key={c}
@@ -978,18 +978,6 @@ export default function ItemsPage() {
                           />
                         )}
                       </td>
-                      <td className="py-3 pl-3 pr-1">
-                        {/* The row opens the product; the menu doesn't. */}
-                        <span
-                          className="inline-flex"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <RowMenu
-                            label={`Actions for ${row.name}`}
-                            actions={actionsOf(row)}
-                          />
-                        </span>
-                      </td>
                       <td className="px-2.5 py-3">
                         <div className="flex items-center gap-3">
                           <Thumb src={row.thumbnail} name={row.name} />
@@ -1034,6 +1022,18 @@ export default function ItemsPage() {
                             </div>
                           </div>
                         </div>
+                      </td>
+                      <td className="px-2.5 py-3">
+                        {/* The row opens the product; the menu doesn't. */}
+                        <span
+                          className="inline-flex"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <RowMenu
+                            label={`Actions for ${row.name}`}
+                            actions={actionsOf(row)}
+                          />
+                        </span>
                       </td>
                       {shows("category") && (
                         <td className="px-2.5 py-3 text-muted">
