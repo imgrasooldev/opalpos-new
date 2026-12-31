@@ -888,7 +888,7 @@ export default function ItemsPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-sm">
+              <table className="w-full min-w-[820px] text-left text-sm [&_tr>*:last-child]:pr-6">
                 <thead className="border-y border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
                   <tr>
                     <th className="w-10 py-3 pl-6">
@@ -904,6 +904,7 @@ export default function ItemsPage() {
                         />
                       )}
                     </th>
+                    <th className="py-3 pl-3 pr-1">Actions</th>
                     <th className="px-2.5 py-3">Item</th>
                     {columns.filter(shows).map((c) => (
                       <th
@@ -913,7 +914,6 @@ export default function ItemsPage() {
                         {OPTIONAL[c]}
                       </th>
                     ))}
-                    <th className="px-6 py-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -977,6 +977,18 @@ export default function ItemsPage() {
                             className="h-4 w-4 accent-accent"
                           />
                         )}
+                      </td>
+                      <td className="py-3 pl-3 pr-1">
+                        {/* The row opens the product; the menu doesn't. */}
+                        <span
+                          className="inline-flex"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <RowMenu
+                            label={`Actions for ${row.name}`}
+                            actions={actionsOf(row)}
+                          />
+                        </span>
                       </td>
                       <td className="px-2.5 py-3">
                         <div className="flex items-center gap-3">
@@ -1096,18 +1108,6 @@ export default function ItemsPage() {
                           {row.sku ?? "—"}
                         </td>
                       )}
-                      <td className="px-6 py-3">
-                        {/* The row opens the product; the menu doesn't. */}
-                        <span
-                          className="flex justify-end"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <RowMenu
-                            label={`Actions for ${row.name}`}
-                            actions={actionsOf(row)}
-                          />
-                        </span>
-                      </td>
                     </tr>
                   ))}
                 </tbody>

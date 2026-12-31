@@ -27,7 +27,7 @@ export function RowMenu({
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const open = at !== null;
 
   useEffect(() => {
@@ -79,7 +79,11 @@ export function RowMenu({
         below + height > window.innerHeight
           ? Math.max(8, box.top - height - 4)
           : below,
-      right: Math.max(8, document.documentElement.clientWidth - box.right),
+      // Under the button's left edge, moved in where the screen ends (it is w-52).
+      left: Math.max(
+        8,
+        Math.min(box.left, document.documentElement.clientWidth - 208 - 8),
+      ),
     });
   }
 
