@@ -2026,6 +2026,9 @@ function OptionsEditor({
 const CELL =
   "h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm text-navy outline-none focus:border-accent focus:ring-2 focus:ring-accent/10";
 
+const COPY =
+  "block whitespace-nowrap text-[10px] font-semibold normal-case text-accent hover:underline";
+
 /** What is left of the selling price, in percent, as in the reports. */
 function marginOf(v: DraftVariant): string {
   const price = Number(v.price);
@@ -2080,11 +2083,20 @@ function VariantTable({
         type="button"
         onClick={() => onFillDown(field)}
         title="Copy the first row to every variant"
-        className="ml-1 text-[10px] font-semibold normal-case text-accent hover:underline"
+        className={COPY}
       >
         copy down
       </button>
     );
+  /** The same margin on each one's own purchase price. */
+  function copyMargin() {
+    const [first, ...others] = draft.variants;
+    for (const v of others) {
+      const price = priceFor(v.cost, marginOf(first));
+      if (price) onChange(v.key, { price });
+    }
+  }
+
   return (
     <>
       <div className="relative -mx-5 max-h-[60vh] overflow-auto">
@@ -2099,7 +2111,22 @@ function VariantTable({
               <th className="w-28 min-w-24 px-1.5 py-2">
                 Purchase price {fill("cost")}
               </th>
-              <th className="w-36 min-w-[7.75rem] px-1.5 py-2">
+              {draft.price_type !== "variable" && (
+                <th className="w-20 whitespace-nowrap px-1.5 py-2">
+                  Margin %{" "}
+                  {draft.variants.length > 1 && marginOf(draft.variants[0]) && (
+                    <button
+                      type="button"
+                      onClick={copyMargin}
+                      title="The first row's margin for every variation that has a purchase price"
+                      className={COPY}
+                    >
+                      copy down
+                    </button>
+                  )}
+                </th>
+              )}
+              <th className="w-28 min-w-[6.25rem] px-1.5 py-2">
                 Selling price {fill("price")}
               </th>
               <th className="w-20 px-1.5 py-2">Age check</th>
@@ -2113,7 +2140,7 @@ function VariantTable({
                     {quantityAt.length > 1 ? "Qty" : "Quantity"}
                     {quantityAt.length > 1 && (
                       <span
-                        className="block max-w-24 truncate font-normal normal-case"
+                        className="block max-w-[4.25rem] truncate font-normal normal-case"
                         title={l.name}
                       >
                         {l.name}
@@ -2121,8 +2148,8 @@ function VariantTable({
                     )}
                   </th>
                 ))}
-              <th className="w-52 min-w-[10rem] px-1.5 py-2">Barcode</th>
-              <th className="w-32 min-w-20 px-1.5 py-2">SKU</th>
+              <th className="w-52 min-w-[8.75rem] px-1.5 py-2">Barcode</th>
+              <th className="w-32 min-w-[4.5rem] px-1.5 py-2">SKU</th>
               <th className="w-16 px-1.5 py-2">Image</th>
               {wide && (
                 <>
@@ -2142,7 +2169,7 @@ function VariantTable({
           <tbody className="divide-y divide-slate-100">
             {draft.variants.map((v) => (
               <tr key={v.key} className={v.is_active ? "" : "opacity-50"}>
-                <td className="min-w-36 py-2 pl-5 pr-1.5 font-semibold text-navy">
+                <td className="min-w-32 py-2 pl-5 pr-1.5 font-semibold text-navy">
                   {oneOption ? (
                     <input
                       aria-label="Variation name"
@@ -2172,13 +2199,19 @@ function VariantTable({
                     label="Purchase price"
                   />
                 </td>
+                {draft.price_type !== "variable" && (
+                  <td className="px-1.5 py-2">
+                    <MarginInput
+                      variant={v}
+                      onPrice={(price) => onChange(v.key, { price })}
+                    />
+                  </td>
+                )}
                 <td className="px-1.5 py-2">
                   <MoneyInput
                     value={v.price}
                     onChange={(price) => onChange(v.key, { price })}
                     label="Selling price"
-                    // A long price needs the whole box.
-                    margin={v.price.length < 7 ? marginOf(v) : ""}
                     required={draft.price_type !== "variable"}
                   />
                 </td>
@@ -2638,15 +2671,12 @@ function MoneyInput({
   value,
   onChange,
   label,
-  margin = "",
   big = false,
   required = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   label: string;
-  /** What is left of it, in percent: shown at the end of the box. */
-  margin?: string;
   big?: boolean;
   required?: boolean;
 }) {
@@ -2668,19 +2698,53 @@ function MoneyInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="0.00"
-        className={
-          big ? `${FIELD_BIG} pl-6` : `${CELL} pl-5 ${margin ? "pr-9" : ""}`
-        }
+        className={big ? `${FIELD_BIG} pl-6` : `${CELL} pl-5`}
       />
-      {margin && (
-        <span
-          title="Margin"
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-emerald-600"
-        >
-          {Math.round(Number(margin))}%
-        </span>
-      )}
     </div>
+  );
+}
+
+/** The selling price that leaves this much of it, in percent; null = can't be worked out. */
+function priceFor(cost: string, margin: string): string | null {
+  const share = Number(margin);
+  if (!margin.trim() || !(Number(cost) > 0) || !(share >= 0 && share < 100))
+    return null;
+  return (Number(cost) / (1 - share / 100)).toFixed(2);
+}
+
+/** Follows the two prices; typing in it sets the selling price. */
+function MarginInput({
+  variant,
+  onPrice,
+  big = false,
+}: {
+  variant: DraftVariant;
+  onPrice: (price: string) => void;
+  big?: boolean;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const known = Number(variant.cost) > 0;
+  return (
+    <input
+      aria-label="Margin %"
+      inputMode="decimal"
+      value={typed ?? marginOf(variant)}
+      disabled={!known}
+      onChange={(e) => {
+        const value = e.target.value.replace(/[^\d.]/g, "");
+        setTyped(value);
+        const price = priceFor(variant.cost, value);
+        if (price) onPrice(price);
+      }}
+      onBlur={() => setTyped(null)}
+      placeholder={big ? (known ? "e.g. 40" : "Cost first") : "%"}
+      title={
+        known
+          ? "Sets the selling price"
+          : "Type the purchase price first, then the margin sets the selling price"
+      }
+      className={`${big ? FIELD_BIG : CELL} disabled:bg-slate-50 disabled:text-muted`}
+    />
   );
 }
 
@@ -2714,19 +2778,6 @@ function SingleVariant({
   stock: ReactNode;
   stockNote: ReactNode;
 }) {
-  const [typedMargin, setTypedMargin] = useState<string | null>(null);
-  const cost = Number(variant.cost);
-  const margin = marginOf(variant);
-
-  /** The selling price that leaves this much of it. */
-  function setMargin(value: string) {
-    setTypedMargin(value);
-    const share = Number(value);
-    if (value.trim() && cost > 0 && share >= 0 && share < 100) {
-      onChange({ price: (cost / (1 - share / 100)).toFixed(2) });
-    }
-  }
-
   return (
     <div className="grid min-w-0 gap-3">
       <div className="grid gap-3 md:grid-cols-2">
@@ -2744,18 +2795,16 @@ function SingleVariant({
               />
             </label>
             {!noPrice && (
-              <TextInput
-                label="Margin %"
-                inputMode="decimal"
-                value={typedMargin ?? margin}
-                disabled={!(cost > 0)}
-                onChange={(e) =>
-                  setMargin(e.target.value.replace(/[^\d.]/g, ""))
-                }
-                onBlur={() => setTypedMargin(null)}
-                placeholder={cost > 0 ? "e.g. 40" : "Cost first"}
-                title="Sets the selling price"
-              />
+              <label className="block">
+                <span className="text-xs font-semibold text-muted">
+                  Margin %
+                </span>
+                <MarginInput
+                  big
+                  variant={variant}
+                  onPrice={(price) => onChange({ price })}
+                />
+              </label>
             )}
             <label className="block">
               <span className="text-xs font-semibold text-muted">
