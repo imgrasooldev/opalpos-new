@@ -452,6 +452,12 @@ class ProductRow(BaseModel):
     variants: int
     price_min: Decimal
     price_max: Decimal
+    # What the shop pays. Only for products.edit, and None when no variant has a cost.
+    cost_min: Decimal | None = None
+    cost_max: Decimal | None = None
+    # Sold at every location, or only at these.
+    all_locations: bool = True
+    branch_ids: list[uuid.UUID] = Field(default_factory=list)
     # Total on hand (at the chosen location, or everywhere). None when the product isn't tracked.
     stock: Decimal | None
     low_stock: bool
@@ -508,8 +514,10 @@ class BulkAction(BaseModel):
         "remove_label",
         "add_modifier_group",
         "remove_modifier_group",
+        "add_location",
+        "remove_location",
     ]
-    # The category, brand, label or modifier group. For set_category / set_brand null clears it.
+    # The category, brand, label, modifier group or location (branch). For set_category / set_brand null clears it.
     value: uuid.UUID | None = None
     # For set_price: the new price of every variant.
     price: Money | None = None
@@ -535,6 +543,8 @@ class BulkResult(BaseModel):
     changed: int
     # Left archived because a variant has no price ($0).
     unpriced: int = 0
+    # For remove_location: still sold there, because it is their only location.
+    only_location: int = 0
 
 
 class VariantHit(BaseModel):

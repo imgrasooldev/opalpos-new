@@ -424,6 +424,7 @@ async def history(
     *,
     branch_id: uuid.UUID | None,
     variant_id: uuid.UUID | None,
+    product_id: uuid.UUID | None,
     reason: str | None,
     page: int,
     page_size: int,
@@ -440,6 +441,8 @@ async def history(
         query = query.where(StockMovement.branch_id == branch_id)
     if variant_id:
         query = query.where(StockMovement.variant_id == variant_id)
+    if product_id:
+        query = query.where(Variant.product_id == product_id)
     if reason:
         query = query.where(StockMovement.reason == reason)
     total = await session.scalar(select(func.count()).select_from(query.subquery())) or 0

@@ -294,9 +294,11 @@ async def list_products(
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     page_size: PageSizeParam = 50,
 ) -> ProductPage:
+    """Costs (cost_min, cost_max) only for products.edit."""
     return await service.list_products(
         session,
         user,
+        show_cost=await can(session, user, "products.edit"),
         search=search,
         category_id=category_id,
         brand_id=brand_id,
@@ -320,7 +322,8 @@ async def create_product(data: ProductIn, user: Add, session: SessionDep) -> Pro
 @router.post("/products/bulk", response_model=BulkResult)
 async def bulk(data: BulkAction, user: Edit, session: SessionDep) -> BulkResult:
     """Needs products.edit (and products.delete to delete). Send ids, or match to cover every product the
-    list shows with those filters. Archived products with a $0 variant are not put back on sale."""
+    list shows with those filters. Archived products with a $0 variant are not put back on sale, and a
+    product's only location is not removed (only_location counts those)."""
     if data.action == "delete":
         if not await can(session, user, "products.delete"):
             raise AppError(403, "forbidden", "You don't have permission to do this.")

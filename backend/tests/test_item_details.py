@@ -196,7 +196,7 @@ async def test_typed_price_availability_and_age(client: AsyncClient) -> None:
     # Without a price of its own it can still be brought back from the archive.
     await _call(client, "POST", owner, "products/bulk", {"ids": [gift["id"]], "action": "archive"})
     again = await _call(client, "POST", owner, "products/bulk", {"ids": [gift["id"]], "action": "activate"})
-    assert again == {"changed": 1, "unpriced": 0}
+    assert again == {"changed": 1, "unpriced": 0, "only_location": 0}
 
     # By weight: needs a unit that can be split.
     await _call(client, "POST", owner, "products", {"name": "Leaf", "price_type": "per_unit"}, 422)

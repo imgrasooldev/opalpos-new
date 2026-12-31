@@ -115,13 +115,13 @@ files (CSV, zip, SVG) come as they are. The web app unwraps the data in one plac
 | GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, archived, sort |
 | POST | `/api/v1/products` | Add an item with its variants (`products.add`) |
 | GET, PUT, DELETE | `/api/v1/products/{id}` | One item; PUT sends the whole item (`products.edit`) |
-| POST | `/api/v1/products/bulk` | Many items at once: archive, restore, delete, category, brand, price, age check, available, show on POS, labels, modifier groups |
+| POST | `/api/v1/products/bulk` | Many items at once: archive, restore, delete, category, brand, price, age check, available, show on POS, labels, modifier groups, add to / remove from a location |
 | GET, POST | `/api/v1/products/export`, `/api/v1/products/import` | CSV, one row per variant; import up to 5,000 rows |
 | GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock and price at a location |
 | GET | `/api/v1/variants/prices?ids=&branch_id=` | Price of each variant at a location (for labels; later checkout) |
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
 | POST | `/api/v1/inventory/adjust` | Initial (starting stock), received, restock return, recount, damaged, theft, lost (`inventory.adjust`); per line a note and, for stock that comes in, its unit cost |
-| GET | `/api/v1/inventory/history` | Every stock change with who, where and why |
+| GET | `/api/v1/inventory/history` | Every stock change with who, where and why; of one variant (`variant_id`) or a whole item (`product_id`) |
 | GET, POST | `/api/v1/customers` | Customers, 50 a page: search name / any part of the phone / email, group, consent, birthday month (`customers.view`; add `customers.add`) |
 | GET, PUT, DELETE | `/api/v1/customers/{id}` | One customer (`customers.edit` / `customers.delete`) |
 | POST | `/api/v1/customers/bulk` | Delete, add to / remove from a group |

@@ -250,6 +250,29 @@ function fromProduct(p: Product): Draft {
   };
 }
 
+/** A new product like this one. Codes belong to one product, so they stay empty. */
+function copyOf(p: Product): Draft {
+  const draft = fromProduct(p);
+  return {
+    ...draft,
+    name: `${p.name.slice(0, 140)} (copy)`,
+    shelves: draft.shelves_differ ? {} : draft.shelves,
+    shelves_differ: false,
+    variants: draft.variants.map((v) => ({
+      ...v,
+      id: null,
+      sku: "",
+      barcode: "",
+      supplier_code: "",
+      image_new: v.image !== null,
+      stock: {},
+      packs: v.packs
+        .filter((pack) => pack.kind === "pack")
+        .map((pack) => ({ ...pack, barcode: "" })),
+    })),
+  };
+}
+
 /** Every combination of the option values, in order. */
 function combos(options: Draft["options"]): string[][] {
   const used = options.filter((o) => o.name.trim() && o.values.length);
@@ -417,6 +440,9 @@ export function ItemEditor({ productId }: { productId: string | null }) {
   useEffect(() => {
     if (!me || !can(me, "products.view")) return;
     let live = true;
+    // Adding: "?copy=" starts from another product, "?barcode=" from a scan that found nothing.
+    const start = new URLSearchParams(productId ? "" : window.location.search);
+    const from = productId ?? start.get("copy");
     Promise.all([
       request<Category[]>("GET", "categories"),
       request<Brand[]>("GET", "brands"),
@@ -430,8 +456,8 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       can(me, "purchases.view")
         ? request<Supplier[]>("GET", "suppliers")
         : Promise.resolve(null),
-      productId
-        ? request<Product>("GET", `products/${productId}`)
+      from
+        ? request<Product>("GET", `products/${encodeURIComponent(from)}`)
         : Promise.resolve(null),
     ]).then(([c, b, u, o, pl, t, l, mg, lb, sup, p]) => {
       if (!live) return;
@@ -448,18 +474,20 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         labels: lb.data ?? [],
         suppliers: sup ? (sup.data ?? []) : null,
       });
-      if (p) {
-        if (!p.data) {
-          setMissing(true);
-          return;
-        }
+      if (p && !p.data) {
+        setMissing(true);
+        return;
+      }
+      if (p?.data && !productId) {
+        setSaved(JSON.stringify(emptyDraft()));
+        setDraft(copyOf(p.data));
+      } else if (p?.data) {
         const loaded = fromProduct(p.data);
         setDraft(loaded);
         setSaved(JSON.stringify(loaded));
       } else {
         setSaved(JSON.stringify(emptyDraft()));
-        // From a scan that found nothing.
-        const code = new URLSearchParams(window.location.search).get("barcode");
+        const code = start.get("barcode");
         if (code)
           setDraft((d) =>
             d

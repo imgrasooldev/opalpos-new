@@ -110,6 +110,13 @@ const paths: Record<string, ReactNode> = {
       <path d="m12 8 1.5 2.5L16 12l-2.5 1.5L12 16l-1.5-2.5L8 12l2.5-1.5Z" />
     </>
   ),
+  pencil: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />,
+  copy: (
+    <>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4V5a1 1 0 0 1 1-1h10v1" />
+    </>
+  ),
   chevronDown: <path d="m6 9 6 6 6-6" />,
   grip: (
     <>

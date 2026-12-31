@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Card } from "@/components/app-shell";
@@ -19,6 +19,7 @@ import { Icon } from "@/components/icons";
 import { Thumb } from "@/components/item-bits";
 import { looksScanned } from "@/components/new-item";
 import { NoAccess } from "@/components/no-access";
+import { RowMenu, type RowAction } from "@/components/row-menu";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
   money,
@@ -43,6 +44,8 @@ const COLUMNS: ExportColumn<ProductRow>[] = [
   ["Category", (r) => r.category],
   ["SKU", (r) => r.sku],
   ["Variants", (r) => r.variants],
+  ["Purchase price from", (r) => num(r.cost_min)],
+  ["Purchase price to", (r) => num(r.cost_max)],
   ["Price from", (r) => num(r.price_min)],
   ["Price to", (r) => num(r.price_max)],
   ["In stock", (r) => num(r.stock)],
@@ -52,6 +55,38 @@ const COLUMNS: ExportColumn<ProductRow>[] = [
   ["Show on POS", (r) => r.show_on_pos ?? true],
   ["Active", (r) => r.is_active],
 ];
+
+/** Columns that can be switched off, for this person on this computer. */
+const OPTIONAL = {
+  category: "Category",
+  locations: "Sold at",
+  cost: "Purchase price",
+  price: "Selling price",
+  stock: "In stock",
+  sku: "SKU",
+} as const;
+type Column = keyof typeof OPTIONAL;
+const HIDDEN_KEY = "opal-product-columns-off";
+
+function savedHidden(): Column[] {
+  try {
+    const list: unknown = JSON.parse(
+      localStorage.getItem(HIDDEN_KEY) ?? '["sku"]',
+    );
+    return Array.isArray(list)
+      ? list.filter((c): c is Column => typeof c === "string" && c in OPTIONAL)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** "$9.00", or "$9.00 – $12.00" when the variants differ. */
+function range(from: string, to: string): string {
+  return Number(from) === Number(to)
+    ? money(from)
+    : `${money(from)} – ${money(to)}`;
+}
 
 type Filters = {
   search: string;
@@ -107,10 +142,27 @@ export default function ItemsPage() {
   const [everything, setEverything] = useState(false);
   const [pricing, setPricing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [hidden, setHidden] = useState<Column[]>(["sku"]);
   const canView = can(me, "products.view");
   const canAdd = can(me, "products.add");
   const canEdit = can(me, "products.edit");
   const canDelete = can(me, "products.delete");
+  const canStock = can(me, "inventory.adjust");
+  const canSeeStock = can(me, "inventory.view");
+
+  // After the first paint: the server doesn't know what this computer hides.
+  useEffect(() => {
+    const timer = setTimeout(() => setHidden(savedHidden()));
+    return () => clearTimeout(timer);
+  }, []);
+
+  function toggleColumn(column: Column) {
+    const next = hidden.includes(column)
+      ? hidden.filter((c) => c !== column)
+      : [...hidden, column];
+    setHidden(next);
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+  }
 
   useEffect(() => {
     if (!me || !canView) return;
@@ -178,6 +230,87 @@ export default function ItemsPage() {
     }));
   }
 
+  /** Archive, restore or delete one product, from its own menu. */
+  async function changeOne(
+    row: ProductRow,
+    action: "archive" | "activate" | "delete",
+  ) {
+    if (action === "delete") {
+      const ok = await feedback.confirm({
+        title: `Delete ${row.name}?`,
+        message:
+          "Its variants, stock counts and stock history are deleted too. To keep the history, archive it instead.",
+        confirmLabel: "Delete",
+        danger: true,
+      });
+      if (!ok) return;
+      const { error } = await request("DELETE", `products/${row.id}`);
+      if (error) return feedback.toast(error, "error");
+      feedback.toast(`${row.name} deleted`);
+    } else {
+      const { data, error } = await request<{ unpriced: number }>(
+        "POST",
+        "products/bulk",
+        { ids: [row.id], action },
+      );
+      if (!data)
+        return feedback.toast(error ?? "Could not save. Try again.", "error");
+      if (data.unpriced > 0)
+        return feedback.toast(
+          `Set a price for ${row.name} first, then restore it.`,
+          "error",
+        );
+      feedback.toast(
+        `${row.name} ${action === "archive" ? "archived" : "restored"}`,
+      );
+    }
+    pick(picked.filter((id) => id !== row.id));
+    await load();
+  }
+
+  function actionsOf(row: ProductRow): RowAction[] {
+    const page = `/items/${row.id}`;
+    const list: (RowAction | false)[] = [
+      { label: canEdit ? "Edit" : "View", icon: "pencil", href: page },
+      canStock &&
+        row.stock !== null && {
+          label: "Add stock",
+          icon: "plus",
+          href: `${page}/stock`,
+        },
+      canSeeStock &&
+        row.stock !== null && {
+          label: "Stock history",
+          icon: "history",
+          href: `/inventory/history?product_id=${row.id}`,
+        },
+      {
+        label: "Print labels",
+        icon: "receipt",
+        href: `/items/labels?products=${row.id}`,
+      },
+      canAdd && {
+        label: "Duplicate",
+        icon: "copy",
+        href: `/items/new?copy=${row.id}`,
+      },
+      canEdit && {
+        label: row.is_active ? "Archive" : "Restore",
+        icon: row.is_active ? "box" : "check",
+        apart: true,
+        onPick: () => changeOne(row, row.is_active ? "archive" : "activate"),
+      },
+      canDelete && {
+        label: "Delete",
+        icon: "trash",
+        danger: true,
+        apart: !canEdit,
+        onPick: () => changeOne(row, "delete"),
+      },
+    ];
+    return list.filter((action) => action !== false);
+  }
+
   async function bulk(action: string, value: string | null = null) {
     if (action === "delete") {
       const ok = await feedback.confirm({
@@ -198,6 +331,7 @@ export default function ItemsPage() {
     const { data, error } = await request<{
       changed: number;
       unpriced: number;
+      only_location?: number;
     }>("POST", "products/bulk", {
       ...body,
       ...(everything
@@ -219,6 +353,11 @@ export default function ItemsPage() {
     if (data.unpriced > 0) {
       feedback.toast(
         `${count(data.changed, "item")} updated. ${count(data.unpriced, "item")} still archived: set a price first.`,
+        "error",
+      );
+    } else if (data.only_location) {
+      feedback.toast(
+        `${count(data.changed, "item")} updated. ${count(data.only_location, "item")} not changed: it is their only location. Archive them to stop selling them.`,
         "error",
       );
     } else {
@@ -247,6 +386,21 @@ export default function ItemsPage() {
   const allPicked = rows.length > 0 && rows.every((r) => picked.includes(r.id));
   const total = page?.total ?? 0;
   const chosen = everything ? total : picked.length;
+  const columns = (Object.keys(OPTIONAL) as Column[]).filter(
+    (c) =>
+      (c !== "cost" || canEdit) && (c !== "locations" || locations.length > 1),
+  );
+  const shows = (column: Column) =>
+    columns.includes(column) && !hidden.includes(column);
+  const span = 3 + columns.filter(shows).length;
+  /** "All", or the names of the locations that sell it. */
+  const soldAt = (row: ProductRow) =>
+    (row.all_locations ?? true)
+      ? "All"
+      : locations
+          .filter((l) => row.branch_ids?.includes(l.id))
+          .map((l) => l.name)
+          .join(", ") || "—";
   const filtered =
     filters.search ||
     filters.category_id ||
@@ -442,6 +596,14 @@ export default function ItemsPage() {
                   {s}
                 </button>
               ))}
+              {canSeeStock && (
+                <Link
+                  href="/inventory"
+                  className="rounded-lg px-3 py-1.5 text-muted hover:text-navy"
+                >
+                  Stock report
+                </Link>
+              )}
             </div>
             {picked.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -481,6 +643,33 @@ export default function ItemsPage() {
                         </option>
                       ))}
                     </select>
+                    {locations.length > 1 && (
+                      <select
+                        aria-label="Change location"
+                        value=""
+                        onChange={(e) => {
+                          const [action, value] = e.target.value.split(":");
+                          if (action) bulk(action, value);
+                        }}
+                        className={FILTER}
+                      >
+                        <option value="">Location…</option>
+                        {(
+                          [
+                            ["Add to location", "add_location"],
+                            ["Remove from location", "remove_location"],
+                          ] as const
+                        ).map(([title, action]) => (
+                          <optgroup key={action} label={title}>
+                            {locations.map((l) => (
+                              <option key={l.id} value={`${action}:${l.id}`}>
+                                {l.name}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    )}
                     <select
                       aria-label="More changes"
                       value=""
@@ -531,6 +720,22 @@ export default function ItemsPage() {
                     )}
                   </>
                 )}
+                {!everything && (
+                  <button
+                    disabled={picked.length > 50}
+                    title={
+                      picked.length > 50
+                        ? "Up to 50 products at once"
+                        : undefined
+                    }
+                    onClick={() =>
+                      router.push(`/items/labels?products=${picked.join(",")}`)
+                    }
+                    className={BULK}
+                  >
+                    Print labels
+                  </button>
+                )}
                 {canDelete && !everything && (
                   <button
                     onClick={() => bulk("delete")}
@@ -541,9 +746,16 @@ export default function ItemsPage() {
                 )}
               </div>
             ) : (
-              <p className="text-sm text-muted">
-                {page ? count(page.total, "item") : "Loading…"}
-              </p>
+              <div className="flex items-center gap-3">
+                <p className="text-sm text-muted">
+                  {page ? count(page.total, "item") : "Loading…"}
+                </p>
+                <ColumnPicker
+                  columns={columns}
+                  shows={shows}
+                  onToggle={toggleColumn}
+                />
+              </div>
             )}
           </div>
 
@@ -564,10 +776,15 @@ export default function ItemsPage() {
                       />
                     )}
                   </th>
-                  <th className="px-4 py-3">Item</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3 text-right">Price</th>
-                  <th className="px-4 py-3 text-right">In stock</th>
+                  <th className="px-3 py-3">Item</th>
+                  {columns.filter(shows).map((c) => (
+                    <th
+                      key={c}
+                      className={`px-3 py-3 ${NUMBERS.includes(c) ? "text-right" : ""}`}
+                    >
+                      {OPTIONAL[c]}
+                    </th>
+                  ))}
                   <th className="px-6 py-3" />
                 </tr>
               </thead>
@@ -575,14 +792,14 @@ export default function ItemsPage() {
                 {!page &&
                   [0, 1, 2].map((i) => (
                     <tr key={i}>
-                      <td colSpan={6} className="px-6 py-3">
+                      <td colSpan={span} className="px-6 py-3">
                         <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
                       </td>
                     </tr>
                   ))}
                 {page && rows.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-6 py-14 text-center">
+                    <td colSpan={span} className="px-6 py-14 text-center">
                       <p className="font-semibold text-navy">
                         {filtered ? "No items match" : "No items yet"}
                       </p>
@@ -628,74 +845,112 @@ export default function ItemsPage() {
                         />
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-3 py-3">
                       <div className="flex items-center gap-3">
                         <Thumb src={row.thumbnail} name={row.name} />
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-navy">
                             {row.name}
                           </p>
-                          <p className="text-xs text-muted">
-                            {row.variants > 1
-                              ? count(row.variants, "variant")
-                              : row.sku
-                                ? `SKU ${row.sku}`
-                                : (row.brand ?? "")}
-                            {row.variants > 1 && row.brand
-                              ? ` · ${row.brand}`
-                              : ""}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
+                            <span className="empty:hidden">
+                              {row.variants > 1
+                                ? count(row.variants, "variant")
+                                : row.sku
+                                  ? `SKU ${row.sku}`
+                                  : (row.brand ?? "")}
+                              {row.variants > 1 && row.brand
+                                ? ` · ${row.brand}`
+                                : ""}
+                            </span>
+                            {row.low_stock && Number(row.stock) > 0 && (
+                              <Badge tone="amber">Low</Badge>
+                            )}
+                            {row.stock !== null && Number(row.stock) <= 0 && (
+                              <Badge tone="rose">Out</Badge>
+                            )}
+                            {row.available === false && (
+                              <Badge tone="rose">Unavailable</Badge>
+                            )}
+                            {row.show_on_pos === false && (
+                              <Badge tone="slate">Hidden</Badge>
+                            )}
+                            {row.age_restricted && (
+                              <Badge tone="slate">
+                                {`${row.minimum_age ?? 21}+`}
+                              </Badge>
+                            )}
+                            {!row.is_active && (
+                              <Badge tone="slate">Archived</Badge>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-muted">
-                      {row.category ?? "—"}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {row.variable_price
-                        ? "Variable"
-                        : row.price_min === row.price_max
-                          ? money(row.price_min)
-                          : `${money(row.price_min)} – ${money(row.price_max)}`}
-                    </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
-                      {row.stock === null ? (
-                        <span className="text-xs text-muted">Not tracked</span>
-                      ) : (
+                    {shows("category") && (
+                      <td className="px-3 py-3 text-muted">
+                        {row.category ?? "—"}
+                      </td>
+                    )}
+                    {shows("locations") && (
+                      <td className="px-3 py-3 text-muted">
                         <span
-                          className={
-                            Number(row.stock) <= 0
-                              ? "font-semibold text-rose-600"
-                              : row.low_stock
-                                ? "font-semibold text-amber-600"
-                                : ""
-                          }
+                          title={soldAt(row)}
+                          className="block max-w-36 truncate"
                         >
-                          {qty(row.stock)}
+                          {soldAt(row)}
                         </span>
-                      )}
-                    </td>
+                      </td>
+                    )}
+                    {shows("cost") && (
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-muted">
+                        {row.cost_min && row.cost_max
+                          ? range(row.cost_min, row.cost_max)
+                          : "—"}
+                      </td>
+                    )}
+                    {shows("price") && (
+                      <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
+                        {row.variable_price
+                          ? "Variable"
+                          : range(row.price_min, row.price_max)}
+                      </td>
+                    )}
+                    {shows("stock") && (
+                      <td className="px-3 py-3 text-right tabular-nums">
+                        {row.stock === null ? (
+                          <span className="text-xs text-muted">
+                            Not tracked
+                          </span>
+                        ) : (
+                          <span
+                            className={
+                              Number(row.stock) <= 0
+                                ? "font-semibold text-rose-600"
+                                : row.low_stock
+                                  ? "font-semibold text-amber-600"
+                                  : ""
+                            }
+                          >
+                            {qty(row.stock)}
+                          </span>
+                        )}
+                      </td>
+                    )}
+                    {shows("sku") && (
+                      <td className="px-3 py-3 text-muted">{row.sku ?? "—"}</td>
+                    )}
                     <td className="px-6 py-3">
-                      <div className="flex justify-end gap-1.5">
-                        {row.low_stock && Number(row.stock) > 0 && (
-                          <Badge tone="amber">Low</Badge>
-                        )}
-                        {row.stock !== null && Number(row.stock) <= 0 && (
-                          <Badge tone="rose">Out</Badge>
-                        )}
-                        {row.available === false && (
-                          <Badge tone="rose">Unavailable</Badge>
-                        )}
-                        {row.show_on_pos === false && (
-                          <Badge tone="slate">Hidden</Badge>
-                        )}
-                        {row.age_restricted && (
-                          <Badge tone="slate">
-                            {`${row.minimum_age ?? 21}+`}
-                          </Badge>
-                        )}
-                        {!row.is_active && <Badge tone="slate">Archived</Badge>}
-                      </div>
+                      {/* The row opens the product; the menu doesn't. */}
+                      <span
+                        className="flex justify-end"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <RowMenu
+                          label={`Actions for ${row.name}`}
+                          actions={actionsOf(row)}
+                        />
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -760,6 +1015,69 @@ export default function ItemsPage() {
 const BULK =
   "h-9 rounded-xl bg-white px-3 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-40";
 
+const NUMBERS: Column[] = ["cost", "price", "stock"];
+
+/** Which columns the list shows. */
+function ColumnPicker({
+  columns,
+  shows,
+  onToggle,
+}: {
+  columns: Column[];
+  shows: (column: Column) => boolean;
+  onToggle: (column: Column) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) =>
+      event.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`${BULK} inline-flex items-center gap-1.5`}
+      >
+        Columns
+        <Icon name="chevronDown" className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <div className="fade-in absolute right-0 top-full z-20 mt-1 w-48 rounded-xl bg-white p-1.5 shadow-2xl ring-1 ring-slate-200">
+          {columns.map((c) => (
+            <label
+              key={c}
+              className="flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-navy hover:bg-slate-100"
+            >
+              <input
+                type="checkbox"
+                checked={shows(c)}
+                onChange={() => onToggle(c)}
+                className="h-4 w-4 accent-accent"
+              />
+              {OPTIONAL[c]}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Badge({
   tone,
   children,
@@ -774,7 +1092,7 @@ function Badge({
   };
   return (
     <span
-      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${tones[tone]}`}
+      className={`rounded-full px-1.5 py-px text-[11px] font-semibold ${tones[tone]}`}
     >
       {children}
     </span>
@@ -899,7 +1217,7 @@ function PriceDialog({
           </label>
         )}
         {error && (
-          <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+          <p className="rounded-xl bg-rose-50 px-3 py-3 text-sm text-rose-600">
             {error}
           </p>
         )}
@@ -1088,7 +1406,7 @@ function ImportDialog({
               Colour. Several in one cell: put ; between them.
             </p>
             {error && (
-              <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">
+              <p className="rounded-xl bg-rose-50 px-3 py-3 text-sm text-rose-600">
                 {error}
               </p>
             )}

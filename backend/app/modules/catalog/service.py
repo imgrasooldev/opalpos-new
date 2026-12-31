@@ -869,6 +869,10 @@ async def bulk(session: AsyncSession, user: User, data: BulkAction) -> BulkResul
         await _get(session, user, ItemLabel, data.value)
     elif data.action.endswith("_modifier_group") and data.value:
         await modifiers.get_group(session, user, data.value)
+    elif data.action.endswith("_location") and data.value:
+        branch = await session.get(Branch, data.value)
+        if branch is None or branch.business_id != user.business_id:
+            raise AppError(404, "not_found", "Location not found.")
     result = BulkResult(changed=0)
     for start in range(0, len(found), BULK_PART):
         await _bulk_part(session, user, data, found[start : start + BULK_PART], result)
@@ -917,6 +921,10 @@ async def _bulk_part(
         )
         if data.action == "add_modifier_group":
             session.add_all(ProductModifierGroup(product_id=i, group_id=data.value) for i in ids)
+    elif data.action == "add_location" and data.value:
+        changed = await _add_location(session, ids, data.value)
+    elif data.action == "remove_location" and data.value:
+        changed = await _remove_location(session, user, ids, data.value, result)
     elif data.action == "set_price":
         priced: ColumnElement[bool] = Variant.product_id.in_(ids)
         if data.only_unpriced:
@@ -929,6 +937,56 @@ async def _bulk_part(
         if data.activate:
             await _activate(session, user, list(touched), result)
     result.changed += changed
+
+
+async def _sold_at(
+    session: AsyncSession, ids: list[uuid.UUID]
+) -> tuple[set[uuid.UUID], dict[uuid.UUID, set[uuid.UUID]]]:
+    """The products sold at every location, and the locations of each of the others."""
+    everywhere = set(
+        await session.scalars(select(Product.id).where(Product.id.in_(ids), Product.all_locations.is_(True)))
+    )
+    places: dict[uuid.UUID, set[uuid.UUID]] = {i: set() for i in ids if i not in everywhere}
+    for product_id, branch_id in await session.execute(
+        select(ProductBranch.product_id, ProductBranch.branch_id).where(ProductBranch.product_id.in_(places))
+    ):
+        places[product_id].add(branch_id)
+    return everywhere, places
+
+
+async def _add_location(session: AsyncSession, ids: list[uuid.UUID], branch_id: uuid.UUID) -> int:
+    _, places = await _sold_at(session, ids)
+    new = [i for i, at in places.items() if branch_id not in at]
+    session.add_all(ProductBranch(product_id=i, branch_id=branch_id) for i in new)
+    await session.execute(update(Product).where(Product.id.in_(new)).values(updated_at=utcnow()))
+    return len(new)
+
+
+async def _remove_location(
+    session: AsyncSession, user: User, ids: list[uuid.UUID], branch_id: uuid.UUID, result: BulkResult
+) -> int:
+    """Not sold here any more. Its stock count here stays, and so does a product's only location."""
+    everywhere, places = await _sold_at(session, ids)
+    others = {
+        i: is_open
+        for i, is_open in await session.execute(
+            select(Branch.id, Branch.is_active).where(
+                Branch.business_id == user.business_id, Branch.id != branch_id
+            )
+        )
+    }
+    here = {i for i, at in places.items() if branch_id in at} | everywhere
+    left = {i: set(others) if i in everywhere else places[i] - {branch_id} for i in here}
+    done = [i for i, at in left.items() if any(others.get(b) for b in at)]
+    split = [i for i in done if i in everywhere]
+    session.add_all(ProductBranch(product_id=i, branch_id=b) for i in split for b in others)
+    await session.execute(
+        delete(ProductBranch).where(ProductBranch.branch_id == branch_id, ProductBranch.product_id.in_(done))
+    )
+    await session.execute(update(Product).where(Product.id.in_(split)).values(all_locations=False))
+    await session.execute(update(Product).where(Product.id.in_(done)).values(updated_at=utcnow()))
+    result.only_location += len(here) - len(done)
+    return len(done)
 
 
 async def _activate(session: AsyncSession, user: User, ids: list[uuid.UUID], result: BulkResult) -> int:
@@ -964,6 +1022,7 @@ def _stock_per_variant(business_id: uuid.UUID, branch_id: uuid.UUID | None) -> A
         select(
             Variant.product_id.label("pid"),
             Variant.price.label("price"),
+            Variant.cost.label("cost"),
             Variant.sku.label("sku"),
             Variant.reorder_point.label("reorder_point"),
             func.coalesce(func.sum(StockLevel.quantity), 0).label("qty"),
@@ -971,7 +1030,14 @@ def _stock_per_variant(business_id: uuid.UUID, branch_id: uuid.UUID | None) -> A
         .select_from(Variant)
         .outerjoin(StockLevel, and_(*join_on))
         .where(Variant.business_id == business_id, Variant.is_active)
-        .group_by(Variant.id, Variant.product_id, Variant.price, Variant.sku, Variant.reorder_point)
+        .group_by(
+            Variant.id,
+            Variant.product_id,
+            Variant.price,
+            Variant.cost,
+            Variant.sku,
+            Variant.reorder_point,
+        )
         .subquery()
     )
 
@@ -1005,6 +1071,8 @@ def _filtered(
             func.count().label("n"),
             func.min(per_variant.c.price).label("pmin"),
             func.max(per_variant.c.price).label("pmax"),
+            func.min(per_variant.c.cost).label("cmin"),
+            func.max(per_variant.c.cost).label("cmax"),
             func.min(per_variant.c.sku).label("sku"),
             func.sum(per_variant.c.qty).label("qty"),
             func.max(low_case).label("low"),
@@ -1085,6 +1153,7 @@ async def list_products(
     page_size: int,
     label_id: uuid.UUID | None = None,
     modifier_group_id: uuid.UUID | None = None,
+    show_cost: bool = False,
 ) -> ProductPage:
     query, per_product = _filtered(
         user,
@@ -1126,6 +1195,7 @@ async def list_products(
             )
         )
     )
+    _, places = await _sold_at(session, [row[0].id for row in rows])
     items = []
     for row in rows:
         product: Product = row[0]
@@ -1141,6 +1211,10 @@ async def list_products(
                 variants=count,
                 price_min=row.pmin or Decimal(0),
                 price_max=row.pmax or Decimal(0),
+                cost_min=row.cmin if show_cost else None,
+                cost_max=row.cmax if show_cost else None,
+                all_locations=product.all_locations,
+                branch_ids=sorted(places.get(product.id, ()), key=str),
                 stock=Decimal(row.qty or 0) if product.track_stock else None,
                 low_stock=bool(product.track_stock and row.low),
                 age_restricted=product.age_restricted or product.id in checked,

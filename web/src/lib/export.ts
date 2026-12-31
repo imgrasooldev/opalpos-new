@@ -50,6 +50,54 @@ export function saveTable(
   URL.revokeObjectURL(url);
 }
 
+/** The table on paper, or as a PDF: the browser's own print window has "Save as PDF". */
+export function printTable(
+  title: string,
+  heads: string[],
+  rows: ExportValue[][],
+) {
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0";
+  document.body.append(frame);
+  const page = frame.contentDocument;
+  const view = frame.contentWindow;
+  if (!page || !view) return frame.remove();
+  page.title = title;
+  const style = page.createElement("style");
+  style.textContent = `
+    @page { size: landscape; margin: 0.5in; }
+    body { font: 11px Arial, sans-serif; color: #000; margin: 0; }
+    h1 { font-size: 16px; margin: 0 0 10px; }
+    table { width: 100%; border-collapse: collapse; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    th, td { border: 1px solid #bbb; padding: 4px 6px; text-align: left; }
+    td.n { text-align: right; }`;
+  page.head.append(style);
+  const heading = page.createElement("h1");
+  heading.textContent = title;
+  const table = page.createElement("table");
+  const top = table.createTHead().insertRow();
+  for (const head of heads) {
+    const cell = page.createElement("th");
+    cell.textContent = head;
+    top.append(cell);
+  }
+  const body = table.createTBody();
+  for (const row of rows) {
+    const line = body.insertRow();
+    for (const value of row) {
+      const cell = line.insertCell();
+      cell.textContent = words(value);
+      if (typeof value === "number") cell.className = "n";
+    }
+  }
+  page.body.append(heading, table);
+  view.addEventListener("afterprint", () => setTimeout(() => frame.remove()));
+  view.focus();
+  view.print();
+}
+
 const words = (value: ExportValue): string =>
   value === null || value === undefined
     ? ""

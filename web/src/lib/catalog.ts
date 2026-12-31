@@ -153,6 +153,11 @@ export type ProductRow = {
   variants: number;
   price_min: string;
   price_max: string;
+  /** Only for people who can edit products. Missing from an API not updated yet. */
+  cost_min?: string | null;
+  cost_max?: string | null;
+  all_locations?: boolean;
+  branch_ids?: string[];
   stock: string | null;
   low_stock: boolean;
   age_restricted: boolean;
