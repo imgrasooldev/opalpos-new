@@ -19,9 +19,9 @@ from app.core.errors import AppError
 from app.modules.addons.service import REWARDS, TIPS, require_addon
 from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
-from app.modules.catalog.models import PriceListPrice, Product, ProductBranch, Unit, Variant
+from app.modules.catalog.models import Product, ProductBranch, Unit, Variant
 from app.modules.catalog.modifiers import of_products as modifiers_of
-from app.modules.catalog.pricing import location_prices
+from app.modules.catalog.pricing import customer_prices, location_prices
 from app.modules.catalog.schemas import ModifierPick, VariantHit
 from app.modules.catalog.service import can_be_sold, variant_hits
 from app.modules.customers.models import Customer
@@ -331,15 +331,8 @@ async def build_cart(
         )
     }
     prices = await location_prices(session, user.business_id, branch.id, ids)
-    if customer is not None and customer.price_list_id:
-        prices |= {
-            v: p
-            for v, p in await session.execute(
-                select(PriceListPrice.variant_id, PriceListPrice.price).where(
-                    PriceListPrice.price_list_id == customer.price_list_id, PriceListPrice.variant_id.in_(ids)
-                )
-            )
-        }
+    if customer is not None:
+        prices |= await customer_prices(session, user.business_id, customer, ids)
     stock = dict(
         (
             await session.execute(

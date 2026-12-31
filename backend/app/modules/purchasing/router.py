@@ -74,10 +74,15 @@ async def orders(
 
 @router.get("/purchase-orders/suggest", response_model=list[Suggestion])
 async def suggest(
-    branch_id: uuid.UUID, user: View, session: SessionDep, supplier_id: uuid.UUID | None = None
+    branch_id: uuid.UUID,
+    user: View,
+    session: SessionDep,
+    supplier_id: uuid.UUID | None = None,
+    out_of_stock: bool = False,
 ) -> list[Suggestion]:
-    """Low-stock items at a location and how many to order."""
-    return await service.suggest(session, user, branch_id, supplier_id)
+    """Low-stock items at a location and how many to order (1,000 at most). With out_of_stock=true also those
+    that ran out but have no low stock alert, one of each; their reorder_point is null."""
+    return await service.suggest(session, user, branch_id, supplier_id, out_of_stock)
 
 
 @router.get("/purchase-orders/forecast", response_model=list[Forecast])

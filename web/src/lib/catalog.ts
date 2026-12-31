@@ -284,6 +284,10 @@ export function priceRange(from: string, to: string): string {
     : `${money(from)} – ${money(to)}`;
 }
 
+/** The unit of an item sold one by one ("ea" is its older short name). */
+export const isPiece = (short: string | null | undefined) =>
+  short === "pcs" || short === "ea";
+
 /** 12 or 12.5, never 12.000. */
 export function qty(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";

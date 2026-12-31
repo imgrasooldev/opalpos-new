@@ -232,6 +232,7 @@ PATCH /item-options/{item_id} | Change an option
 DELETE /item-options/{item_id} | Delete an option
 GET /price-lists | List the price lists (other prices, such as wholesale)
 POST /price-lists | Add a price list
+POST /price-lists/{item_id}/fill | Set many prices on a list at once, e.g. 15% lower than normal
 PATCH /price-lists/{item_id} | Change a price list
 DELETE /price-lists/{item_id} | Delete a price list
 GET /products | List and filter the shop's products
@@ -246,6 +247,7 @@ PUT /products/{product_id} | Change a product
 DELETE /products/{product_id} | Delete a product
 PUT /variants/{variant_id}/availability | Mark one variation sold out, or for sale again
 GET /variants | Find an item to sell: scan a barcode or type its name
+POST /variants/barcodes | Make barcodes for items that have none
 GET /variants/prices | Get the prices of items at one location
 GET /inventory | See how many of each item are in stock
 GET /inventory/summary | Stock totals: items, value, low and out of stock

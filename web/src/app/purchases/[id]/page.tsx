@@ -62,6 +62,9 @@ type Line = {
   lot: string;
 };
 
+/** The API takes no more on one order. */
+const MOST_LINES = 500;
+
 const DAY = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
   timeZone: "UTC",
@@ -262,7 +265,7 @@ function PurchaseOrderView() {
     setError(null);
     const { data, error: problem } = await request<Suggestion[]>(
       "GET",
-      `purchase-orders/suggest?${new URLSearchParams({ branch_id: branch, ...(supplier ? { supplier_id: supplier } : {}) })}`,
+      `purchase-orders/suggest?${new URLSearchParams({ branch_id: branch, ...(supplier ? { supplier_id: supplier } : {}), out_of_stock: "true" })}`,
     );
     if (problem) {
       setError(problem);
@@ -271,13 +274,37 @@ function PurchaseOrderView() {
     const fresh = (data ?? []).filter(
       (s) => !lines.some((l) => l.variant_id === s.variant_id),
     );
-    if (!fresh.length) {
-      feedback.toast("Nothing low here that isn't already on order");
+    const low = fresh.filter((s) => s.reorder_point !== null);
+    const gone = fresh.filter((s) => s.reorder_point === null);
+    const room = MOST_LINES - lines.length - low.length;
+    const place =
+      locations.find((b) => b.id === branch)?.name ?? "this location";
+    // A shop that never set alerts would find nothing low while its shelves are empty.
+    const also =
+      gone.length > 0 &&
+      room > 0 &&
+      (await feedback.confirm({
+        title:
+          gone.length > room
+            ? `Add the first ${room} items that ran out?`
+            : `Add ${gone.length} ${gone.length === 1 ? "item" : "items"} that ran out?`,
+        message: `${low.length ? "" : "No item is at its low stock alert. "}${gone.length === 1 ? "1 item has" : `${gone.length >= 1000 ? "1,000 or more" : gone.length} items have`} none left at ${place} and no low stock alert${supplier ? " (from this supplier, or with no supplier set)" : ""}. They are added with a quantity of 1, which you can change.${gone.length > room ? ` An order holds ${MOST_LINES} items.` : ""}`,
+        confirmLabel: "Add them",
+      }));
+    const chosen = [
+      ...low.slice(0, Math.max(MOST_LINES - lines.length, 0)),
+      ...(also ? gone.slice(0, room) : []),
+    ];
+    if (!chosen.length) {
+      if (!gone.length)
+        feedback.toast("Nothing low here that isn't already on order");
+      else if (room <= 0)
+        feedback.toast(`An order holds ${MOST_LINES} items`, "error");
       return;
     }
     setLines((c) => [
       ...c,
-      ...fresh.map((s) => ({
+      ...chosen.map((s) => ({
         variant_id: s.variant_id,
         name: itemName(s.product_name, s.variant_name),
         sku: s.sku,
@@ -294,7 +321,7 @@ function PurchaseOrderView() {
       })),
     ]);
     feedback.toast(
-      `${fresh.length} low stock ${fresh.length === 1 ? "item" : "items"} added`,
+      `${chosen.length} ${chosen.length === 1 ? "item" : "items"} added`,
     );
   }
 

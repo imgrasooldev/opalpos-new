@@ -1415,9 +1415,9 @@ function PriceDialog({
 
 const TEMPLATE =
   "Item name,Option 1 name,Option 1 value,SKU,Barcode,Price,Cost,Category,Brand,Unit,Reorder point,E-liquid ml,Age restricted,Track stock,Stock\n" +
-  "Geek Bar Pulse,Flavor,Mango,GB-MANGO,,19.99,9.00,Disposables,Geek Bar,Each,5,16,yes,yes,12\n" +
-  "Geek Bar Pulse,Flavor,Mint,GB-MINT,,19.99,9.00,Disposables,Geek Bar,Each,5,16,yes,yes,8\n" +
-  "Zippo lighter,,,ZIP-1,041689000011,24.99,12.50,Accessories,Zippo,Each,2,,no,yes,4\n";
+  "Geek Bar Pulse,Flavor,Mango,GB-MANGO,,19.99,9.00,Disposables,Geek Bar,Piece,5,16,yes,yes,12\n" +
+  "Geek Bar Pulse,Flavor,Mint,GB-MINT,,19.99,9.00,Disposables,Geek Bar,Piece,5,16,yes,yes,8\n" +
+  "Zippo lighter,,,ZIP-1,041689000011,24.99,12.50,Accessories,Zippo,Piece,2,,no,yes,4\n";
 
 function ImportDialog({
   locations,

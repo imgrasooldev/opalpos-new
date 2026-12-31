@@ -58,6 +58,7 @@ export function CatalogList<T extends Row>({
   module = "products",
   sameLevel,
   wide = false,
+  rowAction,
 }: {
   path: string;
   active: string;
@@ -77,6 +78,8 @@ export function CatalogList<T extends Row>({
   sameLevel?: (a: T, b: T) => boolean;
   /** A wider add / edit dialog. */
   wide?: boolean;
+  /** One more button per row for people who can edit; `reload` reads the list again. */
+  rowAction?: (row: T, reload: () => Promise<void>) => ReactNode;
 }) {
   const shop = useShop();
   const { me, request } = shop;
@@ -256,6 +259,7 @@ export function CatalogList<T extends Row>({
                                 {step < 0 ? "↑" : "↓"}
                               </button>
                             ))}
+                          {canEdit && rowAction?.(row, load)}
                           {canEdit && (
                             <button
                               onClick={() => setEditing(row)}
@@ -328,14 +332,14 @@ export function CatalogList<T extends Row>({
   );
 }
 
-function ListDialog({
+export function ListDialog({
   title,
   onClose,
   submit,
   children,
-  wide,
+  wide = false,
 }: {
-  wide: boolean;
+  wide?: boolean;
   title: string;
   onClose: () => void;
   submit: (form: FormData) => Promise<string | null>;

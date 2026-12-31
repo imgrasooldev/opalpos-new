@@ -249,6 +249,11 @@ class NameLookup:
             select(Unit.id, Unit.abbreviation).where(Unit.business_id == bid)
         ):
             self.cache.setdefault((Unit, short.lower()), row_id)
+        # "Each" in an older file is the shop's Piece, not a new unit.
+        piece = next((r for n in service.PIECE_NAMES if (r := self.cache.get((Unit, n)))), None)
+        if piece:
+            for name in service.PIECE_NAMES:
+                self.cache.setdefault((Unit, name), piece)
 
     async def get(self, model: type, name: str) -> uuid.UUID | None:
         name = name.strip()[:80]

@@ -201,6 +201,23 @@ class PriceListIn(BaseModel):
     is_active: bool = True
 
 
+class PriceListFill(BaseModel):
+    # Against the normal price: -15 is 15% lower, 10 is 10% higher, 0 is the same.
+    percent: Decimal = Field(ge=-95, le=500, max_digits=6, decimal_places=2)
+    # Only this category (with what is under it); null = every item.
+    category_id: uuid.UUID | None = None
+    # Leave the prices already on the list, fill only what isn't there.
+    only_missing: bool = False
+
+
+class PriceListFilled(BaseModel):
+    variants: int
+
+
+class BarcodesIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
+
+
 class PriceListOut(BaseModel):
     id: uuid.UUID
     name: str

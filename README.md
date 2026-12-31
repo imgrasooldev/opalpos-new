@@ -120,6 +120,8 @@ files (CSV, zip, SVG) come as they are. The web app unwraps the data in one plac
 | POST | `/api/v1/products/bulk` | Many items at once: archive, restore, delete, category, brand, price, age check, available, show on POS, labels, modifier groups, add to / remove from a location |
 | GET, POST | `/api/v1/products/export`, `/api/v1/products/import` | CSV, one row per variant; import up to 5,000 rows |
 | GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock and price at a location |
+| POST | `/api/v1/price-lists/{id}/fill` | Set many prices on a list from the normal ones, e.g. 15% lower (`products.edit`) |
+| POST | `/api/v1/variants/barcodes` | Make an in-store barcode for variants that have none (`products.edit`) |
 | GET | `/api/v1/variants/prices?ids=&branch_id=` | Price of each variant at a location (for labels; later checkout) |
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
 | POST | `/api/v1/inventory/adjust` | Initial (starting stock), received, restock return, recount, damaged, theft, lost (`inventory.adjust`); per line a note and, for stock that comes in, its unit cost |
@@ -394,7 +396,7 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - **Items** have one or more **variants** (Flavor × Nicotine, up to 3 options). Price, cost, SKU, barcode, e-liquid ml
   (for per-ml excise tax), low-stock alert and stock belong to the variant. An item with no options has one variant.
   SKU and barcode are unique in the shop; "New" makes an in-store EAN-13 starting with 2.
-- Per item: category (one level of sub-categories), brand, unit (Each / ml / g / oz are made for every shop; decimals
+- Per item: category (one level of sub-categories), brand, unit (Piece / ml / g / oz are made for every shop; decimals
   only where the unit allows them), picture (made small in the browser: 600 px and a 96 px thumbnail), age restricted
   (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
 - **Adding an item** is one page and one Save: name, single or with variations, prices and the quantity at each
@@ -427,8 +429,10 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - **Price lists** (e.g. Wholesale, Premium): an optional price per variant. A location can sell at a list's prices
   (Settings → Locations → "Prices at this location", `branches.price_list_id`, migration 0020), e.g. a store in a
   pricier area; items not on the list keep their own price, and a list that is switched off is ignored. Use
-  `app.modules.catalog.pricing.location_prices` for the price at a location. Checkout will also let a customer's list
-  (Wholesale) come before the location's.
+  `app.modules.catalog.pricing.location_prices` for the price at a location. At checkout a customer's
+  own list (Wholesale) comes first, then the lists of their groups (`customer_groups.price_list_id`, migration 0059;
+  the lowest price when several have the item), then the location's: `pricing.customer_prices`. "Set prices" fills a
+  list from the normal prices, e.g. 15% lower.
 - **Stock** lives in `stock_levels` (variant × location) and only changes through
   `app.modules.inventory.service.change_stock`, which also writes `stock_movements` (who, when, why, quantity after).
   Sales, refunds, purchases and transfers must use it too. Stock may go below zero.

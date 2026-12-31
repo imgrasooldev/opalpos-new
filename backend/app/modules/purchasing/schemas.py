@@ -162,7 +162,7 @@ class OrderPage(BaseModel):
 
 class Suggestion(ItemLine):
     on_hand: Decimal
-    reorder_point: Decimal
+    reorder_point: Decimal | None  # null: none is set, the item is only sold out
     restock_to: Decimal | None
     suggested: Decimal
     unit_cost: Decimal | None

@@ -9,13 +9,13 @@ import uuid
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch
-from app.modules.catalog.models import Product, Variant
+from app.modules.catalog.models import Product, ProductBranch, Variant
 from app.modules.catalog.packs import of_variants
 from app.modules.inventory import items as docs
 from app.modules.inventory.lots import LotPart
@@ -483,21 +483,33 @@ async def incoming(
 
 
 async def suggest(
-    session: AsyncSession, user: User, branch_id: uuid.UUID, supplier_id: uuid.UUID | None = None
+    session: AsyncSession,
+    user: User,
+    branch_id: uuid.UUID,
+    supplier_id: uuid.UUID | None = None,
+    out_of_stock: bool = False,
 ) -> list[Suggestion]:
     """Items at or below their reorder point here, with how many to order (up to the restock level).
 
-    With a supplier: only its items and items with no supplier set.
+    With a supplier: only its items and items with no supplier set. With out_of_stock: after those, items
+    sold here that have none left but no reorder point, one of each (up to their restock level if set).
     """
     branch = await docs.branch_of(session, user, branch_id)
     level = select(StockLevel).where(StockLevel.branch_id == branch.id).subquery()
     only = [or_(Product.supplier_id == supplier_id, Product.supplier_id.is_(None))] if supplier_id else []
+    point_here = func.coalesce(level.c.reorder_point, Variant.reorder_point)
+    left = func.coalesce(level.c.quantity, 0)
+    wanted: ColumnElement[bool] = left <= point_here
+    if out_of_stock:
+        here = select(ProductBranch.product_id).where(ProductBranch.branch_id == branch.id)
+        gone = and_(point_here.is_(None), left <= 0, or_(Product.all_locations, Product.id.in_(here)))
+        wanted = or_(wanted, gone)
     rows = (
         await session.execute(
             select(
                 Variant.id,
-                func.coalesce(level.c.quantity, 0),
-                func.coalesce(level.c.reorder_point, Variant.reorder_point),
+                left,
+                point_here,
                 level.c.restock_to,
                 Variant.cost,
                 Product.supplier_id,
@@ -510,11 +522,10 @@ async def suggest(
                 Variant.is_active,
                 Product.is_active,
                 Product.track_stock,
-                func.coalesce(level.c.reorder_point, Variant.reorder_point).is_not(None),
-                func.coalesce(level.c.quantity, 0)
-                <= func.coalesce(level.c.reorder_point, Variant.reorder_point),
+                wanted,
                 *only,
             )
+            .order_by(point_here.is_(None), func.lower(Product.name), Variant.id)
             .limit(1000)
         )
     ).all()
@@ -529,8 +540,8 @@ async def suggest(
         if item is None:
             continue
         have = Decimal(quantity or 0)
-        point = Decimal(point)
-        target = Decimal(restock) if restock is not None else max(point * 2, Decimal(1))
+        point = None if point is None else Decimal(point)
+        target = Decimal(restock) if restock is not None else max((point or ZERO) * 2, Decimal(1))
         waiting = on_order.get(variant_id, ZERO)
         need = target - have - waiting
         if not item.decimals:
@@ -551,7 +562,7 @@ async def suggest(
                 packs=packs.get(variant_id, []),
             )
         )
-    out.sort(key=lambda x: (x.product_name.lower(), x.variant_name.lower()))
+    out.sort(key=lambda x: (x.reorder_point is None, x.product_name.lower(), x.variant_name.lower()))
     return out
 
 

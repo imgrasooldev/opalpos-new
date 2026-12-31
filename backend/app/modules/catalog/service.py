@@ -61,17 +61,20 @@ from app.modules.catalog.schemas import (
     VariantHit,
     VariantOut,
 )
+from app.modules.customers.models import Customer, CustomerGroup
 from app.modules.inventory.models import StockLevel
 from app.modules.inventory.service import change_stock, variant_name
 from app.modules.shop_settings.models import TaxRate
 
 MAX_LIST_ROWS = 500  # categories, brands, units, options, price lists per shop
 DEFAULT_UNITS = [
-    ("Each", "ea", False),
+    ("Piece", "pcs", False),
     ("Milliliter", "ml", True),
     ("Gram", "g", True),
     ("Ounce", "oz", True),
 ]
+# One thing, however a file or the library writes it.
+PIECE_NAMES = ("piece", "pieces", "pcs", "pc", "each", "ea")
 
 LABELS: dict[type, str] = {
     Category: "category",
@@ -240,7 +243,7 @@ async def save_brand(
 
 
 async def ensure_default_units(session: AsyncSession, business_id: uuid.UUID) -> None:
-    """A shop's first look at units gets Each / ml / g / oz."""
+    """A shop's first look at units gets Piece / ml / g / oz."""
     if await session.scalar(select(Unit.id).where(Unit.business_id == business_id).limit(1)):
         return
     session.add_all(
@@ -435,6 +438,15 @@ async def list_price_lists(session: AsyncSession, user: User) -> list[PriceListO
     ]
 
 
+async def get_price_list(
+    session: AsyncSession, user: User, list_id: uuid.UUID, category_id: uuid.UUID | None
+) -> PriceList:
+    """The list to fill, once the category is known to be this shop's too."""
+    if category_id:
+        await _get(session, user, Category, category_id)
+    return await _get(session, user, PriceList, list_id)
+
+
 async def save_price_list(
     session: AsyncSession, user: User, data: PriceListIn, list_id: uuid.UUID | None = None
 ) -> PriceListOut:
@@ -477,6 +489,10 @@ async def delete_row[T: (Category, Brand, Unit, ItemOption, PriceList, ItemLabel
         await session.execute(update(Product).where(Product.unit_id == row.id).values(unit_id=None))
     elif model is PriceList:
         await session.execute(update(Branch).where(Branch.price_list_id == row.id).values(price_list_id=None))
+        for owner in (Customer, CustomerGroup):
+            await session.execute(
+                update(owner).where(owner.price_list_id == row.id).values(price_list_id=None)
+            )
     await session.delete(row)
     await session.commit()
 

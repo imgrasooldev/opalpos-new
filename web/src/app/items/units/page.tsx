@@ -10,7 +10,7 @@ export default function UnitsPage() {
       path="units"
       active="/items/units"
       title="Units"
-      subtitle="How an item is counted and sold. Most items are sold by Each."
+      subtitle="How an item is counted and sold. Most items are sold by the Piece."
       noun="unit"
       empty="No units."
       columns={[
@@ -31,7 +31,7 @@ export default function UnitsPage() {
         },
       ]}
       deleteMessage={(row) =>
-        `${count(row.products, "item")} will be counted as Each.`
+        `${count(row.products, "item")} will be counted as Piece.`
       }
       form={(row) => (
         <>

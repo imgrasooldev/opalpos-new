@@ -41,7 +41,7 @@ class Brand(IdMixin, TimestampMixin, AdminTempMixin, Base):
 
 
 class Unit(IdMixin, TimestampMixin, AdminTempMixin, Base):
-    """How a product is counted and sold: each, ml, g, oz..."""
+    """How a product is counted and sold: piece, ml, g, oz..."""
 
     __tablename__ = "units"
 

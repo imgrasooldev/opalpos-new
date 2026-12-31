@@ -8,10 +8,11 @@ from app.core.errors import AppError
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
-from app.modules.catalog import modifiers, service, sold, transfer
+from app.modules.catalog import barcodes, modifiers, pricing, service, sold, transfer
 from app.modules.catalog.models import Brand, Category, ItemLabel, ItemOption, PriceList, SavedDiscount, Unit
 from app.modules.catalog.schemas import (
     AvailabilityIn,
+    BarcodesIn,
     BrandIn,
     BrandOut,
     BulkAction,
@@ -30,6 +31,8 @@ from app.modules.catalog.schemas import (
     OptionIn,
     OptionOut,
     OrderIn,
+    PriceListFill,
+    PriceListFilled,
     PriceListIn,
     PriceListOut,
     ProductCounts,
@@ -153,6 +156,15 @@ async def update_price_list(
     item_id: uuid.UUID, data: PriceListIn, user: Edit, session: SessionDep
 ) -> PriceListOut:
     return await service.save_price_list(session, user, data, item_id)
+
+
+@router.post("/price-lists/{item_id}/fill", response_model=PriceListFilled)
+async def fill_price_list(
+    item_id: uuid.UUID, data: PriceListFill, user: Edit, session: SessionDep
+) -> PriceListFilled:
+    """Put many items on the list at once, from their normal prices (e.g. 15% lower)."""
+    row = await service.get_price_list(session, user, item_id, data.category_id)
+    return PriceListFilled(variants=await pricing.fill_list(session, row.business_id, row.id, data))
 
 
 @router.delete("/price-lists/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -438,6 +450,12 @@ async def set_availability(
 ) -> None:
     """Mark one variant sold out, or for sale again."""
     await service.set_available(session, user, variant_id, data.available)
+
+
+@router.post("/variants/barcodes", response_model=dict[uuid.UUID, str])
+async def make_barcodes(data: BarcodesIn, user: Edit, session: SessionDep) -> dict[uuid.UUID, str]:
+    """A new in-store barcode for each variant that has none; the answer holds only those."""
+    return await barcodes.give(session, user, data.ids)
 
 
 @router.get("/variants/prices", response_model=dict[uuid.UUID, Decimal])

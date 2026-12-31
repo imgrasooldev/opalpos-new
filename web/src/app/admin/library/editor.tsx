@@ -192,7 +192,7 @@ export function LibraryEditor({
                 label="Unit"
                 name="unit"
                 maxLength={40}
-                defaultValue={product?.unit ?? "Each"}
+                defaultValue={product?.unit ?? "Piece"}
               />
             </div>
             <datalist id="library-brands">

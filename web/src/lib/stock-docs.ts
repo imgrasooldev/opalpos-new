@@ -129,7 +129,8 @@ export type Forecast = ItemLine & {
 
 export type Suggestion = ItemLine & {
   on_hand: string;
-  reorder_point: string;
+  /** null: no low stock alert is set, the item only ran out. */
+  reorder_point: string | null;
   restock_to: string | null;
   suggested: string;
   unit_cost: string | null;

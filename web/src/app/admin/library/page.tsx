@@ -31,9 +31,9 @@ const SELECT =
 
 const TEMPLATE =
   "Item name,Option 1 name,Option 1 value,SKU,Barcode,Price,Category,Brand,Unit,E-liquid ml,Age restricted,Track stock,Description\n" +
-  "Sample disposable 5000,Flavor,Mango,,,19.99,Disposables,Sample brand,Each,10,yes,yes,\n" +
-  "Sample disposable 5000,Flavor,Mint,,,19.99,Disposables,Sample brand,Each,10,yes,yes,\n" +
-  "Sample rolling papers 1 1/4,,,,,2.49,Rolling papers,Sample brand,Each,,yes,yes,\n";
+  "Sample disposable 5000,Flavor,Mango,,,19.99,Disposables,Sample brand,Piece,10,yes,yes,\n" +
+  "Sample disposable 5000,Flavor,Mint,,,19.99,Disposables,Sample brand,Piece,10,yes,yes,\n" +
+  "Sample rolling papers 1 1/4,,,,,2.49,Rolling papers,Sample brand,Piece,,yes,yes,\n";
 
 type ImportResult = { created: number; updated: number; errors: string[] };
 

@@ -218,3 +218,23 @@ async def test_product_list_counts_and_sales(client: AsyncClient) -> None:
     await _call(client, "GET", cashier, "products/counts")
     await _call(client, "GET", cashier, url, code=403)
     await _call(client, "GET", cashier, "products?sort=-sold", code=403)
+
+
+async def test_order_what_ran_out_without_an_alert(client: AsyncClient) -> None:
+    s = await _shop(client)
+    owner, main = s["owner"], s["main"]
+    url = f"purchase-orders/suggest?branch_id={main['id']}"
+    before = await _call(client, "GET", owner, url)
+    for name, more in (
+        ("Gone", {}),
+        ("Untracked", {"track_stock": False}),
+        ("Archived", {"is_active": False}),
+    ):
+        body = {"name": name, "variants": [{"price": "5"}], **more}
+        await _call(client, "POST", owner, "products", body, 201)
+    assert await _call(client, "GET", owner, url) == before
+    rows = await _call(client, "GET", owner, f"{url}&out_of_stock=true")
+    assert rows[: len(before)] == before
+    extra = rows[len(before) :]
+    assert {r["product_name"] for r in extra} == {"Gone"}
+    assert extra[0]["reorder_point"] is None and Decimal(extra[0]["suggested"]) == 1

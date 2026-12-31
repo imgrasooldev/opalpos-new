@@ -21,6 +21,7 @@ import {
 } from "@/components/pack-editor";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
+  isPiece,
   makeBarcode,
   qty,
   shrinkImage,
@@ -1108,8 +1109,10 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                     <SelectInput
                       label="Sold by"
                       value={
-                        lists.units.find((u) => u.id === draft.unit_id)
-                          ?.abbreviation === "ea"
+                        isPiece(
+                          lists.units.find((u) => u.id === draft.unit_id)
+                            ?.abbreviation,
+                        )
                           ? ""
                           : draft.unit_id
                       }
@@ -1129,9 +1132,9 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         });
                       }}
                       options={[
-                        ["", "Each"],
+                        ["", "Piece (pcs)"],
                         ...lists.units
-                          .filter((u) => u.abbreviation !== "ea")
+                          .filter((u) => !isPiece(u.abbreviation))
                           .map(
                             (u) =>
                               [u.id, `${u.name} (${u.abbreviation})`] as [
