@@ -152,6 +152,7 @@ export default function ItemsPage() {
   /** What sold lately, by product; one that isn't here sold none. */
   const [sales, setSales] = useState<Record<string, ProductSales> | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const closePanel = useCallback(() => setOpenId(null), []);
   /** Goes up when something in the list was changed here. */
   const [version, setVersion] = useState(0);
   const [hidden, setHidden] = useState<Column[]>(["sku"]);
@@ -950,9 +951,7 @@ export default function ItemsPage() {
                     <tr
                       key={row.id}
                       id={`product-${row.id}`}
-                      onClick={() =>
-                        setOpenId(openId === row.id ? null : row.id)
-                      }
+                      onClick={() => setOpenId(row.id)}
                       className={`cursor-pointer ${
                         openId === row.id
                           ? "bg-accent/10 shadow-[inset_3px_0_0_var(--accent)]"
@@ -1142,7 +1141,7 @@ export default function ItemsPage() {
           branchId={branchId}
           version={version}
           onMove={{ up: goTo(openAt - 1), down: goTo(openAt + 1) }}
-          onClose={() => setOpenId(null)}
+          onClose={closePanel}
         />
       )}
 

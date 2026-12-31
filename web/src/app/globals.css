@@ -210,6 +210,14 @@ body {
 .drawer-in {
   animation: drawer-in 0.25s ease-out;
 }
+.drawer-out {
+  animation: drawer-out 0.2s ease-in forwards;
+}
+@keyframes drawer-out {
+  to {
+    transform: translateX(100%);
+  }
+}
 
 @keyframes rise-in {
   from {
@@ -232,6 +240,7 @@ body {
   .float-slow,
   .float-fast,
   .drawer-in,
+  .drawer-out,
   .toast-in,
   .dialog-in {
     animation: none;

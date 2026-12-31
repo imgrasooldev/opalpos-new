@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { Icon } from "@/components/icons";
@@ -88,6 +94,7 @@ export function ProductPanel({
   onClose: () => void;
 }) {
   const { me, request } = shop;
+  const panel = useRef<HTMLElement>(null);
   const [loaded, setLoaded] = useState<{
     id: string;
     product: Product | null;
@@ -97,6 +104,36 @@ export function ProductPanel({
   const canStock = can(me, "inventory.adjust");
   const canSales = can(me, "reports.view");
   const { up, down } = onMove;
+  /** The product whose panel is sliding away; another one opened meanwhile stays. */
+  const [leaving, setLeaving] = useState<string | null>(null);
+  if (leaving && leaving !== row.id) setLeaving(null);
+  const going = leaving === row.id;
+  const close = useCallback(() => setLeaving(row.id), [row.id]);
+  useEffect(() => {
+    if (!going) return;
+    const timer = setTimeout(onClose, 180);
+    return () => clearTimeout(timer);
+  }, [going, onClose]);
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target || panel.current?.contains(target)) return;
+      // A menu or a question on top belongs to what is open.
+      if (target.closest("[role=menu], [aria-modal=true]")) return;
+      // Another product's row shows that one here instead.
+      const other = target.closest('tr[id^="product-"]');
+      if (
+        other &&
+        other.id !== `product-${row.id}` &&
+        !target.closest("input, [aria-haspopup]")
+      )
+        return;
+      close();
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [row.id, close]);
 
   useEffect(() => {
     let live = true;
@@ -129,7 +166,7 @@ export function ProductPanel({
         document.querySelector("[aria-modal=true], [role=menu]")
       )
         return;
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") close();
       const move =
         event.key === "ArrowUp" ? up : event.key === "ArrowDown" ? down : null;
       if (move) {
@@ -139,7 +176,7 @@ export function ProductPanel({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, up, down]);
+  }, [close, up, down]);
 
   const ready = loaded?.id === row.id ? loaded : null;
   const product = ready?.product ?? null;
@@ -182,8 +219,9 @@ export function ProductPanel({
 
   return createPortal(
     <aside
+      ref={panel}
       aria-label={row.name}
-      className="drawer-in fixed inset-y-0 right-0 z-[35] flex w-full max-w-[500px] flex-col bg-white shadow-2xl ring-1 ring-slate-200"
+      className={`${going ? "drawer-out" : "drawer-in"} fixed inset-y-0 right-0 z-[35] flex w-full max-w-[500px] flex-col bg-white shadow-2xl ring-1 ring-slate-200`}
     >
       <div className="flex items-start gap-3.5 px-5 pb-3 pt-5">
         <Thumb
@@ -219,7 +257,7 @@ export function ProductPanel({
           <Round label="Product below" onClick={down}>
             <Icon name="chevronDown" className="h-4 w-4" />
           </Round>
-          <Round label="Close" onClick={onClose}>
+          <Round label="Close" onClick={close}>
             <span className="text-lg leading-none">×</span>
           </Round>
         </div>
