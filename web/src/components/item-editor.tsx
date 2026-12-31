@@ -19,6 +19,7 @@ import {
   packsToSave,
   type DraftPack,
 } from "@/components/pack-editor";
+import { PickCard } from "@/components/pick-card";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import {
   isPiece,
@@ -827,7 +828,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
             ? [
                 [
                   "prices",
-                  "Price lists",
+                  "Selling price groups",
                   draft.variants.some((v) =>
                     Object.values(v.prices).some(Boolean),
                   ),
@@ -845,6 +846,9 @@ export function ItemEditor({ productId }: { productId: string | null }) {
           ["description", "Description", draft.description !== ""],
         ]
       : [];
+
+  const otherCategories =
+    lists?.categories.filter((c) => c.id !== draft?.category_id) ?? [];
 
   const packEditor = draft && (
     <PackEditor
@@ -1597,7 +1601,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                           />
                         )}
                         {tab === "prices" && (
-                          <Panel note="Leave empty to sell at the normal price on that list.">
+                          <Panel note="Leave empty to sell at the normal price in that group.">
                             <PriceListTable
                               draft={draft}
                               lists={lists.priceLists}
@@ -1626,69 +1630,64 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         )}
 
                         {tab === "groups" && (
-                          <div className="grid gap-6 lg:grid-cols-3">
-                            <Panel
+                          <div className="grid items-start gap-4 lg:grid-cols-3">
+                            <PickCard
+                              icon="plus"
                               title="Modifier groups"
-                              note="Extras the cashier can add to it, each with its own price."
-                            >
-                              <Chips
-                                items={lists.modifierGroups.map((g) => [
-                                  g.id,
-                                  g.name,
-                                ])}
-                                picked={draft.modifier_group_ids}
-                                onChange={(modifier_group_ids) =>
-                                  patch({ modifier_group_ids })
-                                }
-                                empty={
-                                  <>
-                                    No modifier groups yet.{" "}
-                                    <Link
-                                      href="/items/modifiers"
-                                      className="font-semibold text-accent"
-                                    >
-                                      Add one
-                                    </Link>
-                                  </>
-                                }
-                              />
-                            </Panel>
-                            <Panel
-                              title="Also in categories"
-                              note="Its main category, at the top, is the one in reports."
-                            >
-                              <Chips
-                                items={lists.categories
-                                  .filter((c) => c.id !== draft.category_id)
-                                  .map((c) => [c.id, c.name])}
-                                picked={draft.more_category_ids}
-                                onChange={(more_category_ids) =>
-                                  patch({ more_category_ids })
-                                }
-                                empty="No other categories."
-                              />
-                            </Panel>
-                            <Panel
+                              note="Extras the cashier can add, each with its own price."
+                              items={lists.modifierGroups.map((g) => [
+                                g.id,
+                                g.name,
+                              ])}
+                              picked={draft.modifier_group_ids}
+                              onChange={(modifier_group_ids) =>
+                                patch({ modifier_group_ids })
+                              }
+                              placeholder="Add a modifier group"
+                              empty={
+                                <>
+                                  No modifier groups yet.{" "}
+                                  <Link
+                                    href="/items/modifiers"
+                                    className="font-semibold text-accent"
+                                  >
+                                    Add one
+                                  </Link>
+                                </>
+                              }
+                            />
+                            <PickCard
+                              icon="layers"
+                              title="More categories"
+                              note="Its main category stays the one in reports."
+                              items={otherCategories.map((c) => [c.id, c.name])}
+                              picked={draft.more_category_ids}
+                              onChange={(more_category_ids) =>
+                                patch({ more_category_ids })
+                              }
+                              placeholder={`Search ${otherCategories.length} categories`}
+                              empty="No other categories."
+                            />
+                            <PickCard
+                              icon="tag"
                               title="Labels"
-                              note="To find and report on it."
-                            >
-                              <Chips
-                                items={lists.labels.map((l) => [l.id, l.name])}
-                                picked={draft.label_ids}
-                                onChange={(label_ids) => patch({ label_ids })}
-                                empty={
-                                  <>
-                                    No labels yet.{" "}
-                                    <Link
-                                      href="/items/item-labels"
-                                      className="font-semibold text-accent"
-                                    >
-                                      Add one
-                                    </Link>
-                                  </>
-                                }
-                              />
-                            </Panel>
+                              note="To find it and report on it."
+                              items={lists.labels.map((l) => [l.id, l.name])}
+                              picked={draft.label_ids}
+                              onChange={(label_ids) => patch({ label_ids })}
+                              placeholder="Add a label"
+                              empty={
+                                <>
+                                  No labels yet.{" "}
+                                  <Link
+                                    href="/items/item-labels"
+                                    className="font-semibold text-accent"
+                                  >
+                                    Add one
+                                  </Link>
+                                </>
+                              }
+                            />
                           </div>
                         )}
                       </div>
@@ -1813,18 +1812,9 @@ function Switch({
 }
 
 /** A part of an open tab under More details. */
-function Panel({
-  title,
-  note,
-  children,
-}: {
-  title?: string;
-  note: string;
-  children: ReactNode;
-}) {
+function Panel({ note, children }: { note: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      {title && <h3 className="text-sm font-bold text-navy">{title}</h3>}
       <p className="mb-3 text-xs text-muted">{note}</p>
       {children}
     </div>

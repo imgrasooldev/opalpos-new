@@ -1,6 +1,6 @@
 import uuid
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response, status
 
@@ -19,6 +19,8 @@ from app.modules.catalog.schemas import (
     BulkResult,
     CategoryIn,
     CategoryOut,
+    GroupPricePage,
+    GroupPricesIn,
     GroupProductsIn,
     ImportIn,
     ImportResult,
@@ -156,6 +158,40 @@ async def update_price_list(
     item_id: uuid.UUID, data: PriceListIn, user: Edit, session: SessionDep
 ) -> PriceListOut:
     return await service.save_price_list(session, user, data, item_id)
+
+
+@router.get("/price-lists/{item_id}/prices", response_model=GroupPricePage)
+async def group_prices(
+    item_id: uuid.UUID,
+    user: View,
+    session: SessionDep,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    category_id: uuid.UUID | None = None,
+    show: Literal["all", "set", "missing"] = "all",
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
+    page_size: PageSizeParam = 50,
+) -> GroupPricePage:
+    """Items on sale with their normal price and the one in this group. Not those priced at the register."""
+    row = await service.get_price_list(session, user, item_id, None)
+    return await pricing.prices_on(
+        session,
+        row.business_id,
+        row.id,
+        search=search,
+        category_id=category_id,
+        show=show,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.put("/price-lists/{item_id}/prices", response_model=PriceListFilled)
+async def set_group_prices(
+    item_id: uuid.UUID, data: GroupPricesIn, user: Edit, session: SessionDep
+) -> PriceListFilled:
+    """Set the prices of some items in this group; the others stay. null: back to the normal price."""
+    row = await service.get_price_list(session, user, item_id, None)
+    return PriceListFilled(variants=await pricing.set_prices(session, row.business_id, row.id, data))
 
 
 @router.post("/price-lists/{item_id}/fill", response_model=PriceListFilled)

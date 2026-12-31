@@ -293,7 +293,7 @@ function navFor(me: Me | null): NavSection[] {
         { label: "Brands", icon: "sparkles", href: "/items/brands" },
         { label: "Variations", icon: "settings", href: "/items/options" },
         { label: "Units", icon: "chart", href: "/items/units" },
-        { label: "Price lists", icon: "card", href: "/items/price-lists" },
+        { label: "Selling price groups", icon: "card", href: "/items/price-lists" },
         { label: "Print labels", icon: "receipt", href: "/items/labels" },
       ],
     });

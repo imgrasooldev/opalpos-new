@@ -81,7 +81,7 @@ LABELS: dict[type, str] = {
     Brand: "brand",
     Unit: "unit",
     ItemOption: "option",
-    PriceList: "price list",
+    PriceList: "selling price group",
     ItemLabel: "label",
     SavedDiscount: "discount",
 }
@@ -534,7 +534,7 @@ async def _check_refs(
     for variant in data.variants:
         branches |= set(variant.stock) | set(variant.shelves)
     await owned(Branch, branches, "Location")
-    await owned(PriceList, {pl for v in data.variants for pl in v.prices}, "Price list")
+    await owned(PriceList, {pl for v in data.variants for pl in v.prices}, "Selling price group")
     existing = {v.id for v in data.variants if v.id}
     if existing:
         mine = set(

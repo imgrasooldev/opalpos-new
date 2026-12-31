@@ -600,3 +600,54 @@ async def test_fill_a_price_list(client: AsyncClient) -> None:
     assert [await price("New"), await price("Box")] == ["10.00", "50.00"]
     await fill(422, percent="-100")
     await fill(404, percent="0", category_id=listed["id"])
+
+
+async def test_type_prices_in_a_group(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    cigars = await _post(client, owner, "categories", {"name": "Cigars"})
+    vape = {
+        "name": "Geek Bar",
+        "option_names": ["Flavor"],
+        "variants": [
+            {"option_values": ["Mint"], "price": "20", "sku": "GB-M"},
+            {"option_values": ["Mango"], "price": "21"},
+        ],
+    }
+    made = await _post(client, owner, "products", vape)
+    mint, mango = (v["id"] for v in made["variants"])
+    box = {"name": "Box", "category_id": cigars["id"], "variants": [{"price": "100"}]}
+    await _post(client, owner, "products", box)
+    typed = {"name": "Typed", "price_type": "variable", "variants": [{"price": "0"}]}
+    await _post(client, owner, "products", typed)
+    group = await _post(client, owner, "price-lists", {"name": "DHA"})
+    url = f"{API}/price-lists/{group['id']}/prices"
+
+    async def rows(**params: Any) -> list[tuple[str, str, str | None]]:
+        page = (await client.get(url, params=params, headers=h)).json()
+        assert page["total"] >= len(page["items"])
+        return [(r["product_name"], r["variant_name"], r["price"]) for r in page["items"]]
+
+    async def put(prices: dict[str, str | None], code: int = 200) -> None:
+        body = {"prices": [{"variant_id": v, "price": p} for v, p in prices.items()]}
+        done = await client.put(url, json=body, headers=h)
+        assert done.status_code == code, done.text
+
+    everything = [("Box", "", None), ("Geek Bar", "Mint", None), ("Geek Bar", "Mango", None)]
+    assert await rows() == everything
+    await put({mint: "25", mango: "26.5"})
+    assert await rows(show="set") == [("Geek Bar", "Mint", "25.00"), ("Geek Bar", "Mango", "26.50")]
+    assert await rows(show="missing") == [("Box", "", None)]
+    await put({mint: None, mango: "27"})
+    assert await rows(search="geek mango") == [("Geek Bar", "Mango", "27.00")]
+    assert await rows(search="gb-m") == [("Geek Bar", "Mint", None)]
+    assert await rows(category_id=cigars["id"]) == [("Box", "", None)]
+    assert await rows(page=2, page_size=2) == [("Geek Bar", "Mango", "27.00")]
+    await put({mint: "0"}, 422)
+    await put({group["id"]: "5"}, 404)
+
+    other = bearer(await register(client, username="other", email="o@example.com", phone="(202) 555-0188"))
+    assert (await client.get(url, headers=other)).status_code == 404
+    cashier = bearer(await add_user(client, owner, Role.Cashier))
+    body = {"prices": [{"variant_id": mint, "price": "1"}]}
+    assert (await client.put(url, json=body, headers=cashier)).status_code == 403

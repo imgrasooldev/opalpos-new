@@ -425,7 +425,7 @@ export default function LabelsPage() {
                     value={branchId}
                     onChange={(e) => changePlace(e.target.value)}
                     options={places.map((p) => [p.id, p.name])}
-                    hint="Locations with their own price list get their own prices."
+                    hint="Locations with their own selling price group get their own prices."
                   />
                 )}
                 <div>

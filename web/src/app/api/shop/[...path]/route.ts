@@ -32,7 +32,7 @@ const ALLOWED = [
   /^privacy-requests$/,
   /^customer-groups$/,
   /^customer-groups\/[0-9a-f-]{36}$/,
-  /^price-lists\/[0-9a-f-]{36}\/fill$/,
+  /^price-lists\/[0-9a-f-]{36}\/(fill|prices)$/,
   /^variants\/(prices|barcodes)$/,
   /^inventory$/,
   /^inventory\/(summary|adjust|history|reorder|transfers|counts|expiry|alerts|alert-settings)$/,

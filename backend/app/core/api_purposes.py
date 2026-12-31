@@ -230,11 +230,13 @@ GET /item-options | List the options items come in, such as flavor or strength
 POST /item-options | Add an option with its choices
 PATCH /item-options/{item_id} | Change an option
 DELETE /item-options/{item_id} | Delete an option
-GET /price-lists | List the price lists (other prices, such as wholesale)
-POST /price-lists | Add a price list
-POST /price-lists/{item_id}/fill | Set many prices on a list at once, e.g. 15% lower than normal
-PATCH /price-lists/{item_id} | Change a price list
-DELETE /price-lists/{item_id} | Delete a price list
+GET /price-lists | List the selling price groups (other prices, such as wholesale or one store)
+POST /price-lists | Add a selling price group
+POST /price-lists/{item_id}/fill | Set many prices in a selling price group at once, e.g. 15% lower than normal
+GET /price-lists/{item_id}/prices | See the prices in a selling price group next to the normal ones
+PUT /price-lists/{item_id}/prices | Set the prices of some items in a selling price group
+PATCH /price-lists/{item_id} | Change a selling price group
+DELETE /price-lists/{item_id} | Delete a selling price group
 GET /products | List and filter the shop's products
 POST /products | Add a product
 POST /products/bulk | Change, price or delete many products at once

@@ -57,7 +57,7 @@ export default function GroupsPage() {
           />
           {lists && (
             <SelectInput
-              label="Price list"
+              label="Selling price group"
               name="price_list_id"
               defaultValue={row?.price_list_id ?? ""}
               options={[
@@ -66,7 +66,7 @@ export default function GroupsPage() {
                   .filter((l) => l.is_active || l.id === row?.price_list_id)
                   .map((l) => [l.id, l.name] as [string, string]),
               ]}
-              hint="Everyone in the group gets these prices at checkout. A customer's own price list comes first."
+              hint="Everyone in the group gets these prices at checkout. A customer's own selling price group comes first."
             />
           )}
         </>
@@ -81,9 +81,9 @@ export default function GroupsPage() {
         <Card title="Using groups">
           <p className="text-sm text-muted">
             Filter the customer list by group, export a group for a mail-out,
-            and give a group its own prices: make a list in Products → Price
-            lists, then choose it here. In two groups with prices? The lower one
-            counts.
+            and give a group its own prices: make them in Products → Selling
+            price groups, then choose them here. In two groups with prices? The
+            lower one counts.
           </p>
         </Card>
       }

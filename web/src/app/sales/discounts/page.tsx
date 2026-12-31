@@ -100,8 +100,8 @@ export default function DiscountsPage() {
             </li>
             <li>
               A discount the cashier gives on an item replaces the automatic
-              one. Customers with their own price list (Wholesale, Staff)
-              don&apos;t get them.
+              one. Customers with their own selling price group (Wholesale,
+              Staff) don&apos;t get them.
             </li>
             <li>
               Some states and cities don&apos;t allow discounts on tobacco or

@@ -392,7 +392,7 @@ export function CustomerDialog({
             />
             {priceLists.length > 0 && (
               <SelectInput
-                label="Prices for this customer"
+                label="Selling price group"
                 value={draft.price_list_id}
                 name="price_list_id"
                 onChange={(e) => patch({ price_list_id: e.target.value })}

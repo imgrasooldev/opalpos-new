@@ -104,7 +104,7 @@ async def save_group(
     group = await _group(session, user, group_id) if group_id else None
     price_list = await session.get(PriceList, data.price_list_id) if data.price_list_id else None
     if data.price_list_id and (price_list is None or price_list.business_id != user.business_id):
-        raise AppError(404, "not_found", "Price list not found.")
+        raise AppError(404, "not_found", "Selling price group not found.")
     taken = await session.scalar(
         select(CustomerGroup.id).where(
             CustomerGroup.business_id == user.business_id,
@@ -152,7 +152,7 @@ async def _check(session: AsyncSession, user: User, data: CustomerIn, customer_i
     if data.price_list_id:
         price_list = await session.get(PriceList, data.price_list_id)
         if price_list is None or price_list.business_id != user.business_id:
-            raise AppError(404, "not_found", "Price list not found.")
+            raise AppError(404, "not_found", "Selling price group not found.")
     if data.group_ids:
         found = await session.scalar(
             select(func.count(CustomerGroup.id)).where(

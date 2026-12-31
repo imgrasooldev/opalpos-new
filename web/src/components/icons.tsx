@@ -71,6 +71,12 @@ const paths: Record<string, ReactNode> = {
   ),
   trend: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
   check: <path d="M20 6 9 17l-5-5" />,
+  tag: (
+    <>
+      <path d="M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8L3 11z" />
+      <path d="M7.5 7.5h.01" />
+    </>
+  ),
   pause: <path d="M9 5v14M15 5v14" />,
   search: (
     <>

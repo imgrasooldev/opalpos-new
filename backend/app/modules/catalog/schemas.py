@@ -210,6 +210,36 @@ class PriceListFill(BaseModel):
     only_missing: bool = False
 
 
+class GroupPrice(BaseModel):
+    """One item in the table of a selling price group."""
+
+    variant_id: uuid.UUID
+    product_id: uuid.UUID
+    product_name: str
+    variant_name: str
+    sku: str | None
+    normal: Decimal
+    # null = not in the group: it sells at the normal price.
+    price: Decimal | None
+
+
+class GroupPricePage(BaseModel):
+    items: list[GroupPrice]
+    total: int
+    page: int
+    page_size: int
+
+
+class GroupPriceIn(BaseModel):
+    variant_id: uuid.UUID
+    # null takes the item out of the group: back to the normal price.
+    price: Decimal | None = Field(gt=0, le=1_000_000, max_digits=12, decimal_places=2)
+
+
+class GroupPricesIn(BaseModel):
+    prices: list[GroupPriceIn] = Field(min_length=1, max_length=1000)
+
+
 class PriceListFilled(BaseModel):
     variants: int
 

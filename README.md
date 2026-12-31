@@ -120,6 +120,7 @@ files (CSV, zip, SVG) come as they are. The web app unwraps the data in one plac
 | POST | `/api/v1/products/bulk` | Many items at once: archive, restore, delete, category, brand, price, age check, available, show on POS, labels, modifier groups, add to / remove from a location |
 | GET, POST | `/api/v1/products/export`, `/api/v1/products/import` | CSV, one row per variant; import up to 5,000 rows |
 | GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock and price at a location |
+| GET, PUT | `/api/v1/price-lists/{id}/prices` | A group's prices next to the normal ones; set some, null = normal again (`products.edit`) |
 | POST | `/api/v1/price-lists/{id}/fill` | Set many prices on a list from the normal ones, e.g. 15% lower (`products.edit`) |
 | POST | `/api/v1/variants/barcodes` | Make an in-store barcode for variants that have none (`products.edit`) |
 | GET | `/api/v1/variants/prices?ids=&branch_id=` | Price of each variant at a location (for labels; later checkout) |
@@ -404,7 +405,7 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   row each. The page is cards
   (basic details, price, barcode, stock by store or the table of variations; picture and settings at the side) with
   small boxes (`.dense` in `globals.css`; normal size on phones). Save is in the title bar; a bar at the bottom shows
-  only once that is out of sight. Modifiers, labels, price lists and the description are tabs under "More details".
+  only once that is out of sight. Modifiers, labels, selling price groups and the description are tabs under "More details".
   Long lists scroll inside their own box. Stock that comes in later:
   `/items/{id}/stock` (quantity, unit cost, note); unit cost follows the purchase order rule, the average with what was
   on hand.
@@ -426,7 +427,7 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   keeps the names and prices it was sold with. Offers count on the item's own price, without the extras.
 - **Price type**: fixed, variable (typed at checkout) or per unit. Also per item: receipt name, more categories,
   labels, show on POS, available, unavailable when out of stock, minimum age, not revenue (gift cards), POS colour.
-- **Price lists** (e.g. Wholesale, Premium): an optional price per variant. A location can sell at a list's prices
+- **Selling price groups** (`price_lists`, e.g. Wholesale, Premium): an optional price per variant. A location can sell at a list's prices
   (Settings → Locations → "Prices at this location", `branches.price_list_id`, migration 0020), e.g. a store in a
   pricier area; items not on the list keep their own price, and a list that is switched off is ignored. Use
   `app.modules.catalog.pricing.location_prices` for the price at a location. At checkout a customer's
