@@ -397,8 +397,10 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
 - **Adding an item** is one page and one Save: name, single or with variations, prices and the quantity at each
   location (with more than three, one location at a time). Several names typed in one row ("Mango, Mint, Grape") make a
-  row each. Nearly every field is in sight, in small boxes (`.dense` in `globals.css`; normal size on
-  phones); modifiers, labels, price lists, the description and a variable item's cartons are tabs under "More details".
+  row each. The page is cards
+  (basic details, price, barcode, stock by store or the table of variations; picture and settings at the side) with
+  small boxes (`.dense` in `globals.css`; normal size on phones). Save is in the title bar; a bar at the bottom shows
+  only once that is out of sight. Modifiers, labels, price lists and the description are tabs under "More details".
   Long lists scroll inside their own box. Stock that comes in later:
   `/items/{id}/stock` (quantity, unit cost, note); unit cost follows the purchase order rule, the average with what was
   on hand.

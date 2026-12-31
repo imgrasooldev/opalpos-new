@@ -68,19 +68,25 @@ const LINK =
 export function PackEditor({
   rows,
   onChange,
+  open,
+  onOpen,
 }: {
   /** The item, or each of its variations. */
   rows: { key: string; name: string; packs: DraftPack[] }[];
   onChange: (key: string, packs: DraftPack[]) => void;
+  /** The list of variations: folded away until it is asked for. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
 }) {
   const [all, setAll] = useState("10");
   const many = rows.length > 1;
+  const filled = rows.filter((row) => row.packs.length).length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {many && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-navy">
-          <span>Every variation comes in a carton of</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-navy">
+          <span>Each one comes in a carton of</span>
           <input
             type="number"
             min="2"
@@ -88,7 +94,7 @@ export function PackEditor({
             aria-label="How many in a carton"
             value={all}
             onChange={(e) => setAll(e.target.value)}
-            className={`${CELL} max-w-20`}
+            className={`${CELL} max-w-16`}
           />
           <button
             type="button"
@@ -99,113 +105,131 @@ export function PackEditor({
                   onChange(row.key, [...row.packs, newPack({ units: all })]);
               })
             }
-            className="h-9 rounded-lg px-3 text-sm font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50"
+            className="h-9 rounded-lg px-3 text-xs font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-50"
           >
             Add to all
           </button>
         </div>
       )}
-      <div className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto">
-        {rows.map((row) => {
-          const set = (key: string, part: Partial<DraftPack>) =>
-            onChange(
-              row.key,
-              row.packs.map((p) => (p.key === key ? { ...p, ...part } : p)),
-            );
-          return (
-            <div key={row.key} className="space-y-2 py-3 first:pt-0 last:pb-0">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {many && (
-                  <span className="min-w-32 text-sm font-semibold text-navy">
-                    {row.name}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onChange(row.key, [...row.packs, newPack()])}
-                  className={LINK}
-                >
-                  <Icon name="plus" className="h-3.5 w-3.5" />
-                  Carton or pack
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onChange(row.key, [
-                      ...row.packs,
-                      newPack({ kind: "barcode", name: "" }),
-                    ])
-                  }
-                  className={LINK}
-                >
-                  <Icon name="plus" className="h-3.5 w-3.5" />
-                  Another barcode
-                </button>
-              </div>
-              {row.packs.map((p) => (
-                <div
-                  key={p.key}
-                  className="grid max-w-2xl grid-cols-[1fr_5rem_1.5fr_2rem] items-center gap-2"
-                >
-                  {p.kind === "pack" ? (
-                    <>
-                      <input
-                        aria-label={`Pack name, ${row.name}`}
-                        maxLength={40}
-                        placeholder="e.g. Carton"
-                        value={p.name}
-                        onChange={(e) => set(p.key, { name: e.target.value })}
-                        className={CELL}
-                      />
-                      <input
-                        type="number"
-                        min="2"
-                        max="100000"
-                        step="1"
-                        aria-label={`How many in it, ${row.name}`}
-                        placeholder="10"
-                        value={p.units}
-                        onChange={(e) => set(p.key, { units: e.target.value })}
-                        className={CELL}
-                      />
-                    </>
-                  ) : (
-                    <span className="col-span-2 text-sm text-muted">
-                      Another barcode
+      {many && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => onOpen(!open)}
+          className={LINK}
+        >
+          {open ? "Close the list" : "Set for each variation"}
+          {filled > 0 && ` (${filled} of ${rows.length} have one)`}
+        </button>
+      )}
+      {(open || !many) && (
+        <div className="max-h-[50vh] divide-y divide-slate-100 overflow-y-auto">
+          {rows.map((row) => {
+            const set = (key: string, part: Partial<DraftPack>) =>
+              onChange(
+                row.key,
+                row.packs.map((p) => (p.key === key ? { ...p, ...part } : p)),
+              );
+            return (
+              <div
+                key={row.key}
+                className="space-y-2 py-3 first:pt-0 last:pb-0"
+              >
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  {many && (
+                    <span className="min-w-20 text-xs font-semibold text-navy">
+                      {row.name}
                     </span>
                   )}
-                  <input
-                    aria-label={`${p.kind === "pack" ? "Barcode of the pack" : "Other barcode"}, ${row.name}`}
-                    pattern="[A-Za-z0-9._\/\-]+"
-                    title="Letters, numbers, dot, dash, slash or underscore only"
-                    maxLength={40}
-                    placeholder={
-                      p.kind === "pack" ? "Its barcode (optional)" : "Scan it"
-                    }
-                    value={p.barcode}
-                    onChange={(e) => set(p.key, { barcode: e.target.value })}
-                    onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
-                    className={CELL}
-                  />
                   <button
                     type="button"
-                    aria-label={`Remove from ${row.name}`}
-                    onClick={() =>
-                      onChange(
-                        row.key,
-                        row.packs.filter((x) => x.key !== p.key),
-                      )
-                    }
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    onClick={() => onChange(row.key, [...row.packs, newPack()])}
+                    className={LINK}
                   >
-                    <Icon name="trash" className="h-4 w-4" />
+                    <Icon name="plus" className="h-3.5 w-3.5" />
+                    Carton or pack
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChange(row.key, [
+                        ...row.packs,
+                        newPack({ kind: "barcode", name: "" }),
+                      ])
+                    }
+                    className={LINK}
+                  >
+                    <Icon name="plus" className="h-3.5 w-3.5" />
+                    Another barcode
                   </button>
                 </div>
-              ))}
-            </div>
-          );
-        })}
-      </div>
+                {row.packs.map((p) => (
+                  <div
+                    key={p.key}
+                    className="grid max-w-2xl grid-cols-[1fr_5rem_1.5fr_2rem] items-center gap-2"
+                  >
+                    {p.kind === "pack" ? (
+                      <>
+                        <input
+                          aria-label={`Pack name, ${row.name}`}
+                          maxLength={40}
+                          placeholder="e.g. Carton"
+                          value={p.name}
+                          onChange={(e) => set(p.key, { name: e.target.value })}
+                          className={CELL}
+                        />
+                        <input
+                          type="number"
+                          min="2"
+                          max="100000"
+                          step="1"
+                          aria-label={`How many in it, ${row.name}`}
+                          placeholder="10"
+                          value={p.units}
+                          onChange={(e) =>
+                            set(p.key, { units: e.target.value })
+                          }
+                          className={CELL}
+                        />
+                      </>
+                    ) : (
+                      <span className="col-span-2 text-sm text-muted">
+                        Another barcode
+                      </span>
+                    )}
+                    <input
+                      aria-label={`${p.kind === "pack" ? "Barcode of the pack" : "Other barcode"}, ${row.name}`}
+                      pattern="[A-Za-z0-9._\/\-]+"
+                      title="Letters, numbers, dot, dash, slash or underscore only"
+                      maxLength={40}
+                      placeholder={
+                        p.kind === "pack" ? "Its barcode (optional)" : "Scan it"
+                      }
+                      value={p.barcode}
+                      onChange={(e) => set(p.key, { barcode: e.target.value })}
+                      onKeyDown={(e) => e.key === "Enter" && e.preventDefault()}
+                      className={CELL}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Remove from ${row.name}`}
+                      onClick={() =>
+                        onChange(
+                          row.key,
+                          row.packs.filter((x) => x.key !== p.key),
+                        )
+                      }
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Icon name="trash" className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

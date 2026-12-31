@@ -402,9 +402,6 @@ html:has([aria-modal="true"]) {
 /* A long form with small fields, so most of it is on the screen at once (add product).
    Phones keep the normal size, for fingers. */
 @media (min-width: 640px) {
-  .dense > section > .p-6 {
-    padding-block: 1rem;
-  }
   .dense :is(.h-11, .h-9) {
     height: 2rem;
   }

@@ -375,6 +375,9 @@ function splitRow(draft: Draft, key: string): Draft {
   );
 }
 
+/** The Save buttons in the title bar belong to this form. */
+const FORM = "item-form";
+
 const opt = (v: string) => (v.trim() === "" ? null : v.trim());
 
 export function ItemEditor({ productId }: { productId: string | null }) {
@@ -387,6 +390,8 @@ export function ItemEditor({ productId }: { productId: string | null }) {
   );
   const [saved, setSaved] = useState<string>("");
   const [missing, setMissing] = useState(false);
+  const [topButtons, setTopButtons] = useState<HTMLElement | null>(null);
+  const [topSeen, setTopSeen] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lists, setLists] = useState<{
@@ -402,6 +407,8 @@ export function ItemEditor({ productId }: { productId: string | null }) {
     suppliers: Supplier[] | null; // null = can't see suppliers
   } | null>(null);
   const [tab, setTab] = useState<string | null>(null);
+  /** Cartons of each variation, one by one. */
+  const [packsOpen, setPacksOpen] = useState(false);
   const [startAt, setStartAt] = useState("");
   const canEdit = can(me, productId ? "products.edit" : "products.add");
   const canDelete = can(me, "products.delete");
@@ -626,7 +633,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       .map((v) => packProblem(v.packs))
       .find(Boolean);
     if (problem) {
-      setTab("packs");
+      setPacksOpen(true);
       setError(problem);
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
@@ -753,6 +760,17 @@ export function ItemEditor({ productId }: { productId: string | null }) {
     router.push("/items");
   }
 
+  // The bottom bar shows only once the buttons at the top are out of sight.
+  useEffect(() => {
+    if (!topButtons) return;
+    const watch = new IntersectionObserver(
+      ([entry]) => setTopSeen(entry.isIntersecting),
+      { rootMargin: "-72px 0px 0px 0px" }, // under the page's own bar
+    );
+    watch.observe(topButtons);
+    return () => watch.disconnect();
+  }, [topButtons]);
+
   const title = productId ? draft?.name || "Product" : "Add product";
 
   /** Open it (or close it again) and bring it into view. */
@@ -769,16 +787,6 @@ export function ItemEditor({ productId }: { productId: string | null }) {
   const tabs: [string, string, boolean][] =
     draft && lists
       ? [
-          // A single product has them above.
-          ...(variableItem
-            ? [
-                [
-                  "packs",
-                  "Cartons & barcodes",
-                  draft.variants.some((v) => v.packs.length > 0),
-                ] as [string, string, boolean],
-              ]
-            : []),
           ...(lists.priceLists.length
             ? [
                 [
@@ -802,13 +810,6 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         ]
       : [];
 
-  const shelfPlaces =
-    draft && lists
-      ? lists.locations.filter(
-          (l) => draft.all_locations || draft.branch_ids.includes(l.id),
-        )
-      : [];
-
   const packEditor = draft && (
     <PackEditor
       rows={draft.variants.map((v) => ({
@@ -820,26 +821,21 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         packs: v.packs,
       }))}
       onChange={(key, packs) => patchVariant(key, { packs })}
+      open={packsOpen}
+      onOpen={setPacksOpen}
     />
   );
 
-  /** Small ones that go after the prices. */
-  const otherFields = draft && lists && (
-    <>
-      {lists.suppliers && draft.supplier_id && draft.variants.length === 1 && (
-        <TextInput
-          label="Supplier code"
-          value={draft.variants[0].supplier_code}
-          maxLength={60}
-          onChange={(e) =>
-            patchVariant(draft.variants[0].key, {
-              supplier_code: e.target.value,
-            })
-          }
-          placeholder="Their item number"
-        />
-      )}
+  const optionsEditor = draft && lists && (
+    <OptionsEditor
+      options={draft.options}
+      library={lists.options}
+      onChange={(options) => setDraft((d) => (d ? rebuild(d, options) : d))}
+    />
+  );
 
+  const taxFields = draft && (
+    <>
       <SelectInput
         label="Tax"
         value={draft.tax_mode}
@@ -861,19 +857,77 @@ export function ItemEditor({ productId }: { productId: string | null }) {
           max="99"
           value={draft.minimum_age}
           onChange={(e) => patch({ minimum_age: e.target.value })}
-          placeholder="Shop's age"
+          placeholder="Default"
         />
       )}
-      <TextInput
-        label="Alternate name"
-        className="col-span-2"
-        title="Printed instead of the item name when Settings > Receipts says so."
-        value={draft.alternate_name}
-        onChange={(e) => patch({ alternate_name: e.target.value })}
-        maxLength={200}
-        placeholder="A shorter name for receipts"
-      />
     </>
+  );
+
+  const taxPicker = draft && lists && draft.tax_mode === "some" && (
+    <div className="mt-3 border-t border-slate-100 pt-3">
+      <p className="mb-1.5 text-xs font-semibold text-muted">Taxes it gets</p>
+      <Chips
+        items={lists.taxes.map((t) => [t.id, t.name])}
+        picked={draft.tax_ids}
+        onChange={(tax_ids) => patch({ tax_ids })}
+        empty={
+          <>
+            No taxes yet.{" "}
+            <Link href="/settings/taxes" className="font-semibold text-accent">
+              Add taxes
+            </Link>
+          </>
+        }
+      />
+    </div>
+  );
+
+  const alternateName = draft && (
+    <TextInput
+      label="Alternate name"
+      title="Printed instead of the item name when Settings > Receipts says so."
+      value={draft.alternate_name}
+      onChange={(e) => patch({ alternate_name: e.target.value })}
+      maxLength={200}
+      placeholder="A shorter name for receipts"
+    />
+  );
+
+  const buttons = canEdit && draft && lists && (
+    <div className="flex flex-wrap gap-2">
+      {productId && canDelete && (
+        <button
+          type="button"
+          form={FORM}
+          onClick={remove}
+          className="h-9 rounded-xl px-4 text-sm font-semibold text-rose-600 ring-1 ring-slate-300 hover:bg-slate-50"
+        >
+          Delete
+        </button>
+      )}
+      {!productId && (
+        <button
+          type="button"
+          form={FORM}
+          onClick={(event) => {
+            // Same browser checks as Save before saving.
+            if (event.currentTarget.form?.reportValidity()) save(true);
+          }}
+          disabled={busy}
+          className="h-9 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
+        >
+          Save and add another
+        </button>
+      )}
+      <button
+        type="submit"
+        form={FORM}
+        disabled={busy || (!!productId && !dirty)}
+        className="h-9 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
+      >
+        {busy ? "Saving…" : productId ? "Save" : "Save product"}
+      </button>
+    </div>
   );
 
   return (
@@ -884,12 +938,15 @@ export function ItemEditor({ productId }: { productId: string | null }) {
       title={title}
       breadcrumb={["Products", "All products", productId ? "Edit" : "Add"]}
       actions={
-        <Link
-          href="/items"
-          className="h-10 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
-        >
-          Back to items
-        </Link>
+        <div ref={setTopButtons} className="flex flex-wrap gap-2">
+          <Link
+            href="/items"
+            className="inline-flex h-9 items-center rounded-xl bg-white px-4 text-sm font-semibold text-navy ring-1 ring-slate-300 hover:bg-slate-50"
+          >
+            {productId ? "Back to items" : "Cancel"}
+          </Link>
+          {buttons}
+        </div>
       }
     >
       {me && !can(me, "products.view") ? (
@@ -908,6 +965,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
         </div>
       ) : (
         <form
+          id={FORM}
           onSubmit={(event) => {
             event.preventDefault();
             save(false);
@@ -921,160 +979,162 @@ export function ItemEditor({ productId }: { productId: string | null }) {
               </p>
             )}
 
-            <Card>
-              <div className="grid gap-4 sm:grid-cols-[1fr_6.5rem]">
-                <div className="grid grid-cols-2 content-start gap-x-4 gap-y-2.5 lg:grid-cols-4">
-                  <div className="col-span-2">
-                    <TextInput
-                      label="Item name"
-                      value={draft.name}
-                      onChange={(e) => patch({ name: e.target.value })}
-                      required
-                      maxLength={200}
-                      autoFocus={!productId}
-                      placeholder="e.g. Geek Bar Pulse 15000"
-                    />
-                  </div>
-                  <SelectInput
-                    label="Product type"
-                    value={variableItem ? "variable" : "single"}
-                    onChange={(e) => changeType(e.target.value)}
-                    options={[
-                      ["single", "Single product"],
-                      ["variable", "Has variations"],
-                    ]}
-                  />
-                  {lists.suppliers && (
+            <div className="@container">
+              <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_15.5rem]">
+                <Box title="Basic details" className="h-full">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-4">
+                    <div className="col-span-2">
+                      <TextInput
+                        label="Item name"
+                        value={draft.name}
+                        onChange={(e) => patch({ name: e.target.value })}
+                        required
+                        maxLength={200}
+                        autoFocus={!productId}
+                        placeholder="e.g. Geek Bar Pulse 15000"
+                      />
+                    </div>
                     <SelectInput
-                      label="Supplier"
-                      title="Reorders go on this supplier's purchase order"
-                      value={draft.supplier_id}
-                      onChange={(e) => patch({ supplier_id: e.target.value })}
+                      label="Product type"
+                      value={variableItem ? "variable" : "single"}
+                      onChange={(e) => changeType(e.target.value)}
                       options={[
-                        ["", "None"],
-                        ...lists.suppliers
-                          .filter(
-                            (x) => x.is_active || x.id === draft.supplier_id,
-                          )
-                          .map((x) => [x.id, x.name] as [string, string]),
+                        ["single", "Single product"],
+                        ["variable", "Has variations"],
                       ]}
                     />
-                  )}
-                  <WithAdd
-                    noun="category"
-                    canAdd={can(me, "products.edit")}
-                    onAdd={(name) => addTo("categories", name)}
-                  >
-                    <SelectInput
-                      label="Category"
-                      value={draft.category_id}
-                      onChange={(e) => patch({ category_id: e.target.value })}
-                      options={[
-                        ["", "None"],
-                        ...lists.categories
-                          .filter((c) => !c.parent_id)
-                          .flatMap((c) => [
-                            c,
-                            ...lists.categories.filter(
-                              (s) => s.parent_id === c.id,
+                    {lists.suppliers && (
+                      <SelectInput
+                        label="Supplier"
+                        title="Reorders go on this supplier's purchase order"
+                        value={draft.supplier_id}
+                        onChange={(e) => patch({ supplier_id: e.target.value })}
+                        options={[
+                          ["", "None"],
+                          ...lists.suppliers
+                            .filter(
+                              (x) => x.is_active || x.id === draft.supplier_id,
+                            )
+                            .map((x) => [x.id, x.name] as [string, string]),
+                        ]}
+                      />
+                    )}
+                    <WithAdd
+                      noun="category"
+                      canAdd={can(me, "products.edit")}
+                      onAdd={(name) => addTo("categories", name)}
+                    >
+                      <SelectInput
+                        label="Category"
+                        value={draft.category_id}
+                        onChange={(e) => patch({ category_id: e.target.value })}
+                        options={[
+                          ["", "None"],
+                          ...lists.categories
+                            .filter((c) => !c.parent_id)
+                            .flatMap((c) => [
+                              c,
+                              ...lists.categories.filter(
+                                (s) => s.parent_id === c.id,
+                              ),
+                            ])
+                            .map(
+                              (c) =>
+                                [
+                                  c.id,
+                                  c.parent_id ? `   ${c.name}` : c.name,
+                                ] as [string, string],
                             ),
-                          ])
+                        ]}
+                      />
+                    </WithAdd>
+                    <WithAdd
+                      noun="brand"
+                      canAdd={can(me, "products.edit")}
+                      onAdd={(name) => addTo("brands", name)}
+                    >
+                      <SelectInput
+                        label="Brand"
+                        value={draft.brand_id}
+                        onChange={(e) => patch({ brand_id: e.target.value })}
+                        options={[
+                          ["", "None"],
+                          ...lists.brands.map(
+                            (b) => [b.id, b.name] as [string, string],
+                          ),
+                        ]}
+                      />
+                    </WithAdd>
+                    <SelectInput
+                      label="Sold by"
+                      value={
+                        lists.units.find((u) => u.id === draft.unit_id)
+                          ?.abbreviation === "ea"
+                          ? ""
+                          : draft.unit_id
+                      }
+                      onChange={(e) => {
+                        const picked = lists.units.find(
+                          (u) => u.id === e.target.value,
+                        );
+                        patch({
+                          unit_id: e.target.value,
+                          ...(draft.price_type === "variable"
+                            ? {}
+                            : {
+                                price_type: picked?.allow_decimal
+                                  ? "per_unit"
+                                  : "fixed",
+                              }),
+                        });
+                      }}
+                      options={[
+                        ["", "Each"],
+                        ...lists.units
+                          .filter((u) => u.abbreviation !== "ea")
                           .map(
-                            (c) =>
-                              [c.id, c.parent_id ? `   ${c.name}` : c.name] as [
+                            (u) =>
+                              [u.id, `${u.name} (${u.abbreviation})`] as [
                                 string,
                                 string,
                               ],
                           ),
                       ]}
                     />
-                  </WithAdd>
-                  <WithAdd
-                    noun="brand"
-                    canAdd={can(me, "products.edit")}
-                    onAdd={(name) => addTo("brands", name)}
-                  >
                     <SelectInput
-                      label="Brand"
-                      value={draft.brand_id}
-                      onChange={(e) => patch({ brand_id: e.target.value })}
+                      label="Price type"
+                      value={draft.price_type}
+                      onChange={(e) => {
+                        const price_type = e.target.value as PriceType;
+                        const measure = lists.units.find(
+                          (u) => u.allow_decimal,
+                        );
+                        patch({
+                          price_type,
+                          ...(price_type === "per_unit" && !unit?.allow_decimal
+                            ? { unit_id: measure?.id ?? "" }
+                            : price_type === "fixed" && unit?.allow_decimal
+                              ? { unit_id: "" }
+                              : {}),
+                        });
+                      }}
                       options={[
-                        ["", "None"],
-                        ...lists.brands.map(
-                          (b) => [b.id, b.name] as [string, string],
-                        ),
+                        ["fixed", "Fixed"],
+                        ["variable", "Variable: typed at checkout"],
+                        ["per_unit", "Per unit: weight or measure"],
                       ]}
                     />
-                  </WithAdd>
-                  <SelectInput
-                    label="Sold by"
-                    value={
-                      lists.units.find((u) => u.id === draft.unit_id)
-                        ?.abbreviation === "ea"
-                        ? ""
-                        : draft.unit_id
-                    }
-                    onChange={(e) => {
-                      const picked = lists.units.find(
-                        (u) => u.id === e.target.value,
-                      );
-                      patch({
-                        unit_id: e.target.value,
-                        ...(draft.price_type === "variable"
-                          ? {}
-                          : {
-                              price_type: picked?.allow_decimal
-                                ? "per_unit"
-                                : "fixed",
-                            }),
-                      });
-                    }}
-                    options={[
-                      ["", "Each"],
-                      ...lists.units
-                        .filter((u) => u.abbreviation !== "ea")
-                        .map(
-                          (u) =>
-                            [u.id, `${u.name} (${u.abbreviation})`] as [
-                              string,
-                              string,
-                            ],
-                        ),
-                    ]}
-                  />
-                  <SelectInput
-                    label="Price type"
-                    value={draft.price_type}
-                    onChange={(e) => {
-                      const price_type = e.target.value as PriceType;
-                      const measure = lists.units.find((u) => u.allow_decimal);
-                      patch({
-                        price_type,
-                        ...(price_type === "per_unit" && !unit?.allow_decimal
-                          ? { unit_id: measure?.id ?? "" }
-                          : price_type === "fixed" && unit?.allow_decimal
-                            ? { unit_id: "" }
-                            : {}),
-                      });
-                    }}
-                    options={[
-                      ["fixed", "Fixed"],
-                      ["variable", "Variable: typed at checkout"],
-                      ["per_unit", "Per unit: weight or measure"],
-                    ]}
-                  />
-                </div>
-                <div className="w-26">
-                  <span className="text-xs font-semibold text-muted">
-                    Picture
-                  </span>
-                  <label className="mt-1.5 flex aspect-square cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-center hover:border-accent">
+                  </div>
+                </Box>
+
+                <Box title="Picture" className="flex h-full flex-col">
+                  <label className="flex min-h-24 flex-1 cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 text-center hover:border-accent">
                     {draft.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={draft.image}
                         alt=""
-                        className="h-full w-full object-cover"
+                        className="h-28 w-full object-contain"
                       />
                     ) : (
                       <span className="px-4 text-xs text-muted">
@@ -1098,438 +1158,484 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                       Remove picture
                     </button>
                   )}
-                </div>
-              </div>
-              <div className="mt-3 border-t border-slate-100 pt-3">
-                {!productId && draft.track_stock && places.length > 3 && (
-                  <div className="mb-3 max-w-xs">
-                    <SelectInput
-                      label="Quantity at"
-                      value={quantityAt[0]?.id ?? ""}
-                      onChange={(e) => setStartAt(e.target.value)}
-                      options={places.map((l) => [l.id, l.name])}
-                    />
-                  </div>
-                )}
-                {variableItem && (
-                  <div className="mb-3">
-                    <OptionsEditor
-                      options={draft.options}
-                      library={lists.options}
-                      onChange={(options) =>
-                        setDraft((d) => (d ? rebuild(d, options) : d))
-                      }
-                    />
-                  </div>
-                )}
-                {hasOptions ? (
-                  <VariantTable
-                    draft={draft}
-                    decimals={Boolean(unit?.allow_decimal)}
-                    onChange={patchVariant}
-                    onRemove={(key) =>
-                      setDraft((d) =>
-                        d
-                          ? withRows(
-                              d,
-                              d.variants.filter((v) => v.key !== key),
-                            )
-                          : d,
-                      )
+                </Box>
+
+                {variableItem ? (
+                  <Box
+                    title="Variations"
+                    note={
+                      hasOptions ? String(draft.variants.length) : undefined
                     }
-                    onRename={(key, value) =>
-                      setDraft((d) =>
-                        d
-                          ? withRows(
-                              d,
-                              d.variants.map((v) =>
-                                v.key === key
-                                  ? { ...v, option_values: [value] }
-                                  : v,
-                              ),
-                            )
-                          : d,
-                      )
-                    }
-                    onAdd={() =>
-                      setDraft((d) =>
-                        d ? withRows(d, [...d.variants, similar(d, [""])]) : d,
-                      )
-                    }
-                    onSplit={(key) =>
-                      setDraft((d) => (d ? splitRow(d, key) : d))
-                    }
-                    suggestions={
-                      lists.options.find(
-                        (o) =>
-                          o.name.toLowerCase() ===
-                          draft.options[0]?.name.trim().toLowerCase(),
-                      )?.values ?? []
-                    }
-                    quantityAt={quantityAt}
-                    onPicture={pickVariantImage}
-                    onAge={(key, on) =>
-                      setDraft((d) => (d ? ageForOne(d, key, on) : d))
-                    }
-                    onFillDown={(field) =>
-                      setDraft((d) =>
-                        d
-                          ? {
-                              ...d,
-                              variants: d.variants.map((v) => ({
-                                ...v,
-                                [field]: d.variants[0][field],
-                              })),
-                            }
-                          : d,
-                      )
-                    }
-                  />
-                ) : variableItem ? (
-                  <p className="text-sm text-muted">
-                    Add the first value above, e.g. Mango.
-                  </p>
+                    aside={draft.options.length === 1 && optionsEditor}
+                    // Beside the settings only where every column fits.
+                    className="lg:col-span-2 @min-[72rem]:col-span-1"
+                  >
+                    {!productId && draft.track_stock && places.length > 3 && (
+                      <div className="mb-3 max-w-xs">
+                        <SelectInput
+                          label="Quantity at"
+                          value={quantityAt[0]?.id ?? ""}
+                          onChange={(e) => setStartAt(e.target.value)}
+                          options={places.map((l) => [l.id, l.name])}
+                        />
+                      </div>
+                    )}
+                    {draft.options.length > 1 && (
+                      <div className="mb-3">{optionsEditor}</div>
+                    )}
+                    {hasOptions ? (
+                      <VariantTable
+                        draft={draft}
+                        decimals={Boolean(unit?.allow_decimal)}
+                        onChange={patchVariant}
+                        onRemove={(key) =>
+                          setDraft((d) =>
+                            d
+                              ? withRows(
+                                  d,
+                                  d.variants.filter((v) => v.key !== key),
+                                )
+                              : d,
+                          )
+                        }
+                        onRename={(key, value) =>
+                          setDraft((d) =>
+                            d
+                              ? withRows(
+                                  d,
+                                  d.variants.map((v) =>
+                                    v.key === key
+                                      ? { ...v, option_values: [value] }
+                                      : v,
+                                  ),
+                                )
+                              : d,
+                          )
+                        }
+                        onAdd={() =>
+                          setDraft((d) =>
+                            d
+                              ? withRows(d, [...d.variants, similar(d, [""])])
+                              : d,
+                          )
+                        }
+                        onSplit={(key) =>
+                          setDraft((d) => (d ? splitRow(d, key) : d))
+                        }
+                        suggestions={
+                          lists.options.find(
+                            (o) =>
+                              o.name.toLowerCase() ===
+                              draft.options[0]?.name.trim().toLowerCase(),
+                          )?.values ?? []
+                        }
+                        quantityAt={quantityAt}
+                        onPicture={pickVariantImage}
+                        onAge={(key, on) =>
+                          setDraft((d) => (d ? ageForOne(d, key, on) : d))
+                        }
+                        onFillDown={(field) =>
+                          setDraft((d) =>
+                            d
+                              ? {
+                                  ...d,
+                                  variants: d.variants.map((v) => ({
+                                    ...v,
+                                    [field]: d.variants[0][field],
+                                  })),
+                                }
+                              : d,
+                          )
+                        }
+                      />
+                    ) : (
+                      <p className="text-sm text-muted">
+                        Add the first value above, e.g. Mango.
+                      </p>
+                    )}
+                    {productId && draft.track_stock && (
+                      <p className="mt-4 text-xs text-muted">
+                        {canStock && (
+                          <>
+                            <Link
+                              href={`/items/${productId}/stock`}
+                              className="font-semibold text-accent hover:underline"
+                            >
+                              Add stock
+                            </Link>{" "}
+                            that came in, or use{" "}
+                          </>
+                        )}
+                        <Link
+                          href="/inventory"
+                          className="font-semibold text-accent hover:underline"
+                        >
+                          Inventory → Stock
+                        </Link>{" "}
+                        for a recount or damage. Every change is kept in the
+                        history.
+                      </p>
+                    )}
+                  </Box>
                 ) : (
                   <SingleVariant
                     variant={draft.variants[0]}
                     trackStock={draft.track_stock}
                     decimals={Boolean(unit?.allow_decimal)}
                     noPrice={draft.price_type === "variable"}
-                    canStock={canStock}
-                    productId={productId}
-                    quantityAt={quantityAt}
                     onChange={(change) =>
                       patchVariant(draft.variants[0].key, change)
                     }
-                  >
-                    {otherFields}
-                  </SingleVariant>
-                )}
-                {productId && draft.track_stock && (
-                  <p className="mt-4 text-xs text-muted">
-                    {canStock && (
+                    taxFields={taxFields}
+                    taxPicker={taxPicker}
+                    supplierCode={Boolean(lists.suppliers && draft.supplier_id)}
+                    packs={packEditor}
+                    stock={
+                      <StockTable
+                        places={places}
+                        variant={draft.variants[0]}
+                        decimals={Boolean(unit?.allow_decimal)}
+                        shelves={draft.shelves}
+                        onStart={(start) =>
+                          patchVariant(draft.variants[0].key, { start })
+                        }
+                        onShelves={(shelves) =>
+                          patch({ shelves, shelf_new: true })
+                        }
+                      />
+                    }
+                    stockNote={
                       <>
-                        <Link
-                          href={`/items/${productId}/stock`}
-                          className="font-semibold text-accent hover:underline"
-                        >
-                          Add stock
-                        </Link>{" "}
-                        that came in, or use{" "}
+                        {productId && draft.track_stock && (
+                          <p className="mt-4 text-xs text-muted">
+                            {canStock && (
+                              <>
+                                <Link
+                                  href={`/items/${productId}/stock`}
+                                  className="font-semibold text-accent hover:underline"
+                                >
+                                  Add stock
+                                </Link>{" "}
+                                that came in, or use{" "}
+                              </>
+                            )}
+                            <Link
+                              href="/inventory"
+                              className="font-semibold text-accent hover:underline"
+                            >
+                              Inventory → Stock
+                            </Link>{" "}
+                            for a recount or damage. Every change is kept in the
+                            history.
+                          </p>
+                        )}
                       </>
-                    )}
-                    <Link
-                      href="/inventory"
-                      className="font-semibold text-accent hover:underline"
-                    >
-                      Inventory → Stock
-                    </Link>{" "}
-                    for a recount or damage. Every change is kept in the
-                    history.
-                  </p>
+                    }
+                  />
                 )}
 
-                {variableItem && (
-                  <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
-                    {otherFields}
-                  </div>
-                )}
-                {draft.tax_mode === "some" && (
-                  <Part title="Taxes it gets">
-                    <Chips
-                      items={lists.taxes.map((t) => [t.id, t.name])}
-                      picked={draft.tax_ids}
-                      onChange={(tax_ids) => patch({ tax_ids })}
-                      empty={
-                        <>
-                          No taxes yet.{" "}
-                          <Link
-                            href="/settings/taxes"
-                            className="font-semibold text-accent"
-                          >
-                            Add taxes
-                          </Link>
-                        </>
-                      }
-                    />
-                  </Part>
-                )}
-                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 border-t border-slate-100 pt-3">
-                  <Check
-                    label={
-                      variableItem && aged && aged < draft.variants.length
-                        ? `Age verification (${aged} of ${draft.variants.length} variations)`
-                        : "Age verification"
-                    }
-                    note="Ask for an ID before selling it."
-                    checked={aged === draft.variants.length}
-                    onChange={(on) =>
-                      setDraft((d) => (d ? ageForAll(d, on) : d))
-                    }
-                  />
-                  <Check
-                    label="Track stock"
-                    note="Count stock on hand and warn when it runs low. Off for services."
-                    checked={draft.track_stock}
-                    onChange={(track_stock) => patch({ track_stock })}
-                  />
-                  <Check
-                    label="Sold at every location"
-                    note="Also locations you add later."
-                    checked={draft.all_locations}
-                    onChange={(all_locations) => patch({ all_locations })}
-                  />
-                  <Check
-                    label="Show on POS"
-                    note="Off = not among the items on the Sell screen, e.g. out of season. Its stock is still counted."
-                    checked={draft.show_on_pos}
-                    onChange={(show_on_pos) => patch({ show_on_pos })}
-                  />
-                  {!hasOptions && (
-                    <Check
-                      label="Available"
-                      note="Off = can't be sold for now; the POS shows it greyed out."
-                      checked={draft.variants[0].available}
-                      onChange={(available) =>
-                        patchVariant(draft.variants[0].key, { available })
-                      }
-                    />
-                  )}
-                  {draft.track_stock && (
-                    <Check
-                      label="Unavailable when out of stock"
-                      note="Can't be sold at a location while none are left there. Off = the cashier is only warned."
-                      checked={draft.auto_availability}
-                      onChange={(auto_availability) =>
-                        patch({ auto_availability })
-                      }
-                    />
-                  )}
-                  <Check
-                    label="Counts as revenue"
-                    note="Off for money that isn't yours, e.g. gift cards or donations: kept out of net sales."
-                    checked={draft.is_revenue}
-                    onChange={(is_revenue) => patch({ is_revenue })}
-                  />
-                  <span className="inline-flex items-center gap-2">
-                    <Check
-                      label="Own POS button colour"
-                      note="Off = its category's colour."
-                      checked={draft.color !== ""}
-                      onChange={(on) => patch({ color: on ? "#3056D3" : "" })}
-                    />
-                    {draft.color && (
-                      <input
-                        type="color"
-                        aria-label="POS button colour"
-                        value={draft.color}
-                        onChange={(e) =>
-                          patch({ color: e.target.value.toUpperCase() })
-                        }
-                        className="h-6 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
-                      />
-                    )}
-                  </span>
-                  {productId && (
-                    <Check
-                      label="Active"
-                      note="Off = archived: hidden from the POS and lists, history kept."
-                      checked={draft.is_active}
-                      onChange={(is_active) => patch({ is_active })}
-                    />
-                  )}
-                </div>
-                {!draft.all_locations && (
-                  <Part title="Sold at">
-                    <Chips
-                      items={lists.locations.map((l) => [l.id, l.name])}
-                      picked={draft.branch_ids}
-                      onChange={(branch_ids) => patch({ branch_ids })}
-                      empty="No locations."
-                    />
-                  </Part>
-                )}
-                {draft.track_stock && shelfPlaces.length > 0 && (
-                  <Part
-                    title="Rack, row and position"
-                    note={
-                      draft.shelves_differ
-                        ? "Its variations sit in different places. What you type here is for all of them; for one, use Inventory → Stock."
-                        : undefined
-                    }
-                  >
-                    <ShelfTable
-                      locations={shelfPlaces}
-                      shelves={draft.shelves}
-                      onChange={(shelves) =>
-                        patch({ shelves, shelf_new: true })
-                      }
-                    />
-                  </Part>
-                )}
-                {!variableItem && (
-                  <Part
-                    title="Cartons and extra barcodes"
-                    note="Stock stays in singles; scanning a carton adds what it holds."
-                  >
-                    {packEditor}
-                  </Part>
-                )}
-              </div>
-            </Card>
-
-            <Card flush>
-              <div
-                role="tablist"
-                aria-label="More details, not needed to save"
-                className="flex flex-wrap items-center gap-1.5 px-6 py-3"
-              >
-                <span className="mr-2 text-sm font-bold text-navy">
-                  More details
-                </span>
-                {tabs.map(([key, label, filled]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    id={`tab-${key}`}
-                    aria-selected={tab === key}
-                    aria-controls="more-details"
-                    onClick={() => openTab(key)}
-                    className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${
-                      tab === key
-                        ? "bg-accent text-white"
-                        : "text-navy ring-1 ring-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    {label}
-                    {filled && (
-                      <span
-                        title="Filled in"
-                        className={`h-1.5 w-1.5 rounded-full ${tab === key ? "bg-white" : "bg-accent"}`}
-                      />
-                    )}
-                  </button>
-                ))}
-              </div>
-              {tab && (
                 <div
-                  role="tabpanel"
-                  id="more-details"
-                  aria-labelledby={`tab-${tab}`}
-                  className="scroll-mb-24 scroll-mt-40 border-t border-slate-100 p-6"
+                  className={`grid gap-3 ${
+                    variableItem
+                      ? "@min-[72rem]:col-start-2 @min-[72rem]:row-span-2 @min-[72rem]:row-start-2 lg:order-1 @min-[72rem]:order-none"
+                      : "lg:col-start-2 lg:row-span-2 lg:row-start-2"
+                  }`}
                 >
-                  {tab === "packs" && (
-                    <Panel note="Buy or count by the carton: stock stays in singles. Scanning a carton adds what it holds; for a carton price, add an offer in Sales → Discounts.">
-                      {packEditor}
-                    </Panel>
-                  )}
-                  {tab === "description" && (
-                    <TextArea
-                      label="Description"
-                      value={draft.description}
-                      onChange={(e) => patch({ description: e.target.value })}
-                      maxLength={4000}
-                      placeholder="Shown on the online store later; not on receipts."
-                    />
-                  )}
-                  {tab === "prices" && (
-                    <Panel note="Leave empty to sell at the normal price on that list.">
-                      <PriceListTable
-                        draft={draft}
-                        lists={lists.priceLists}
-                        onChange={(key, listId, value) =>
-                          setDraft((d) =>
-                            d
-                              ? {
-                                  ...d,
-                                  variants: d.variants.map((v) =>
-                                    v.key === key
-                                      ? {
-                                          ...v,
-                                          prices: {
-                                            ...v.prices,
-                                            [listId]: value,
-                                          },
-                                        }
-                                      : v,
-                                  ),
-                                }
-                              : d,
-                          )
+                  <Box title="Settings">
+                    <div className="space-y-2.5">
+                      <Switch
+                        label={
+                          variableItem && aged && aged < draft.variants.length
+                            ? `Age verification (${aged} of ${draft.variants.length})`
+                            : "Age verification"
+                        }
+                        note="Ask for an ID before selling it."
+                        checked={aged === draft.variants.length}
+                        onChange={(on) =>
+                          setDraft((d) => (d ? ageForAll(d, on) : d))
                         }
                       />
-                    </Panel>
-                  )}
+                      <Switch
+                        label="Track stock"
+                        note="Count stock on hand and warn when it runs low. Off for services."
+                        checked={draft.track_stock}
+                        onChange={(track_stock) => patch({ track_stock })}
+                      />
+                      <Switch
+                        label="Sold at every location"
+                        note="Also locations you add later."
+                        checked={draft.all_locations}
+                        onChange={(all_locations) => patch({ all_locations })}
+                      />
+                      <Switch
+                        label="Show on POS"
+                        note="Off = not among the items on the Sell screen, e.g. out of season. Its stock is still counted."
+                        checked={draft.show_on_pos}
+                        onChange={(show_on_pos) => patch({ show_on_pos })}
+                      />
+                      {!hasOptions && (
+                        <Switch
+                          label="Available"
+                          note="Off = can't be sold for now; the POS shows it greyed out."
+                          checked={draft.variants[0].available}
+                          onChange={(available) =>
+                            patchVariant(draft.variants[0].key, { available })
+                          }
+                        />
+                      )}
+                      {draft.track_stock && (
+                        <Switch
+                          label="Unavailable when out of stock"
+                          note="Can't be sold at a location while none are left there. Off = the cashier is only warned."
+                          checked={draft.auto_availability}
+                          onChange={(auto_availability) =>
+                            patch({ auto_availability })
+                          }
+                        />
+                      )}
+                      <Switch
+                        label="Counts as revenue"
+                        note="Off for money that isn't yours, e.g. gift cards or donations: kept out of net sales."
+                        checked={draft.is_revenue}
+                        onChange={(is_revenue) => patch({ is_revenue })}
+                      />
+                      <div className="flex items-center gap-2">
+                        <Switch
+                          label="Own POS button colour"
+                          note="Off = its category's colour."
+                          checked={draft.color !== ""}
+                          onChange={(on) =>
+                            patch({ color: on ? "#3056D3" : "" })
+                          }
+                        />
+                        {draft.color && (
+                          <input
+                            type="color"
+                            aria-label="POS button colour"
+                            value={draft.color}
+                            onChange={(e) =>
+                              patch({ color: e.target.value.toUpperCase() })
+                            }
+                            className="h-6 w-10 cursor-pointer rounded border border-slate-200 bg-white p-0.5"
+                          />
+                        )}
+                      </div>
+                      {productId && (
+                        <Switch
+                          label="Active"
+                          note="Off = archived: hidden from the POS and lists, history kept."
+                          checked={draft.is_active}
+                          onChange={(is_active) => patch({ is_active })}
+                        />
+                      )}
+                    </div>
+                    {!draft.all_locations && (
+                      <div className="mt-3 border-t border-slate-100 pt-3">
+                        <p className="mb-1.5 text-xs font-semibold text-muted">
+                          Sold at
+                        </p>
+                        <Chips
+                          items={lists.locations.map((l) => [l.id, l.name])}
+                          picked={draft.branch_ids}
+                          onChange={(branch_ids) => patch({ branch_ids })}
+                          empty="No locations."
+                        />
+                      </div>
+                    )}
+                  </Box>
+                  {!variableItem && <Box>{alternateName}</Box>}
+                </div>
 
-                  {tab === "groups" && (
-                    <div className="grid gap-6 lg:grid-cols-3">
-                      <Panel
-                        title="Modifier groups"
-                        note="Extras the cashier can add to it, each with its own price."
-                      >
-                        <Chips
-                          items={lists.modifierGroups.map((g) => [
-                            g.id,
-                            g.name,
-                          ])}
-                          picked={draft.modifier_group_ids}
-                          onChange={(modifier_group_ids) =>
-                            patch({ modifier_group_ids })
-                          }
-                          empty={
-                            <>
-                              No modifier groups yet.{" "}
-                              <Link
-                                href="/items/modifiers"
-                                className="font-semibold text-accent"
-                              >
-                                Add one
-                              </Link>
-                            </>
-                          }
-                        />
-                      </Panel>
-                      <Panel
-                        title="Also in categories"
-                        note="Its main category, at the top, is the one in reports."
-                      >
-                        <Chips
-                          items={lists.categories
-                            .filter((c) => c.id !== draft.category_id)
-                            .map((c) => [c.id, c.name])}
-                          picked={draft.more_category_ids}
-                          onChange={(more_category_ids) =>
-                            patch({ more_category_ids })
-                          }
-                          empty="No other categories."
-                        />
-                      </Panel>
-                      <Panel title="Labels" note="To find and report on it.">
-                        <Chips
-                          items={lists.labels.map((l) => [l.id, l.name])}
-                          picked={draft.label_ids}
-                          onChange={(label_ids) => patch({ label_ids })}
-                          empty={
-                            <>
-                              No labels yet.{" "}
-                              <Link
-                                href="/items/item-labels"
-                                className="font-semibold text-accent"
-                              >
-                                Add one
-                              </Link>
-                            </>
-                          }
-                        />
-                      </Panel>
+                <div className="grid min-w-0 gap-3">
+                  {variableItem && (
+                    <div className="grid items-start gap-3 md:grid-cols-2">
+                      <div className="grid min-w-0 gap-3">
+                        <Box title="Cartons and extra barcodes">
+                          {packEditor}
+                        </Box>
+                        {draft.track_stock && places.length > 0 && (
+                          <Box title="Rack">
+                            {draft.shelves_differ && (
+                              <p className="mb-2 text-xs text-muted">
+                                Its variations sit in different places. What you
+                                type here is for all of them; for one, use
+                                Inventory → Stock.
+                              </p>
+                            )}
+                            <RackList
+                              places={places}
+                              shelves={draft.shelves}
+                              onChange={(shelves) =>
+                                patch({ shelves, shelf_new: true })
+                              }
+                            />
+                          </Box>
+                        )}
+                      </div>
+                      <Box title="Tax and receipt">
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+                          {taxFields}
+                          <div className="col-span-2">{alternateName}</div>
+                        </div>
+                        {taxPicker}
+                      </Box>
                     </div>
                   )}
-                </div>
-              )}
-            </Card>
+                  <Card flush>
+                    <div
+                      role="tablist"
+                      aria-label="More details, not needed to save"
+                      className="flex flex-wrap items-center gap-1.5 px-6 py-3"
+                    >
+                      <span className="mr-2 text-sm font-bold text-navy">
+                        More details
+                      </span>
+                      {tabs.map(([key, label, filled]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          role="tab"
+                          id={`tab-${key}`}
+                          aria-selected={tab === key}
+                          aria-controls="more-details"
+                          onClick={() => openTab(key)}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ${
+                            tab === key
+                              ? "bg-accent text-white"
+                              : "text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+                          }`}
+                        >
+                          {label}
+                          {filled && (
+                            <span
+                              title="Filled in"
+                              className={`h-1.5 w-1.5 rounded-full ${tab === key ? "bg-white" : "bg-accent"}`}
+                            />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                    {tab && (
+                      <div
+                        role="tabpanel"
+                        id="more-details"
+                        aria-labelledby={`tab-${tab}`}
+                        className="scroll-mb-24 scroll-mt-40 border-t border-slate-100 p-6"
+                      >
+                        {tab === "description" && (
+                          <TextArea
+                            label="Description"
+                            value={draft.description}
+                            onChange={(e) =>
+                              patch({ description: e.target.value })
+                            }
+                            maxLength={4000}
+                            placeholder="Shown on the online store later; not on receipts."
+                          />
+                        )}
+                        {tab === "prices" && (
+                          <Panel note="Leave empty to sell at the normal price on that list.">
+                            <PriceListTable
+                              draft={draft}
+                              lists={lists.priceLists}
+                              onChange={(key, listId, value) =>
+                                setDraft((d) =>
+                                  d
+                                    ? {
+                                        ...d,
+                                        variants: d.variants.map((v) =>
+                                          v.key === key
+                                            ? {
+                                                ...v,
+                                                prices: {
+                                                  ...v.prices,
+                                                  [listId]: value,
+                                                },
+                                              }
+                                            : v,
+                                        ),
+                                      }
+                                    : d,
+                                )
+                              }
+                            />
+                          </Panel>
+                        )}
 
-            {canEdit && (
+                        {tab === "groups" && (
+                          <div className="grid gap-6 lg:grid-cols-3">
+                            <Panel
+                              title="Modifier groups"
+                              note="Extras the cashier can add to it, each with its own price."
+                            >
+                              <Chips
+                                items={lists.modifierGroups.map((g) => [
+                                  g.id,
+                                  g.name,
+                                ])}
+                                picked={draft.modifier_group_ids}
+                                onChange={(modifier_group_ids) =>
+                                  patch({ modifier_group_ids })
+                                }
+                                empty={
+                                  <>
+                                    No modifier groups yet.{" "}
+                                    <Link
+                                      href="/items/modifiers"
+                                      className="font-semibold text-accent"
+                                    >
+                                      Add one
+                                    </Link>
+                                  </>
+                                }
+                              />
+                            </Panel>
+                            <Panel
+                              title="Also in categories"
+                              note="Its main category, at the top, is the one in reports."
+                            >
+                              <Chips
+                                items={lists.categories
+                                  .filter((c) => c.id !== draft.category_id)
+                                  .map((c) => [c.id, c.name])}
+                                picked={draft.more_category_ids}
+                                onChange={(more_category_ids) =>
+                                  patch({ more_category_ids })
+                                }
+                                empty="No other categories."
+                              />
+                            </Panel>
+                            <Panel
+                              title="Labels"
+                              note="To find and report on it."
+                            >
+                              <Chips
+                                items={lists.labels.map((l) => [l.id, l.name])}
+                                picked={draft.label_ids}
+                                onChange={(label_ids) => patch({ label_ids })}
+                                empty={
+                                  <>
+                                    No labels yet.{" "}
+                                    <Link
+                                      href="/items/item-labels"
+                                      className="font-semibold text-accent"
+                                    >
+                                      Add one
+                                    </Link>
+                                  </>
+                                }
+                              />
+                            </Panel>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                </div>
+              </div>
+            </div>
+
+            {canEdit && !topSeen && (
               <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 theme-dark rounded-2xl bg-raised px-5 py-2 ring-1 ring-slate-200 shadow-2xl">
                 <div className="hidden items-center gap-3 sm:flex">
                   <Thumb
@@ -1545,38 +1651,7 @@ export function ItemEditor({ productId }: { productId: string | null }) {
                         : "New item"}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {productId && canDelete && (
-                    <button
-                      type="button"
-                      onClick={remove}
-                      className="h-9 rounded-xl px-4 text-sm font-semibold text-rose-600 ring-1 ring-slate-300 hover:bg-slate-50"
-                    >
-                      Delete
-                    </button>
-                  )}
-                  {!productId && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        // Same browser checks as Save before saving.
-                        if (event.currentTarget.form?.reportValidity())
-                          save(true);
-                      }}
-                      disabled={busy}
-                      className="h-9 rounded-xl px-4 text-sm font-semibold text-navy ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      Save and add another
-                    </button>
-                  )}
-                  <button
-                    type="submit"
-                    disabled={busy || (!!productId && !dirty)}
-                    className="h-9 rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:bg-accent/90 disabled:opacity-50"
-                  >
-                    {busy ? "Saving…" : productId ? "Save" : "Save product"}
-                  </button>
-                </div>
+                {buttons}
               </div>
             )}
           </fieldset>
@@ -1586,29 +1661,44 @@ export function ItemEditor({ productId }: { productId: string | null }) {
   );
 }
 
-/** A titled row of the form. */
-function Part({
+/** One card of the form. */
+function Box({
   title,
   note,
+  aside,
+  className = "",
   children,
 }: {
-  title: string;
+  title?: string;
   note?: string;
+  aside?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="mt-3 border-t border-slate-100 pt-3">
-      <p className="mb-1.5 text-xs font-semibold text-muted">
-        {title}
-        {note && <span className="font-normal"> · {note}</span>}
-      </p>
+    <section
+      className={`min-w-0 rounded-2xl bg-white px-5 py-4 shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70 ${className}`}
+    >
+      {title && (
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="text-sm font-bold text-navy">
+            {title}
+            {note && (
+              <span className="ml-2 text-xs font-medium text-muted">
+                {note}
+              </span>
+            )}
+          </h2>
+          {aside}
+        </div>
+      )}
       {children}
-    </div>
+    </section>
   );
 }
 
-/** On or off, small; what it does shows when the mouse is on it. */
-function Check({
+/** On or off, one line; what it does shows when the mouse is on it. */
+function Switch({
   label,
   note,
   checked,
@@ -1620,18 +1710,23 @@ function Check({
   onChange: (on: boolean) => void;
 }) {
   return (
-    <label
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
       title={note}
-      className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-navy"
+      onClick={() => onChange(!checked)}
+      className="flex w-full items-center justify-between gap-3 text-left text-xs font-semibold text-navy"
     >
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 accent-accent"
-      />
       {label}
-    </label>
+      <span
+        className={`relative h-5 w-9 shrink-0 rounded-full transition ${checked ? "bg-accent" : "bg-slate-300"}`}
+      >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${checked ? "left-[18px]" : "left-0.5"}`}
+        />
+      </span>
+    </button>
   );
 }
 
@@ -1739,7 +1834,9 @@ function OptionsEditor({
 
   return (
     <div
-      className={one ? "flex flex-wrap items-end gap-x-5 gap-y-3" : "space-y-4"}
+      className={
+        one ? "flex flex-wrap items-center gap-x-4 gap-y-2" : "space-y-3"
+      }
     >
       {options.length === 0 && (
         <p className="text-sm text-muted">
@@ -1767,17 +1864,27 @@ function OptionsEditor({
             className={one ? "" : "rounded-xl border border-slate-200 p-4"}
           >
             <div className="flex items-end gap-3">
-              <TextInput
-                label={one ? "What is different?" : `Option ${index + 1}`}
-                list="option-names"
-                value={option.name}
-                onChange={(e) => setName(index, e.target.value)}
-                placeholder={
-                  ["e.g. Flavor", "e.g. Nicotine", "e.g. Size"][index]
+              <label
+                className={
+                  one
+                    ? "flex items-center gap-2 whitespace-nowrap"
+                    : "block w-56"
                 }
-                maxLength={40}
-                className="w-56"
-              />
+              >
+                <span className="text-xs font-semibold text-muted">
+                  {one ? "What is different?" : `Option ${index + 1}`}
+                </span>
+                <input
+                  list="option-names"
+                  value={option.name}
+                  onChange={(e) => setName(index, e.target.value)}
+                  placeholder={
+                    ["e.g. Flavor", "e.g. Nicotine", "e.g. Size"][index]
+                  }
+                  maxLength={40}
+                  className={one ? `${CELL} max-w-36` : FIELD_BIG}
+                />
+              </label>
               {!one && (
                 <>
                   {" "}
@@ -1862,7 +1969,7 @@ function OptionsEditor({
         <button
           type="button"
           onClick={() => onChange([...options, { name: "", values: [] }])}
-          className={`inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline ${one ? "pb-3.5" : ""}`}
+          className={`inline-flex items-center gap-1.5 text-xs font-semibold text-accent hover:underline `}
         >
           <Icon name="plus" className="h-4 w-4" />
           {one ? "Add a second one, e.g. Nicotine" : "Add option"}
@@ -1936,59 +2043,62 @@ function VariantTable({
     );
   return (
     <>
-      <div className="relative -mx-6 max-h-[60vh] overflow-auto">
+      <div className="relative -mx-5 max-h-[60vh] overflow-auto">
         <table
-          className={`w-full text-left text-sm ${wide ? "min-w-[1360px]" : "min-w-[980px]"}`}
+          className={`w-full text-left text-sm ${wide ? "min-w-[1180px]" : "min-w-[900px]"}`}
         >
           <thead className="sticky top-0 z-10 border-y border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
             <tr>
-              <th className="px-6 py-2.5">
+              <th className="py-2.5 pl-5 pr-2">
                 {oneOption ? draft.options[0].name || "Variation" : "Variation"}
               </th>
-              <th className="w-32 px-2 py-2.5">
+              <th className="w-28 min-w-24 px-1.5 py-2">
                 Purchase price {fill("cost")}
               </th>
-              <th className="w-32 px-2 py-2.5">
+              <th className="w-36 min-w-[7.75rem] px-1.5 py-2">
                 Selling price {fill("price")}
               </th>
-              <th className="w-24 px-2 py-2.5">Age check</th>
+              <th className="w-20 px-1.5 py-2">Age check</th>
               {saved && draft.track_stock && (
-                <th className="w-24 px-2 py-2.5">In stock</th>
+                <th className="w-20 px-1.5 py-2">In stock</th>
               )}
               {fresh &&
                 draft.track_stock &&
                 quantityAt.map((l) => (
-                  <th key={l.id} className="w-28 px-2 py-2.5">
-                    Quantity
+                  <th key={l.id} className="w-24 min-w-[4.25rem] px-1.5 py-2">
+                    {quantityAt.length > 1 ? "Qty" : "Quantity"}
                     {quantityAt.length > 1 && (
-                      <span className="block font-normal normal-case">
+                      <span
+                        className="block max-w-24 truncate font-normal normal-case"
+                        title={l.name}
+                      >
                         {l.name}
                       </span>
                     )}
                   </th>
                 ))}
-              <th className="w-44 px-2 py-2.5">Barcode</th>
-              <th className="w-32 px-2 py-2.5">SKU</th>
-              <th className="w-20 px-2 py-2.5">Image</th>
+              <th className="w-52 min-w-[10rem] px-1.5 py-2">Barcode</th>
+              <th className="w-32 min-w-20 px-1.5 py-2">SKU</th>
+              <th className="w-16 px-1.5 py-2">Image</th>
               {wide && (
                 <>
                   {draft.supplier_id && (
-                    <th className="w-32 px-2 py-2.5">Supplier code</th>
+                    <th className="w-32 px-1.5 py-2">Supplier code</th>
                   )}
-                  <th className="w-24 px-2 py-2.5">
+                  <th className="w-24 px-1.5 py-2">
                     Low at {fill("reorder_point")}
                   </th>
-                  <th className="w-20 px-2 py-2.5">ml {fill("volume_ml")}</th>
-                  <th className="w-20 px-2 py-2.5">Available</th>
+                  <th className="w-20 px-1.5 py-2">ml {fill("volume_ml")}</th>
+                  <th className="w-20 px-1.5 py-2">Available</th>
                 </>
               )}
-              <th className="w-12 px-4 py-2.5" />
+              <th className="w-10 px-2 py-2" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {draft.variants.map((v) => (
               <tr key={v.key} className={v.is_active ? "" : "opacity-50"}>
-                <td className="min-w-40 px-6 py-2 font-semibold text-navy">
+                <td className="min-w-36 py-2 pl-5 pr-1.5 font-semibold text-navy">
                   {oneOption ? (
                     <input
                       aria-label="Variation name"
@@ -2011,27 +2121,24 @@ function VariantTable({
                     v.option_values.join(" / ")
                   )}
                 </td>
-                <td className="px-2 py-2">
+                <td className="px-1.5 py-2">
                   <MoneyInput
                     value={v.cost}
                     onChange={(cost) => onChange(v.key, { cost })}
                     label="Purchase price"
                   />
-                  {marginOf(v) && (
-                    <span className="mt-1 block text-[11px] font-semibold text-emerald-600">
-                      Margin {marginOf(v)}%
-                    </span>
-                  )}
                 </td>
-                <td className="px-2 py-2">
+                <td className="px-1.5 py-2">
                   <MoneyInput
                     value={v.price}
                     onChange={(price) => onChange(v.key, { price })}
                     label="Selling price"
+                    // A long price needs the whole box.
+                    margin={v.price.length < 7 ? marginOf(v) : ""}
                     required={draft.price_type !== "variable"}
                   />
                 </td>
-                <td className="px-2 py-2 text-center">
+                <td className="px-1.5 py-2 text-center">
                   <input
                     type="checkbox"
                     aria-label={`${v.option_values.join(" / ") || "Variation"} needs an ID check`}
@@ -2042,7 +2149,7 @@ function VariantTable({
                   />
                 </td>
                 {saved && draft.track_stock && (
-                  <td className="px-2 py-2 tabular-nums">
+                  <td className="px-1.5 py-2 tabular-nums">
                     {v.id ? (
                       <span className="text-muted">
                         {qty(stockTotal(v.stock))}
@@ -2055,7 +2162,7 @@ function VariantTable({
                 {fresh &&
                   draft.track_stock &&
                   quantityAt.map((l) => (
-                    <td key={l.id} className="px-2 py-2">
+                    <td key={l.id} className="px-1.5 py-2">
                       {!v.id && (
                         <input
                           type="number"
@@ -2075,7 +2182,7 @@ function VariantTable({
                       )}
                     </td>
                   ))}
-                <td className="px-2 py-2">
+                <td className="px-1.5 py-2">
                   <div className="flex gap-1">
                     <input
                       aria-label="Barcode"
@@ -2102,7 +2209,7 @@ function VariantTable({
                     )}
                   </div>
                 </td>
-                <td className="px-2 py-2">
+                <td className="px-1.5 py-2">
                   <input
                     aria-label="SKU"
                     pattern="[A-Za-z0-9._\/\-]+"
@@ -2113,7 +2220,7 @@ function VariantTable({
                     className={CELL}
                   />
                 </td>
-                <td className="px-2 py-2">
+                <td className="px-1.5 py-2">
                   <VariantPicture
                     src={v.thumbnail}
                     name={v.option_values.join(" / ") || "variation"}
@@ -2123,7 +2230,7 @@ function VariantTable({
                 {wide && (
                   <>
                     {draft.supplier_id && (
-                      <td className="px-2 py-2">
+                      <td className="px-1.5 py-2">
                         <input
                           aria-label="Supplier code"
                           value={v.supplier_code}
@@ -2135,7 +2242,7 @@ function VariantTable({
                         />
                       </td>
                     )}
-                    <td className="px-2 py-2">
+                    <td className="px-1.5 py-2">
                       <input
                         aria-label="Low stock at"
                         max="10000000"
@@ -2149,7 +2256,7 @@ function VariantTable({
                         className={CELL}
                       />
                     </td>
-                    <td className="px-2 py-2">
+                    <td className="px-1.5 py-2">
                       <input
                         aria-label="E-liquid ml"
                         max="10000"
@@ -2163,7 +2270,7 @@ function VariantTable({
                         className={CELL}
                       />
                     </td>
-                    <td className="px-2 py-2 text-center">
+                    <td className="px-1.5 py-2 text-center">
                       <input
                         type="checkbox"
                         aria-label={`${v.option_values.join(" / ")} available`}
@@ -2176,7 +2283,7 @@ function VariantTable({
                     </td>
                   </>
                 )}
-                <td className="px-4 py-2 text-right">
+                <td className="py-2 pl-1 pr-3 text-right">
                   <button
                     type="button"
                     aria-label={`Remove ${v.option_values.join(" / ")}`}
@@ -2204,12 +2311,12 @@ function VariantTable({
             ))}
         </datalist>
       )}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         {oneOption ? (
           <button
             type="button"
             onClick={onAdd}
-            className="inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50"
+            className="inline-flex h-9 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50"
           >
             <Icon name="plus" className="h-4 w-4" />
             Add variation
@@ -2245,7 +2352,7 @@ function VariantPicture({
     <span className="flex items-center gap-1">
       <label
         title="Picture of this variation"
-        className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:border-accent"
+        className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:border-accent"
       >
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -2279,52 +2386,123 @@ function VariantPicture({
   );
 }
 
-function ShelfTable({
-  locations,
+const SHELF = ["Rack", "Row", "Position"];
+
+/** Rack, row and position at one location. */
+function ShelfInputs({
+  at,
   shelves,
   onChange,
 }: {
-  locations: Location[];
+  at: Location;
   shelves: Record<string, Shelf>;
   onChange: (shelves: Record<string, Shelf>) => void;
 }) {
-  const names = ["Rack", "Row", "Position"];
+  const shelf: Shelf = shelves[at.id] ?? ["", "", ""];
+  return SHELF.map((label, i) => (
+    <input
+      key={label}
+      aria-label={`${label} at ${at.name}`}
+      placeholder={label}
+      maxLength={18}
+      value={shelf[i]}
+      onChange={(e) =>
+        onChange({
+          ...shelves,
+          [at.id]: shelf.map((x, n) => (n === i ? e.target.value : x)) as Shelf,
+        })
+      }
+      className={CELL}
+    />
+  ));
+}
+
+function RackList({
+  places,
+  shelves,
+  onChange,
+}: {
+  places: Location[];
+  shelves: Record<string, Shelf>;
+  onChange: (shelves: Record<string, Shelf>) => void;
+}) {
   return (
-    <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
-      {locations.map((l) => {
-        const shelf: Shelf = shelves[l.id] ?? ["", "", ""];
-        return (
-          <div
-            key={l.id}
-            className="grid grid-cols-[1.4fr_1fr_1fr_1fr] items-center gap-1.5"
+    <div className="max-h-[40vh] space-y-2 overflow-y-auto">
+      {places.map((l) => (
+        <div
+          key={l.id}
+          className="grid grid-cols-[minmax(0,1.3fr)_repeat(3,minmax(0,1fr))] items-center gap-1.5"
+        >
+          <span
+            className="truncate text-xs font-semibold text-navy"
+            title={l.name}
           >
-            <span
-              className="truncate text-xs font-semibold text-navy"
-              title={l.name}
-            >
-              {l.name}
+            {l.name}
+          </span>
+          <ShelfInputs at={l} shelves={shelves} onChange={onChange} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** How many there are at each location, and where they sit. */
+function StockTable({
+  places,
+  variant,
+  decimals,
+  shelves,
+  onStart,
+  onShelves,
+}: {
+  places: Location[];
+  variant: DraftVariant;
+  decimals: boolean;
+  shelves: Record<string, Shelf>;
+  onStart: (start: Record<string, string>) => void;
+  onShelves: (shelves: Record<string, Shelf>) => void;
+}) {
+  const row =
+    "grid grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))] items-center gap-2";
+  return (
+    <div className="max-h-[40vh] space-y-1.5 overflow-y-auto">
+      <div className={`${row} text-xs font-semibold text-muted`}>
+        <span>Store</span>
+        <span>{variant.id ? "In stock" : "Quantity"}</span>
+        {SHELF.map((label) => (
+          <span key={label}>{label}</span>
+        ))}
+      </div>
+      {places.map((l) => (
+        <div key={l.id} className={row}>
+          <span
+            className="truncate text-xs font-semibold text-navy"
+            title={l.name}
+          >
+            {l.name}
+          </span>
+          {variant.id ? (
+            <span className="text-sm font-semibold text-navy tabular-nums">
+              {qty(Number(variant.stock[l.id] ?? 0))}
             </span>
-            {names.map((label, i) => (
-              <input
-                key={label}
-                aria-label={`${label} at ${l.name}`}
-                placeholder={label}
-                maxLength={18}
-                value={shelf[i]}
-                onChange={(e) =>
-                  onChange({
-                    ...shelves,
-                    [l.id]: shelf.map((x, at) =>
-                      at === i ? e.target.value : x,
-                    ) as Shelf,
-                  })
-                }
-                className={CELL}
-              />
-            ))}
-          </div>
-        );
-      })}
+          ) : (
+            <input
+              type="number"
+              aria-label={`Quantity at ${l.name}`}
+              min="0"
+              max="10000000"
+              step={decimals ? "0.001" : "1"}
+              placeholder="0"
+              value={variant.start[l.id] ?? ""}
+              onChange={(e) =>
+                onStart({ ...variant.start, [l.id]: e.target.value })
+              }
+              className={CELL}
+            />
+          )}
+          <ShelfInputs at={l} shelves={shelves} onChange={onShelves} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -2409,12 +2587,15 @@ function MoneyInput({
   value,
   onChange,
   label,
+  margin = "",
   big = false,
   required = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   label: string;
+  /** What is left of it, in percent: shown at the end of the box. */
+  margin?: string;
   big?: boolean;
   required?: boolean;
 }) {
@@ -2436,8 +2617,18 @@ function MoneyInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="0.00"
-        className={big ? `${FIELD_BIG} pl-6` : `${CELL} pl-5`}
+        className={
+          big ? `${FIELD_BIG} pl-6` : `${CELL} pl-5 ${margin ? "pr-9" : ""}`
+        }
       />
+      {margin && (
+        <span
+          title="Margin"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-emerald-600"
+        >
+          {Math.round(Number(margin))}%
+        </span>
+      )}
     </div>
   );
 }
@@ -2450,22 +2641,27 @@ function SingleVariant({
   trackStock,
   decimals,
   noPrice,
-  canStock,
-  productId,
-  quantityAt,
   onChange,
-  children,
+  taxFields,
+  taxPicker,
+  supplierCode,
+  packs,
+  stock,
+  stockNote,
 }: {
   variant: DraftVariant;
   trackStock: boolean;
   decimals: boolean;
   /** The cashier types it. */
   noPrice: boolean;
-  canStock: boolean;
-  productId: string | null;
-  quantityAt: Location[];
   onChange: (change: Partial<DraftVariant>) => void;
-  children: ReactNode;
+  taxFields: ReactNode;
+  taxPicker: ReactNode;
+  /** It has a supplier: ask for their number. */
+  supplierCode: boolean;
+  packs: ReactNode;
+  stock: ReactNode;
+  stockNote: ReactNode;
 }) {
   const [typedMargin, setTypedMargin] = useState<string | null>(null);
   const cost = Number(variant.cost);
@@ -2481,141 +2677,139 @@ function SingleVariant({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 sm:grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))]">
-      <label className="block">
-        <span className="text-xs font-semibold text-muted">Purchase price</span>
-        <MoneyInput
-          big
-          value={variant.cost}
-          onChange={(cost) => onChange({ cost })}
-          label="Purchase price"
-        />
-      </label>
-      {!noPrice && (
-        <TextInput
-          label="Margin %"
-          inputMode="decimal"
-          value={typedMargin ?? margin}
-          disabled={!(cost > 0)}
-          onChange={(e) => setMargin(e.target.value.replace(/[^\d.]/g, ""))}
-          onBlur={() => setTypedMargin(null)}
-          placeholder={cost > 0 ? "e.g. 40" : "Needs a cost"}
-          title="Sets the selling price"
-        />
-      )}
-      <label className="block">
-        <span className="text-xs font-semibold text-muted">
-          {noPrice ? "Usual price (optional)" : "Selling price"}
-        </span>
-        <MoneyInput
-          big
-          value={variant.price}
-          onChange={(price) => onChange({ price })}
-          label="Price"
-          required={!noPrice}
-        />
-      </label>
-      {trackStock && (
-        <>
-          {variant.id && (
-            <div>
-              <span className="text-xs font-semibold text-muted">In stock</span>
-              <p className="mt-1.5 flex h-11 items-center text-lg font-bold text-navy tabular-nums">
-                {qty(stockTotal(variant.stock))}
-                {canStock && (
-                  <Link
-                    href={`/items/${productId}/stock`}
-                    className="ml-3 text-xs font-semibold text-accent hover:underline"
-                  >
-                    Add stock
-                  </Link>
-                )}
-              </p>
-            </div>
-          )}
-          {!variant.id &&
-            quantityAt.map((l) => (
-              <TextInput
-                key={l.id}
-                label={
-                  quantityAt.length > 1 ? `Quantity: ${l.name}` : "Quantity"
-                }
-                type="number"
-                min="0"
-                max="10000000"
-                step={decimals ? "0.001" : "1"}
-                value={variant.start[l.id] ?? ""}
-                onChange={(e) =>
-                  onChange({
-                    start: { ...variant.start, [l.id]: e.target.value },
-                  })
-                }
-                placeholder="0"
+    <div className="grid min-w-0 gap-3">
+      <div className="grid gap-3 md:grid-cols-2">
+        <Box title="Price">
+          <div className="grid grid-cols-3 gap-x-3 gap-y-2.5">
+            <label className="block">
+              <span className="text-xs font-semibold text-muted">
+                Purchase price
+              </span>
+              <MoneyInput
+                big
+                value={variant.cost}
+                onChange={(cost) => onChange({ cost })}
+                label="Purchase price"
               />
-            ))}
-        </>
-      )}
-      <label className="col-span-2 block">
-        <span className="text-xs font-semibold text-muted">
-          Barcode (UPC / EAN)
-        </span>
-        <div className="flex gap-2">
-          <input
-            aria-label="Barcode"
-            pattern="[A-Za-z0-9._\/\-]+"
-            title="Letters, numbers, dot, dash, slash or underscore only"
-            value={variant.barcode}
-            maxLength={40}
-            onChange={(e) => onChange({ barcode: e.target.value })}
-            placeholder="Scan the box"
-            className={FIELD_BIG}
-          />
-          {!variant.barcode && (
-            <button
-              type="button"
-              onClick={() => onChange({ barcode: makeBarcode() })}
-              title="Make a barcode for in-store labels"
-              className="mt-1.5 h-11 shrink-0 rounded-xl px-3 text-xs font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50"
-            >
-              New
-            </button>
-          )}
-        </div>
-      </label>
-      <TextInput
-        label="SKU"
-        pattern="[A-Za-z0-9._\/\-]+"
-        title="Letters, numbers, dot, dash, slash or underscore only"
-        value={variant.sku}
-        maxLength={40}
-        onChange={(e) => onChange({ sku: e.target.value })}
-        placeholder="Your own code"
-      />
+            </label>
+            {!noPrice && (
+              <TextInput
+                label="Margin %"
+                inputMode="decimal"
+                value={typedMargin ?? margin}
+                disabled={!(cost > 0)}
+                onChange={(e) =>
+                  setMargin(e.target.value.replace(/[^\d.]/g, ""))
+                }
+                onBlur={() => setTypedMargin(null)}
+                placeholder={cost > 0 ? "e.g. 40" : "Cost first"}
+                title="Sets the selling price"
+              />
+            )}
+            <label className="block">
+              <span className="text-xs font-semibold text-muted">
+                {noPrice ? "Usual price (optional)" : "Selling price"}
+              </span>
+              <MoneyInput
+                big
+                value={variant.price}
+                onChange={(price) => onChange({ price })}
+                label="Price"
+                required={!noPrice}
+              />
+            </label>
+            <TextInput
+              label="E-liquid (ml)"
+              title="For per-ml excise tax"
+              max="10000"
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={variant.volume_ml}
+              onChange={(e) => onChange({ volume_ml: e.target.value })}
+              placeholder="e.g. 30"
+            />
+            {taxFields}
+          </div>
+          {taxPicker}
+        </Box>
+        <Box title="Barcode">
+          <div className="grid grid-cols-3 gap-x-3 gap-y-2.5">
+            <label className="col-span-2 block">
+              <span className="text-xs font-semibold text-muted">
+                Barcode (UPC / EAN)
+              </span>
+              <div className="flex gap-2">
+                <input
+                  aria-label="Barcode"
+                  pattern="[A-Za-z0-9._\/\-]+"
+                  title="Letters, numbers, dot, dash, slash or underscore only"
+                  value={variant.barcode}
+                  maxLength={40}
+                  onChange={(e) => onChange({ barcode: e.target.value })}
+                  placeholder="Scan the box"
+                  className={FIELD_BIG}
+                />
+                {!variant.barcode && (
+                  <button
+                    type="button"
+                    onClick={() => onChange({ barcode: makeBarcode() })}
+                    title="Make a barcode for in-store labels"
+                    className="mt-1.5 h-11 shrink-0 rounded-xl px-3 text-xs font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50"
+                  >
+                    New
+                  </button>
+                )}
+              </div>
+            </label>
+            <TextInput
+              label="SKU"
+              pattern="[A-Za-z0-9._\/\-]+"
+              title="Letters, numbers, dot, dash, slash or underscore only"
+              value={variant.sku}
+              maxLength={40}
+              onChange={(e) => onChange({ sku: e.target.value })}
+              placeholder="Your code"
+            />
+            {supplierCode && (
+              <TextInput
+                label="Supplier code"
+                className="col-span-3"
+                value={variant.supplier_code}
+                maxLength={60}
+                onChange={(e) => onChange({ supplier_code: e.target.value })}
+                placeholder="Their item number"
+              />
+            )}
+          </div>
+          <p
+            className="mb-1.5 mt-3 text-xs font-semibold text-muted"
+            title="Stock stays in singles; scanning a carton adds what it holds."
+          >
+            Cartons and extra barcodes
+          </p>
+          {packs}
+        </Box>
+      </div>
       {trackStock && (
-        <TextInput
-          label="Low stock alert at"
-          title="Per location"
-          max="10000000"
-          type="number"
-          min="0"
-          step={decimals ? "0.001" : "1"}
-          value={variant.reorder_point}
-          onChange={(e) => onChange({ reorder_point: e.target.value })}
-          placeholder="e.g. 5"
-        />
+        <Box title="Stock by store">
+          <div className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,1fr)_9rem]">
+            {stock}
+            <TextInput
+              label="Low stock alert at"
+              title="Per location"
+              max="10000000"
+              type="number"
+              min="0"
+              step={decimals ? "0.001" : "1"}
+              value={variant.reorder_point}
+              onChange={(e) => onChange({ reorder_point: e.target.value })}
+              placeholder="e.g. 5"
+            />
+          </div>
+          {stockNote}
+        </Box>
       )}
-      <TextInput
-        label="E-liquid (ml)"
-        title="For per-ml excise tax"
-        max="10000"
-        type="number"
-        min="0.01"
-        step="0.01"
-        value={variant.volume_ml}
-        onChange={(e) => onChange({ volume_ml: e.target.value })}
-        placeholder="e.g. 30"
-      />
-      {children}
     </div>
   );
 }
