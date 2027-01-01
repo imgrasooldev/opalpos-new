@@ -88,8 +88,8 @@ export function AuthCard({
 /** Right side on large screens: soft smoke on a light panel, with the shop's name or what OpalPOS is. */
 function Panel({ shop }: { shop?: string }) {
   return (
-    <div className="hidden flex-1 p-4 lg:block">
-      <div className="relative h-full overflow-hidden rounded-[2rem] bg-[linear-gradient(165deg,#f4f1ea,#dfeaee)] text-[#1b2a33]">
+    <div className="hidden flex-1 lg:block">
+      <div className="relative h-full overflow-hidden bg-[linear-gradient(165deg,#f4f1ea,#dfeaee)] text-[#1b2a33]">
         <Smoke className="absolute inset-0 h-full w-full" />
         {shop === undefined ? (
           <div className="absolute bottom-12 left-12 right-12">
