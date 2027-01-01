@@ -55,14 +55,14 @@ async def slow_stock(
             SaleLine.variant_id.is_not(None),
         )
     )
-    # Each time a location went from none to some. What a customer brought back is not new.
+    # Each time a location went from none to some. What a customer or a supplier gave back is not new.
     arrivals = select(
         StockMovement.variant_id, StockMovement.branch_id, func.max(StockMovement.created_at).label("at")
     ).where(
         StockMovement.business_id == user.business_id,
         StockMovement.quantity_after > 0,
         StockMovement.quantity_after - StockMovement.change <= 0,
-        StockMovement.reason != "sale_return",
+        StockMovement.reason.not_in(("sale_return", "supplier_return")),
     )
     if branch_id:
         levels = levels.where(StockLevel.branch_id == branch_id)

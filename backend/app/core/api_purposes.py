@@ -20,7 +20,7 @@ GROUPS = {
     "catalog": "What the shop sells: products, their variants, and the lists they are sorted by.",
     "inventory": "How many of each item are in stock, and everything that changes it.",
     "product library": "Ready-made products a shop can copy instead of typing them in.",
-    "purchasing": "Suppliers and the orders sent to them.",
+    "purchasing": "Suppliers, the orders sent to them, what goes back to them and the credit they owe.",
     "customers": "The shop's customers, their groups and the sign-up form.",
     "registers": "Counters: setting up a device, its cash drawer, and the time clock.",
     "sales": "Selling at the register: price the cart, take the money, hold, return.",
@@ -303,6 +303,16 @@ POST /purchase-orders/{order_id}/order | Mark the order as placed with the suppl
 POST /purchase-orders/{order_id}/receive | The goods came: add them to the stock
 POST /purchase-orders/{order_id}/close | Close a partly received order: the rest won't come
 POST /purchase-orders/{order_id}/cancel | Cancel a supplier order
+GET /supplier-returns | List what was sent back to suppliers
+POST /supplier-returns | Send goods back to a supplier, or write it as a draft
+GET /supplier-returns/{return_id} | Open one return to a supplier with its items
+PATCH /supplier-returns/{return_id} | Change a return to a supplier
+POST /supplier-returns/{return_id}/send | The goods leave: take them off the stock
+POST /supplier-returns/{return_id}/credit | The supplier gave credit for a return: add it to what they owe
+POST /supplier-returns/{return_id}/cancel | Cancel a return: goods that were sent are back in stock
+GET /suppliers/{supplier_id}/credits | See what a supplier owes the shop, and how it came to that
+POST /suppliers/{supplier_id}/credits | Use a supplier's credit, or note that they paid it out or gave more
+DELETE /supplier-credits/{credit_id} | Delete a credit entry made by mistake
 GET /customer-groups | List the customer groups
 POST /customer-groups | Add a customer group
 PATCH /customer-groups/{group_id} | Change a customer group

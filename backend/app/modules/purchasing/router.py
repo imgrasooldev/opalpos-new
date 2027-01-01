@@ -7,8 +7,11 @@ from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
 from app.modules.purchasing import forecast as forecasts
-from app.modules.purchasing import service
+from app.modules.purchasing import returns, service
 from app.modules.purchasing.schemas import (
+    CreditIn,
+    CreditOut,
+    CreditPage,
     Forecast,
     OrderEdit,
     OrderIn,
@@ -18,6 +21,12 @@ from app.modules.purchasing.schemas import (
     OrderStatus,
     ReorderRequest,
     ReorderResult,
+    ReturnCredit,
+    ReturnEdit,
+    ReturnIn,
+    ReturnOut,
+    ReturnPage,
+    ReturnStatus,
     Suggestion,
     SupplierEdit,
     SupplierIn,
@@ -141,3 +150,89 @@ async def close(order_id: uuid.UUID, user: Order, session: SessionDep) -> OrderO
 @router.post("/purchase-orders/{order_id}/cancel", response_model=OrderOut)
 async def cancel(order_id: uuid.UUID, user: Order, session: SessionDep) -> OrderOut:
     return await service.cancel(session, user, order_id)
+
+
+# ---------- back to the supplier, and their credit ----------
+
+
+@router.get("/supplier-returns", response_model=ReturnPage)
+async def supplier_returns(
+    user: View,
+    session: SessionDep,
+    supplier_id: uuid.UUID | None = None,
+    branch_id: uuid.UUID | None = None,
+    order_id: uuid.UUID | None = None,
+    status: ReturnStatus | None = None,
+    page: Page = 1,
+    page_size: PageSizeParam = 50,
+) -> ReturnPage:
+    """Newest first, without their lines. `status=sent` = the supplier still has to give credit."""
+    return await returns.listing(
+        session,
+        user,
+        supplier_id=supplier_id,
+        branch_id=branch_id,
+        order_id=order_id,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/supplier-returns", response_model=ReturnOut, status_code=201)
+async def create_return(data: ReturnIn, user: Order, session: SessionDep) -> ReturnOut:
+    """A draft, or with `send` the stock leaves at once (that needs purchases.receive too). With `order_id`
+    the supplier, the location and the prices come from that purchase order."""
+    return await returns.create(session, user, data)
+
+
+@router.get("/supplier-returns/{return_id}", response_model=ReturnOut)
+async def get_return(return_id: uuid.UUID, user: View, session: SessionDep) -> ReturnOut:
+    return await returns.get(session, user, return_id)
+
+
+@router.patch("/supplier-returns/{return_id}", response_model=ReturnOut)
+async def edit_return(return_id: uuid.UUID, data: ReturnEdit, user: Order, session: SessionDep) -> ReturnOut:
+    """`lines` replaces all lines, and only on a draft. Reference and note can change until it is cancelled."""
+    return await returns.edit(session, user, return_id, data)
+
+
+@router.post("/supplier-returns/{return_id}/send", response_model=ReturnOut)
+async def send_return(return_id: uuid.UUID, user: Receive, session: SessionDep) -> ReturnOut:
+    """Takes the stock off the location; there must be enough. The batch that expires first goes first."""
+    return await returns.send(session, user, return_id)
+
+
+@router.post("/supplier-returns/{return_id}/credit", response_model=ReturnOut)
+async def credit_return(
+    return_id: uuid.UUID, data: ReturnCredit, user: Order, session: SessionDep
+) -> ReturnOut:
+    """Once per return, after it was sent. The amount goes to the supplier's credit, to use later. Given by
+    mistake: delete the entry (`DELETE /supplier-credits/{credit_id}`) and the return is waiting again."""
+    return await returns.give_credit(session, user, return_id, data)
+
+
+@router.post("/supplier-returns/{return_id}/cancel", response_model=ReturnOut)
+async def cancel_return(return_id: uuid.UUID, user: Receive, session: SessionDep) -> ReturnOut:
+    """A draft, or one the supplier didn't take: then the stock goes back on the shelf, in its batches."""
+    return await returns.cancel(session, user, return_id)
+
+
+@router.get("/suppliers/{supplier_id}/credits", response_model=CreditPage)
+async def supplier_credits(
+    supplier_id: uuid.UUID, user: View, session: SessionDep, page: Page = 1, page_size: PageSizeParam = 50
+) -> CreditPage:
+    return await returns.credits(session, user, supplier_id, page=page, page_size=page_size)
+
+
+@router.post("/suppliers/{supplier_id}/credits", response_model=CreditOut, status_code=201)
+async def add_credit(supplier_id: uuid.UUID, data: CreditIn, user: Order, session: SessionDep) -> CreditOut:
+    """`amount` is always above zero; `kind` says if the credit grows or shrinks. No more can be used or
+    paid out than the supplier owes, nor used on an order than it costs."""
+    return await returns.add_credit(session, user, supplier_id, data)
+
+
+@router.delete("/supplier-credits/{credit_id}")
+async def delete_credit(credit_id: uuid.UUID, user: Order, session: SessionDep) -> None:
+    """Not when the credit was already used. Deleting the credit of a return sets the return back to sent."""
+    await returns.delete_credit(session, user, credit_id)

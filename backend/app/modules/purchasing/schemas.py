@@ -55,6 +55,8 @@ class SupplierOut(BaseModel):
     notes: str | None
     is_active: bool
     open_orders: int
+    credit: Decimal  # what the supplier owes the shop, to use on an order or to be paid back
+    waiting_credit: Decimal  # sent back, and no credit given yet
 
 
 class OrderPack(BaseModel):
@@ -144,6 +146,7 @@ class OrderOut(BaseModel):
     shipping: Decimal
     subtotal: Decimal
     total: Decimal
+    credit_used: Decimal  # supplier credit used on it; `total` is before this
     units: Decimal
     received_units: Decimal
     created_at: datetime
@@ -197,3 +200,115 @@ class ReorderRequest(BaseModel):
 class ReorderResult(BaseModel):
     orders: list[OrderOut]
     without_supplier: int  # low items with no supplier set (left out)
+
+
+Ref = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+ReturnStatus = Literal["draft", "sent", "credited", "cancelled"]
+ReturnReason = Literal["damaged", "defective", "expired", "recalled", "wrong_item", "not_selling", "other"]
+
+
+class ReturnLineIn(BaseModel):
+    variant_id: uuid.UUID
+    # Always in single units: 2 cartons of 10 = 20.
+    quantity: Qty
+    # Leave out for the price on the purchase order, or else the item's cost.
+    unit_cost: Money | None = None
+    reason: ReturnReason = "other"
+
+
+class ReturnIn(BaseModel):
+    # Needed without `order_id`.
+    supplier_id: uuid.UUID | None = None
+    # The location the stock leaves. Needed without `order_id`.
+    branch_id: uuid.UUID | None = None
+    # The purchase order it came in with: no more than was received on it can go back.
+    order_id: uuid.UUID | None = None
+    reference: Ref | None = None  # the supplier's return number (RMA)
+    note: Text | None = None
+    lines: list[ReturnLineIn] = Field(min_length=1, max_length=500)
+    # Send it now: the stock leaves at once. Otherwise it is a draft.
+    send: bool = False
+
+
+class ReturnEdit(BaseModel):
+    reference: Ref | None = None
+    note: Text | None = None
+    # Lines can change only while it's a draft.
+    lines: list[ReturnLineIn] | None = Field(default=None, min_length=1, max_length=500)
+
+
+class ReturnCredit(BaseModel):
+    # What the supplier gives. Leave out for the whole amount; 0 when they give nothing.
+    amount: Money | None = None
+    reference: Ref | None = None  # their credit memo number
+    note: Text | None = None
+
+
+class ReturnLineOut(ItemLine):
+    quantity: Decimal
+    unit_cost: Decimal
+    line_total: Decimal
+    reason: ReturnReason
+    on_hand: Decimal  # at the location now
+
+
+class ReturnOut(BaseModel):
+    id: uuid.UUID
+    number: str
+    status: ReturnStatus
+    supplier_id: uuid.UUID
+    supplier_name: str
+    branch_id: uuid.UUID
+    branch_name: str
+    order_id: uuid.UUID | None
+    order_number: str | None
+    reference: str | None
+    note: str | None
+    units: Decimal
+    total: Decimal  # what it cost: the credit to expect
+    credit: Decimal | None  # what the supplier gave; null = nothing decided yet
+    created_at: datetime
+    created_by: str | None
+    sent_at: datetime | None
+    sent_by: str | None
+    credited_at: datetime | None
+    lines: list[ReturnLineOut] = []
+
+
+class ReturnPage(BaseModel):
+    items: list[ReturnOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class CreditIn(BaseModel):
+    # added = credit that isn't from a return; used = taken off a bill; refunded = the supplier paid it out.
+    kind: Literal["added", "used", "refunded"]
+    amount: Annotated[Decimal, Field(gt=0, le=10_000_000, max_digits=12, decimal_places=2)]
+    # Only with `used`: the purchase order it was used on, when there is one.
+    order_id: uuid.UUID | None = None
+    reference: Ref | None = None
+    note: Text | None = None
+
+
+class CreditOut(BaseModel):
+    id: uuid.UUID
+    kind: Literal["return", "added", "used", "refunded"]
+    amount: Decimal  # below zero when it was used or paid out
+    return_id: uuid.UUID | None
+    return_number: str | None
+    order_id: uuid.UUID | None
+    order_number: str | None
+    reference: str | None
+    note: str | None
+    created_at: datetime
+    created_by: str | None
+
+
+class CreditPage(BaseModel):
+    balance: Decimal  # what the supplier owes the shop now
+    items: list[CreditOut]
+    total: int
+    page: int
+    page_size: int

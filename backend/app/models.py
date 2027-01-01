@@ -42,7 +42,14 @@ from app.modules.notifications.models import Announcement, Notification
 from app.modules.offers.models import Offer, SaleOffer
 from app.modules.platform.models import FeatureFlag, FeatureFlagShop, PlatformSetting
 from app.modules.privacy.models import DataRequest
-from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
+from app.modules.purchasing.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Supplier,
+    SupplierCredit,
+    SupplierReturn,
+    SupplierReturnLine,
+)
 from app.modules.referrals.models import Referral, ReferralCode
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
 from app.modules.rewards.models import RewardEntry
@@ -89,6 +96,9 @@ __all__ = [
     "PurchaseOrder",
     "PurchaseOrderLine",
     "Supplier",
+    "SupplierCredit",
+    "SupplierReturn",
+    "SupplierReturnLine",
     "StockLevel",
     "StockLot",
     "Variant",

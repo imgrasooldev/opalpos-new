@@ -67,7 +67,8 @@ HINTS: dict[str, str] = {
     "Cost and profit show only to people who can see costs.",
     "inventory": "Levels & alerts: alert, order-up-to and shelf amounts, expiry warning. "
     "See costs: item costs and stock value.",
-    "purchases": "Create orders also makes them from low stock. Receive stock adds what arrived.",
+    "purchases": "Create orders also makes them from low stock, and writes returns to suppliers and their "
+    "credit. Receive stock adds what arrived, and takes off what goes back.",
 }
 
 ALL_PERMISSIONS = [f"{module}.{action}" for module, (_, actions) in MODULES.items() for action in actions]

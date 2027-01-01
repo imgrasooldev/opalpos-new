@@ -24,6 +24,7 @@ HistoryReason = Literal[
     "purchase",
     "sale",
     "sale_return",
+    "supplier_return",
 ]
 
 

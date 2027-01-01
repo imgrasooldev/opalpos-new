@@ -21,7 +21,14 @@ from app.modules.inventory import items as docs
 from app.modules.inventory.lots import LotPart
 from app.modules.inventory.models import StockLevel, StockTransfer, StockTransferLine
 from app.modules.inventory.service import change_stock, new_cost
-from app.modules.purchasing.models import PurchaseOrder, PurchaseOrderLine, Supplier
+from app.modules.purchasing.models import (
+    PurchaseOrder,
+    PurchaseOrderLine,
+    Supplier,
+    SupplierCredit,
+    SupplierReturn,
+    SupplierReturnLine,
+)
 from app.modules.purchasing.schemas import (
     OrderEdit,
     OrderIn,
@@ -51,29 +58,61 @@ def label(number: int) -> str:
 # ---------- suppliers ----------
 
 
-async def _supplier(session: AsyncSession, user: User, supplier_id: uuid.UUID) -> Supplier:
+async def supplier_of(session: AsyncSession, user: User, supplier_id: uuid.UUID) -> Supplier:
     supplier = await session.get(Supplier, supplier_id)
     if supplier is None or supplier.business_id != user.business_id:
         raise AppError(404, "not_found", "Supplier not found.")
     return supplier
 
 
+async def _suppliers_out(session: AsyncSession, suppliers: list[Supplier]) -> list[SupplierOut]:
+    ids = [s.id for s in suppliers]
+    if not ids:
+        return []
+    open_orders = (
+        select(PurchaseOrder.supplier_id, func.count())
+        .where(PurchaseOrder.supplier_id.in_(ids), PurchaseOrder.status.in_(OPEN))
+        .group_by(PurchaseOrder.supplier_id)
+    )
+    credit = (
+        select(SupplierCredit.supplier_id, func.sum(SupplierCredit.amount))
+        .where(SupplierCredit.supplier_id.in_(ids))
+        .group_by(SupplierCredit.supplier_id)
+    )
+    waiting = (
+        select(
+            SupplierReturn.supplier_id, func.sum(SupplierReturnLine.quantity * SupplierReturnLine.unit_cost)
+        )
+        .join(SupplierReturnLine, SupplierReturnLine.return_id == SupplierReturn.id)
+        .where(SupplierReturn.supplier_id.in_(ids), SupplierReturn.status == "sent")
+        .group_by(SupplierReturn.supplier_id)
+    )
+    counts: dict[uuid.UUID, int] = {row[0]: row[1] for row in await session.execute(open_orders)}
+    credits, owed = [
+        {row[0]: Decimal(row[1] or 0).quantize(CENT, ROUND_HALF_UP) for row in await session.execute(query)}
+        for query in (credit, waiting)
+    ]
+    return [
+        SupplierOut(
+            id=supplier.id,
+            name=supplier.name,
+            contact_name=supplier.contact_name,
+            phone=supplier.phone,
+            email=supplier.email,
+            address=supplier.address,
+            account_number=supplier.account_number,
+            notes=supplier.notes,
+            is_active=supplier.is_active,
+            open_orders=counts.get(supplier.id, 0),
+            credit=credits.get(supplier.id, docs.q2(ZERO)),
+            waiting_credit=owed.get(supplier.id, docs.q2(ZERO)),
+        )
+        for supplier in suppliers
+    ]
+
+
 async def _supplier_out(session: AsyncSession, supplier: Supplier) -> SupplierOut:
-    open_orders = await session.scalar(
-        select(func.count()).where(PurchaseOrder.supplier_id == supplier.id, PurchaseOrder.status.in_(OPEN))
-    )
-    return SupplierOut(
-        id=supplier.id,
-        name=supplier.name,
-        contact_name=supplier.contact_name,
-        phone=supplier.phone,
-        email=supplier.email,
-        address=supplier.address,
-        account_number=supplier.account_number,
-        notes=supplier.notes,
-        is_active=supplier.is_active,
-        open_orders=open_orders or 0,
-    )
+    return (await _suppliers_out(session, [supplier]))[0]
 
 
 async def _name_taken(session: AsyncSession, user: User, name: str, but: uuid.UUID | None = None) -> None:
@@ -91,7 +130,7 @@ async def suppliers(session: AsyncSession, user: User, *, include_inactive: bool
     if not include_inactive:
         query = query.where(Supplier.is_active)
     rows = await session.scalars(query.order_by(func.lower(Supplier.name)))
-    return [await _supplier_out(session, s) for s in rows]
+    return await _suppliers_out(session, list(rows))
 
 
 async def add_supplier(session: AsyncSession, user: User, data: SupplierIn) -> SupplierOut:
@@ -105,7 +144,7 @@ async def add_supplier(session: AsyncSession, user: User, data: SupplierIn) -> S
 async def edit_supplier(
     session: AsyncSession, user: User, supplier_id: uuid.UUID, data: SupplierEdit
 ) -> SupplierOut:
-    supplier = await _supplier(session, user, supplier_id)
+    supplier = await supplier_of(session, user, supplier_id)
     changes = data.model_dump(exclude_unset=True)
     if changes.get("name") is None:
         changes.pop("name", None)
@@ -122,14 +161,14 @@ async def edit_supplier(
 # ---------- purchase orders ----------
 
 
-async def _order(session: AsyncSession, user: User, order_id: uuid.UUID) -> PurchaseOrder:
+async def order_of(session: AsyncSession, user: User, order_id: uuid.UUID) -> PurchaseOrder:
     order = await session.get(PurchaseOrder, order_id)
     if order is None or order.business_id != user.business_id:
         raise AppError(404, "not_found", "Purchase order not found.")
     return order
 
 
-async def _lines(session: AsyncSession, order_id: uuid.UUID) -> list[PurchaseOrderLine]:
+async def order_lines(session: AsyncSession, order_id: uuid.UUID) -> list[PurchaseOrderLine]:
     return list(
         await session.scalars(select(PurchaseOrderLine).where(PurchaseOrderLine.order_id == order_id))
     )
@@ -141,11 +180,25 @@ def _total(line: PurchaseOrderLine) -> Decimal:
     return line.quantity * line.unit_cost
 
 
-def _one_costs(line: PurchaseOrderLine) -> Decimal:
+def one_costs(line: PurchaseOrderLine) -> Decimal:
     """Not rounded for a pack, so the item's average cost isn't off."""
     if line.pack_units and line.pack_cost is not None:
         return line.pack_cost / line.pack_units
     return line.unit_cost
+
+
+def subtotal_of(lines: list[PurchaseOrderLine]) -> Decimal:
+    return sum((_total(line) for line in lines), ZERO).quantize(CENT, ROUND_HALF_UP)
+
+
+async def credit_used(session: AsyncSession, order_id: uuid.UUID) -> Decimal:
+    """Supplier credit used on this order."""
+    used = await session.scalar(
+        select(func.sum(SupplierCredit.amount)).where(
+            SupplierCredit.order_id == order_id, SupplierCredit.kind == "used"
+        )
+    )
+    return docs.q2(-Decimal(used or 0))
 
 
 def _pack_cost(line: PurchaseOrderLine, cost: Decimal) -> None:
@@ -178,7 +231,7 @@ async def _set_lines(
     found = await docs.stock_items(
         session, user.business_id, [(line.variant_id, line.quantity) for line in lines]
     )
-    for old in await _lines(session, order.id):
+    for old in await order_lines(session, order.id):
         await session.delete(old)
     await session.flush()
     for line in lines:
@@ -189,8 +242,8 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
     supplier = await session.get(Supplier, order.supplier_id)
     branch = await session.get(Branch, order.branch_id)
     who = await docs.names(session, {order.created_by})
-    lines = await _lines(session, order.id)
-    subtotal = sum((_total(line) for line in lines), ZERO).quantize(CENT, ROUND_HALF_UP)
+    lines = await order_lines(session, order.id)
+    subtotal = subtotal_of(lines)
     out_lines: list[OrderLineOut] = []
     if with_lines:
         ids = {line.variant_id for line in lines}
@@ -235,6 +288,7 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
         shipping=order.shipping,
         subtotal=subtotal,
         total=subtotal + (order.shipping or ZERO),
+        credit_used=await credit_used(session, order.id),
         units=sum((line.quantity for line in lines), ZERO),
         received_units=sum((line.received_quantity or ZERO for line in lines), ZERO),
         created_at=order.created_at,
@@ -246,7 +300,7 @@ async def _out(session: AsyncSession, user: User, order: PurchaseOrder, *, with_
 
 
 async def create_order(session: AsyncSession, user: User, data: OrderIn) -> OrderOut:
-    supplier = await _supplier(session, user, data.supplier_id)
+    supplier = await supplier_of(session, user, data.supplier_id)
     if not supplier.is_active:
         raise AppError(409, "supplier_inactive", f"{supplier.name} is turned off.")
     branch = await docs.branch_of(session, user, data.branch_id)
@@ -270,7 +324,7 @@ async def create_order(session: AsyncSession, user: User, data: OrderIn) -> Orde
 
 
 async def edit_order(session: AsyncSession, user: User, order_id: uuid.UUID, data: OrderEdit) -> OrderOut:
-    order = await _order(session, user, order_id)
+    order = await order_of(session, user, order_id)
     if order.status in ("received", "closed", "cancelled"):
         raise AppError(409, "order_closed", "This order is finished.")
     fields = data.model_fields_set
@@ -278,7 +332,7 @@ async def edit_order(session: AsyncSession, user: User, order_id: uuid.UUID, dat
     if draft_only and order.status != "draft":
         raise AppError(409, "not_draft", "Items, supplier and location can change only while it's a draft.")
     if data.supplier_id:
-        supplier = await _supplier(session, user, data.supplier_id)
+        supplier = await supplier_of(session, user, data.supplier_id)
         order.supplier_id = supplier.id
     if data.branch_id:
         branch = await docs.branch_of(session, user, data.branch_id)
@@ -296,10 +350,10 @@ async def edit_order(session: AsyncSession, user: User, order_id: uuid.UUID, dat
 
 
 async def mark_ordered(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
-    order = await _order(session, user, order_id)
+    order = await order_of(session, user, order_id)
     if order.status != "draft":
         raise AppError(409, "not_draft", "This order was already placed.")
-    if not await _lines(session, order.id):
+    if not await order_lines(session, order.id):
         raise AppError(422, "no_items", "Add at least one item.")
     order.status = "ordered"
     order.ordered_at = datetime.now(UTC)
@@ -317,12 +371,12 @@ async def _learn_supplier(session: AsyncSession, variant_id: uuid.UUID, supplier
 
 
 async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: OrderReceive) -> OrderOut:
-    order = await _order(session, user, order_id)
+    order = await order_of(session, user, order_id)
     if order.status not in ("draft", "ordered", "partial"):
         raise AppError(409, "order_closed", "This order is finished.")
     branch = await docs.branch_of(session, user, order.branch_id)
     await docs.must_work_at(session, user, branch)
-    lines = {line.variant_id: line for line in await _lines(session, order.id)}
+    lines = {line.variant_id: line for line in await order_lines(session, order.id)}
     if not lines:
         raise AppError(422, "no_items", "Add at least one item.")
     now: dict[uuid.UUID, tuple[Decimal, Decimal | None]]
@@ -362,7 +416,7 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
             line.unit_cost = docs.q2(cost)
             line.pack_cost = docs.q2(cost * line.pack_units) if line.pack_units else None
         if data.update_cost:
-            await new_cost(session, variant_id, quantity, _one_costs(line))
+            await new_cost(session, variant_id, quantity, one_costs(line))
         await change_stock(
             session,
             business_id=user.business_id,
@@ -388,7 +442,7 @@ async def receive(session: AsyncSession, user: User, order_id: uuid.UUID, data: 
 
 async def close(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
     """The rest of a partly received order won't come."""
-    order = await _order(session, user, order_id)
+    order = await order_of(session, user, order_id)
     if order.status != "partial":
         raise AppError(409, "not_partial", "Only a partly received order can be closed.")
     order.status = "closed"
@@ -398,16 +452,18 @@ async def close(session: AsyncSession, user: User, order_id: uuid.UUID) -> Order
 
 
 async def cancel(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
-    order = await _order(session, user, order_id)
+    order = await order_of(session, user, order_id)
     if order.status not in ("draft", "ordered"):
         raise AppError(409, "cant_cancel", "Stock was already received on this order. Close it instead.")
+    if await credit_used(session, order.id):
+        raise AppError(409, "credit_used", "Supplier credit was used on this order. Delete that entry first.")
     order.status = "cancelled"
     await session.commit()
     return await _out(session, user, order, with_lines=True)
 
 
 async def get_order(session: AsyncSession, user: User, order_id: uuid.UUID) -> OrderOut:
-    return await _out(session, user, await _order(session, user, order_id), with_lines=True)
+    return await _out(session, user, await order_of(session, user, order_id), with_lines=True)
 
 
 async def orders(

@@ -128,6 +128,8 @@ Every JSON answer has the same four keys (`app/core/responses.py`, `app/core/err
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
 | GET | `/api/v1/inventory/slow?days=60` | Items on the shelf with no sale for that many days, and the money stuck in them (`inventory.view`) |
 | POST | `/api/v1/inventory/adjust` | Initial (starting stock), received, restock return, recount, damaged, theft, lost (`inventory.adjust`); per line a note and, for stock that comes in, its unit cost |
+| GET, POST | `/api/v1/supplier-returns` | Goods sent back to a supplier (`purchases.view`; write `purchases.order`); `POST .../{id}/send` takes them off the stock and `.../cancel` puts them back (`purchases.receive`), `.../credit` notes what the supplier gives |
+| GET, POST | `/api/v1/suppliers/{id}/credits` | What a supplier owes, and every change of it: from a return, added, used on an order, paid out; `DELETE /supplier-credits/{id}` undoes one |
 | POST | `/api/v1/inventory/counts/{id}/scan` | Count one item: `code` adds 1 (a carton what it holds), or `variant_id`; `replace` sets the whole count; `code` + `variant_id` saves a new barcode on the item (`inventory.count`) |
 | GET | `/api/v1/inventory/history` | Every stock change with who, where and why; of one variant (`variant_id`) or a whole item (`product_id`) |
 | GET, POST | `/api/v1/customers` | Customers, 50 a page: search name / any part of the phone / email, group, consent, birthday month (`customers.view`; add `customers.add`) |
@@ -423,6 +425,9 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   the days picked (`cover`, 14) at the speed of the last `days` (30), and items at their reorder point. Speed = sold less
   returned / days in stock, never over less than 7 days; on order, on drafts and in transit is taken off. The page makes
   one draft purchase order per supplier, by the carton where an item has one.
+- **Returns to suppliers** (`purchasing/returns.py`, migration 0060, no page yet): draft, sent, credited, or cancelled. With an
+  `order_id`, no more goes back than was received on it, at that order's prices. Credit is a list of changes
+  (`supplier_credits`), its sum is the balance; it never goes below zero. An item's average cost doesn't change.
 - **Slow stock** (`GET /inventory/slow`, `inventory/slow.py`, no page yet): in stock, and neither sold nor come in (or back in
   after being out) for `days`. For the whole shop, a transfer between its own locations is not stock coming in.
 - **Counting with a phone** (`/inventory/counts/{id}/scan`): the camera is read in the browser by `zxing-wasm`, served from
