@@ -5,10 +5,11 @@ import { useState, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import { Logo } from "@/components/logo";
+import { Smoke } from "@/components/smoke";
 
 /**
- * Login / sign-up layout: white form side with a soft blue glow; on large screens the shop photo
- * sits on the right under a dark tint, with the pitch and two sample cards.
+ * Login / sign-up layout: a plain form side; on large screens a dark panel with slow smoke sits on the
+ * right. `tab` adds the link to the other page: sign up, or log in.
  */
 export function AuthCard({
   title,
@@ -34,35 +35,29 @@ export function AuthCard({
 }) {
   return (
     <main className="flex min-h-screen flex-1 bg-white">
-      <div className="relative flex w-full flex-col bg-[radial-gradient(900px_400px_at_0%_0%,var(--active),transparent_60%)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
+      <div className="relative flex w-full flex-col [--field:var(--card)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
         <Logo />
 
         <div
           className={`mx-auto flex w-full ${tab === "register" ? "max-w-md" : "max-w-sm"} flex-1 flex-col justify-center py-10`}
         >
-          {tab && (
-            <div className="mb-8 grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-sm font-semibold">
-              {(["login", "register"] as const).map((key) => (
-                <Link
-                  key={key}
-                  href={key === "login" ? "/login" : "/register"}
-                  className={`rounded-lg py-2 text-center transition ${
-                    tab === key
-                      ? "bg-white text-navy shadow-sm"
-                      : "text-muted hover:text-navy"
-                  }`}
-                >
-                  {key === "login" ? "Log in" : "Create account"}
-                </Link>
-              ))}
-            </div>
-          )}
-
-          <h1 className="text-3xl font-extrabold tracking-tight text-navy">
+          <h1 className="text-[28px] font-semibold tracking-tight text-navy">
             {title}
           </h1>
           <p className="mt-2 text-sm text-muted">{subtitle}</p>
           <div className="mt-8">{children}</div>
+
+          {tab && (
+            <p className="mt-3 text-center text-sm text-muted">
+              {tab === "login" ? "New to OpalPOS?" : "Already have an account?"}{" "}
+              <Link
+                href={tab === "login" ? "/register" : "/login"}
+                className="font-semibold text-accent hover:underline"
+              >
+                {tab === "login" ? "Create account" : "Log in"}
+              </Link>
+            </p>
+          )}
 
           {footer && (
             <p className="mt-6 text-center text-sm text-muted">
@@ -75,14 +70,9 @@ export function AuthCard({
               </Link>
             </p>
           )}
-
-          <p className="mt-8 flex items-center justify-center gap-1.5 text-xs text-slate-400">
-            <Icon name="shield" className="h-3.5 w-3.5 text-teal" />
-            Secure sign-in
-          </p>
         </div>
 
-        <p className="text-center text-xs text-slate-400 lg:text-left">
+        <p className="text-center text-xs text-slate-400 lg:hidden">
           Point of sale for smoke &amp; vape shops
         </p>
       </div>
@@ -92,140 +82,21 @@ export function AuthCard({
   );
 }
 
-/** Right side on large screens: shop photo under a dark tint, headline and two sample cards. */
+/** Right side on large screens: a dark panel with slow smoke and one line about the product. */
 function Pitch() {
   return (
-    <div className="relative hidden flex-1 p-4 lg:block">
-      <div className="relative flex h-full flex-col justify-center overflow-hidden theme-dark rounded-[2rem] px-12 py-16 xl:px-16">
-        <div
-          aria-hidden
-          className="absolute inset-0 scale-105 bg-cover bg-[center_30%] blur-[2px]"
-          style={{ backgroundImage: "url(/login-photo.jpg)" }}
-        />
-        <div
-          aria-hidden
-          className="absolute inset-0 bg-gradient-to-br from-[#14161b]/95 via-[#14161b]/75 to-accent/40"
-        />
-        {[
-          { left: "60%", size: 340, delay: "0s", duration: "14s" },
-          { left: "80%", size: 300, delay: "7s", duration: "16s" },
-        ].map((puff) => (
-          <span
-            key={puff.left}
-            aria-hidden
-            className="smoke-puff absolute bottom-[-10%] rounded-full bg-[#ffffff]/20 blur-3xl"
-            style={{
-              left: puff.left,
-              width: puff.size,
-              height: puff.size,
-              animationDelay: puff.delay,
-              animationDuration: puff.duration,
-            }}
-          />
-        ))}
-
-        <div className="relative">
-          <span className="rounded-full bg-[#ffffff]/10 px-3 py-1 text-xs font-medium text-navy/85 ring-1 ring-white/20">
-            Built for smoke &amp; vape shops
-          </span>
-          <h2 className="mt-6 max-w-lg text-5xl font-extrabold leading-[1.08] tracking-tight">
-            Every puff, every sale,
-            <br />
-            <span className="text-accent">counted.</span>
-          </h2>
-          <p className="mt-5 max-w-md text-navy/70">
-            Ring up sales in seconds, keep every flavor and strength in stock,
-            and see each branch at a glance.
+    <div className="hidden flex-1 p-4 lg:block">
+      <div className="theme-dark relative h-full overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#181b21] to-[#101216]">
+        <Smoke className="absolute inset-0 h-full w-full" />
+        <div className="absolute bottom-12 left-12 right-12">
+          <p className="max-w-xs text-3xl font-medium leading-snug tracking-tight text-navy">
+            Point of sale for smoke &amp; vape shops
           </p>
-
-          <div className="mt-12 flex max-w-xl flex-wrap items-start gap-5">
-            <GlassCard className="float-slow w-64">
-              <div className="flex items-center justify-between text-xs text-navy/60">
-                <span className="flex items-center gap-1.5">
-                  <Icon name="receipt" className="h-4 w-4" />
-                  Receipt #1042
-                </span>
-                <span>Counter 1</span>
-              </div>
-              <ul className="mt-3 space-y-2 text-sm">
-                {[
-                  ["Mint Ice 5% × 2", "$39.98"],
-                  ["Glass pipe", "$24.99"],
-                  ["Rolling papers", "$2.99"],
-                ].map(([item, price]) => (
-                  <li key={item} className="flex justify-between">
-                    <span className="text-navy/80">{item}</span>
-                    <span className="font-medium">{price}</span>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-3 flex justify-between border-t border-dashed border-white/20 pt-3 font-bold">
-                <span>Total</span>
-                <span>$67.96</span>
-              </div>
-            </GlassCard>
-
-            <GlassCard className="float-fast mt-8 w-60">
-              <p className="text-xs text-navy/60">Today&apos;s sales</p>
-              <div className="mt-1 flex items-center justify-between">
-                <p className="text-2xl font-bold">$4,825</p>
-                <span className="flex items-center gap-0.5 rounded-md bg-teal/25 px-2 py-1 text-xs font-semibold text-teal">
-                  <Icon name="arrowUp" className="h-3 w-3" />
-                  12%
-                </span>
-              </div>
-              <Sparkline />
-            </GlassCard>
-          </div>
-          <p className="mt-4 text-[11px] text-navy/40">Sample figures</p>
+          <p className="mt-3 text-[15px] text-muted">
+            Sales, stock and every location in one place.
+          </p>
         </div>
       </div>
-    </div>
-  );
-}
-
-function Sparkline() {
-  const points = [30, 42, 35, 55, 48, 66, 58, 80];
-  const path = points
-    .map((y, i) => `${(i / (points.length - 1)) * 200},${90 - y}`)
-    .join(" L");
-  return (
-    <svg
-      viewBox="0 0 200 90"
-      className="mt-3 h-14 w-full"
-      preserveAspectRatio="none"
-      aria-hidden
-    >
-      <defs>
-        <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="var(--link)" stopOpacity="0.4" />
-          <stop offset="1" stopColor="var(--link)" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`M${path} L200,90 L0,90 Z`} fill="url(#spark-fill)" />
-      <path
-        d={`M${path}`}
-        fill="none"
-        stroke="var(--link)"
-        strokeWidth="2.5"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function GlassCard({
-  className = "",
-  children,
-}: {
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className={`rounded-2xl bg-[#ffffff]/10 p-4 shadow-xl shadow-black/20 ring-1 ring-white/20 backdrop-blur-xl ${className}`}
-    >
-      {children}
     </div>
   );
 }
@@ -269,7 +140,7 @@ export function Field({
 
   return (
     <label className="block">
-      <span className="text-sm font-semibold text-navy">{label}</span>
+      <span className="text-sm font-medium text-navy">{label}</span>
       <span className="group relative mt-1.5 block">
         {icon && (
           <Icon
@@ -364,7 +235,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={busy}
-      className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-white shadow-lg shadow-accent/25 transition hover:shadow-accent/40 disabled:opacity-60"
+      className="group flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent font-semibold text-white transition hover:brightness-110 disabled:opacity-60"
     >
       {busy && (
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
