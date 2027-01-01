@@ -28,7 +28,14 @@ const START = 7.2;
 const FADE_IN = 1.4;
 /** A machine that needs longer than this for a frame, in ms, gets a still picture instead. */
 const SLOW = 55;
-const FRAMES_TO_JUDGE = 15;
+const FRAMES_TO_JUDGE = 31;
+/** A page that is still loading is slow on any machine: it is not judged in its first seconds. */
+const SETTLE = 2000;
+
+/** The smoke leans away from the mouse: how far at most, and how far up and across it is felt. */
+const LEAN = { most: 38, up: 62, across: 120 };
+/** Seconds the smoke needs to follow the mouse, and to come back when it is gone. */
+const FOLLOW = 0.45;
 
 /** Red, green, blue and strength of each sheet. */
 const TONES = [
@@ -54,6 +61,9 @@ void main() {
 
 const FRAGMENT = `precision mediump float; varying float cover; uniform vec3 tone;
 void main() { gl_FragColor = vec4(tone * cover, cover); }`;
+
+/** Where the mouse is, in the space of the smoke, and how much of it is felt, 0 to 1. */
+type Mouse = { x: number; y: number; felt: number };
 
 /** 0 to 1, soft at both ends. */
 function ease(x: number): number {
@@ -106,16 +116,34 @@ function smokeShape() {
     ),
   );
 
-  return (k: number, seconds: number, wide: number, strong: number) => {
+  return (
+    k: number,
+    seconds: number,
+    wide: number,
+    strong: number,
+    mouse: Mouse,
+  ) => {
     for (let j = 0; j < ROW; j++) {
       const p = j / ROWS;
-      const middle =
+      const height = HEIGHT * (1.03 - p * 1.12);
+      const rest =
         CENTER * WIDTH +
         Math.sin(p * 3.6 - seconds * 0.38 + k * 0.9) * p * 52 * wide;
+      // Nothing when the mouse is right on the smoke, so it never jumps from one side to the other.
+      const side = (rest - mouse.x) / (LEAN.across * wide);
+      const near = (height - mouse.y) / LEAN.up;
+      const middle =
+        rest +
+        mouse.felt *
+          LEAN.most *
+          wide *
+          2.3 *
+          side *
+          Math.exp(-(side * side * 2 + (near * near) / 2));
       const space = ((16 + 95 * p * p) / (THREADS - 1)) * wide;
       for (let i = 0; i < THREADS; i++) {
         xs[i * ROW + j] = middle + (i - (THREADS - 1) / 2) * space;
-        ys[i * ROW + j] = HEIGHT * (1.03 - p * 1.12);
+        ys[i * ROW + j] = height;
       }
     }
     WAVES.forEach((wave, n) => {
@@ -222,6 +250,7 @@ function startSmoke(canvas: HTMLCanvasElement): (() => void) | null {
   gl.uniform2f(gl.getUniformLocation(program, "space"), WIDTH, HEIGHT);
   const shape = smokeShape();
 
+  const mouse: Mouse = { x: 0, y: 0, felt: 0 };
   const draw = (passed: number, strong: number) => {
     gl.clear(gl.COLOR_BUFFER_BIT);
     // As wide as in a panel that is a little taller than wide, whatever the screen.
@@ -232,7 +261,7 @@ function startSmoke(canvas: HTMLCanvasElement): (() => void) | null {
     TONES.forEach(([red, green, blue], k) => {
       gl.bufferData(
         gl.ARRAY_BUFFER,
-        shape(k, START + passed * SPEED, wide, strong),
+        shape(k, START + passed * SPEED, wide, strong, mouse),
         gl.DYNAMIC_DRAW,
       );
       gl.uniform3f(tone, red / 255, green / 255, blue / 255);
@@ -245,19 +274,54 @@ function startSmoke(canvas: HTMLCanvasElement): (() => void) | null {
   let passed = 0;
   let last: number | null = null;
   let slow = false;
-  let judged = 0;
-  let waited = 0;
+  let began: number | null = null;
+  const gaps: number[] = [];
+  /** The place the mouse is at now; the smoke follows it slowly. Null when it is not on the panel. */
+  let target: { x: number; y: number } | null = null;
+
+  const follow = (seconds: number) => {
+    const part = 1 - Math.exp(-seconds / FOLLOW);
+    if (target) {
+      // Just came in: start from there, not from where it left.
+      const step = mouse.felt < 0.02 ? 1 : part;
+      mouse.x += (target.x - mouse.x) * step;
+      mouse.y += (target.y - mouse.y) * step;
+    }
+    mouse.felt += ((target ? 1 : 0) - mouse.felt) * part;
+  };
+  // On the window: the words on the panel lie over the canvas.
+  const moved = (event: PointerEvent) => {
+    const box = canvas.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width;
+    const y = (event.clientY - box.top) / box.height;
+    // A finger has no place to be when it is not pressing.
+    const inside =
+      event.pointerType !== "touch" && x >= 0 && x <= 1 && y >= 0 && y <= 1;
+    target = inside ? { x: x * WIDTH, y: y * HEIGHT } : null;
+  };
+  const left = () => {
+    target = null;
+  };
 
   const tick = (now: number) => {
     // A tab that was in the background goes on where it was.
     const gap = last === null ? 0 : now - last;
     passed += Math.min(0.1, gap / 1000);
+    follow(Math.min(0.1, gap / 1000));
     last = now;
+    began ??= now;
     // Long gaps are a tab in the background, not a slow machine.
-    if (gap > 0 && gap < 1000 && judged < FRAMES_TO_JUDGE) {
-      waited += gap;
-      judged += 1;
-      slow = judged === FRAMES_TO_JUDGE && waited / judged > SLOW;
+    if (
+      now - began > SETTLE &&
+      gap > 0 &&
+      gap < 1000 &&
+      gaps.length < FRAMES_TO_JUDGE
+    ) {
+      gaps.push(gap);
+      // The middle one: a few slow frames don't stop the smoke.
+      slow =
+        gaps.length === FRAMES_TO_JUDGE &&
+        gaps.toSorted((a, b) => a - b)[FRAMES_TO_JUDGE >> 1] > SLOW;
       if (slow) {
         draw(passed, 1);
         return;
@@ -293,15 +357,22 @@ function startSmoke(canvas: HTMLCanvasElement): (() => void) | null {
   sizes.observe(canvas);
   still.addEventListener("change", restart);
   canvas.addEventListener("webglcontextlost", stop);
+  window.addEventListener("pointermove", moved, { passive: true });
+  document.documentElement.addEventListener("pointerleave", left);
   return () => {
     cancelAnimationFrame(frame);
     sizes.disconnect();
     still.removeEventListener("change", restart);
     canvas.removeEventListener("webglcontextlost", stop);
+    window.removeEventListener("pointermove", moved);
+    document.documentElement.removeEventListener("pointerleave", left);
   };
 }
 
-/** Soft smoke that slowly rises, for a light panel. It stands still for people who want less motion. */
+/**
+ * Soft smoke that slowly rises, for a light panel, and leans a little away from the mouse. It stands still for
+ * people who want less motion.
+ */
 export function Smoke({ className = "" }: { className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
