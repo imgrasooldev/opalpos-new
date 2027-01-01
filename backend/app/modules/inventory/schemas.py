@@ -96,6 +96,44 @@ class StockSummary(BaseModel):
     value_at_price: Decimal
 
 
+class SlowRow(BaseModel):
+    variant_id: uuid.UUID
+    product_id: uuid.UUID
+    product_name: str
+    variant_name: str
+    sku: str | None
+    barcode: str | None
+    category: str | None
+    unit: str | None
+    on_hand: Decimal
+    price: Decimal
+    # None for people who can't see costs, and for items without a cost.
+    cost: Decimal | None
+    value_at_cost: Decimal | None
+    value_at_price: Decimal
+    # None = never sold here.
+    last_sold_at: datetime | None
+    in_stock_since: datetime
+    # Whole days since it last sold, or since it came in when that was later.
+    idle_days: int
+
+
+class SlowPage(BaseModel):
+    """`total`, `units` and the values are for everything found, not only this page."""
+
+    items: list[SlowRow]
+    total: int
+    page: int
+    page_size: int
+    days: int
+    units: Decimal
+    # Money stuck. None for people who can't see costs; items without a cost are not in it.
+    value_at_cost: Decimal | None
+    value_at_price: Decimal
+    # How many of the items have no cost. None for people who can't see costs.
+    without_cost: int | None
+
+
 class HistoryRow(BaseModel):
     id: uuid.UUID
     created_at: datetime

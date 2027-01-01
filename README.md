@@ -126,6 +126,7 @@ Every JSON answer has the same four keys (`app/core/responses.py`, `app/core/err
 | POST | `/api/v1/variants/barcodes` | Make an in-store barcode for variants that have none (`products.edit`) |
 | GET | `/api/v1/variants/prices?ids=&branch_id=` | Price of each variant at a location (for labels; later checkout) |
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
+| GET | `/api/v1/inventory/slow?days=60` | Items on the shelf with no sale for that many days, and the money stuck in them (`inventory.view`) |
 | POST | `/api/v1/inventory/adjust` | Initial (starting stock), received, restock return, recount, damaged, theft, lost (`inventory.adjust`); per line a note and, for stock that comes in, its unit cost |
 | POST | `/api/v1/inventory/counts/{id}/scan` | Count one item: `code` adds 1 (a carton what it holds), or `variant_id`; `replace` sets the whole count; `code` + `variant_id` saves a new barcode on the item (`inventory.count`) |
 | GET | `/api/v1/inventory/history` | Every stock change with who, where and why; of one variant (`variant_id`) or a whole item (`product_id`) |
@@ -422,6 +423,8 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
   the days picked (`cover`, 14) at the speed of the last `days` (30), and items at their reorder point. Speed = sold less
   returned / days in stock, never over less than 7 days; on order, on drafts and in transit is taken off. The page makes
   one draft purchase order per supplier, by the carton where an item has one.
+- **Slow stock** (`GET /inventory/slow`, `inventory/slow.py`, no page yet): in stock, and neither sold nor come in (or back in
+  after being out) for `days`. For the whole shop, a transfer between its own locations is not stock coming in.
 - **Counting with a phone** (`/inventory/counts/{id}/scan`): the camera is read in the browser by `zxing-wasm`, served from
   our own site. A UPC matches as 12 digits, 13 with a 0 in front, or the small 8-digit one (`barcodes.same`).
 - **Scan of an unknown barcode** (web: the register, purchase orders, counts, transfers, adjust stock): people who may add

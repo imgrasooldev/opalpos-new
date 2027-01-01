@@ -7,7 +7,7 @@ from app.core.errors import AppError
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
-from app.modules.inventory import alerts, counts, expiry, service, transfers
+from app.modules.inventory import alerts, counts, expiry, service, slow, transfers
 from app.modules.inventory.schemas import (
     AdjustIn,
     AdjustResult,
@@ -26,6 +26,7 @@ from app.modules.inventory.schemas import (
     HistoryReason,
     LotEdit,
     ReorderIn,
+    SlowPage,
     StockAlerts,
     StockPage,
     StockSummary,
@@ -87,6 +88,39 @@ async def stock(
 async def summary(user: ViewStock, session: SessionDep, branch_id: uuid.UUID | None = None) -> StockSummary:
     show_cost = await see_costs(session, user)
     return await service.summary(session, user, branch_id=branch_id, show_cost=show_cost)
+
+
+@router.get("/slow", response_model=SlowPage)
+async def slow_stock(
+    user: ViewStock,
+    session: SessionDep,
+    days: Annotated[int, Query(ge=7, le=730)] = 60,
+    branch_id: uuid.UUID | None = None,
+    search: Annotated[str | None, Query(max_length=100)] = None,
+    category_id: uuid.UUID | None = None,
+    sort: slow.SlowSort = "value",
+    page: Page = 1,
+    page_size: PageSizeParam = 50,
+) -> SlowPage:
+    """Items on the shelf that didn't sell for `days` days, with the money stuck in them.
+
+    New stock gets its time first: an item that came in, or came back after being out, less than `days`
+    ago is not listed. A sale that was returned in full doesn't count as sold. `sort`: `value` = most
+    money first, `idle` = longest without a sale first. With `branch_id`, sales and stock of that
+    location only. Costs only for people with products.edit or inventory.costs.
+    """
+    return await slow.slow_stock(
+        session,
+        user,
+        days=days,
+        branch_id=branch_id,
+        search=search,
+        category_id=category_id,
+        sort=sort,
+        show_cost=await see_costs(session, user),
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.post("/adjust", response_model=AdjustResult)

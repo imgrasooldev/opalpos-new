@@ -7,7 +7,7 @@ import uuid
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -243,6 +243,27 @@ def _low_column(branch_id: uuid.UUID | None, qty, point):  # type: ignore[no-unt
     return or_(total_low, somewhere)
 
 
+def matching(
+    business_id: uuid.UUID, search: str | None, category_id: uuid.UUID | None
+) -> list[ColumnElement[bool]]:
+    """Items with this name, SKU or barcode, in this category or one under it."""
+    found: list[ColumnElement[bool]] = []
+    if search and search.strip():
+        text = search.strip()
+        found.append(
+            or_(
+                func.lower(Product.name).like(f"%{text.lower()}%"),
+                func.lower(Variant.sku) == text.lower(),
+                Variant.barcode == text,
+                has_code(business_id, text),
+            )
+        )
+    if category_id:
+        children = select(Category.id).where(Category.parent_id == category_id)
+        found.append(or_(Product.category_id == category_id, Product.category_id.in_(children)))
+    return found
+
+
 StockFilter = Literal["all", "low", "out", "in"]
 
 
@@ -290,21 +311,7 @@ async def stock(
             Product.track_stock,
         )
     )
-    if search and search.strip():
-        text = search.strip()
-        like = f"%{text.lower()}%"
-        base = base.where(
-            or_(
-                func.lower(Product.name).like(like),
-                func.lower(Variant.sku) == text.lower(),
-                Variant.barcode == text,
-                has_code(user.business_id, text),
-            )
-        )
-    if category_id:
-        children = select(Category.id).where(Category.parent_id == category_id)
-        base = base.where(or_(Product.category_id == category_id, Product.category_id.in_(children)))
-    sub = base.subquery()
+    sub = base.where(*matching(user.business_id, search, category_id)).subquery()
     filtered = select(sub)
     if status == "low":
         filtered = filtered.where(sub.c.low.is_(True))

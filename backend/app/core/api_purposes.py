@@ -255,6 +255,7 @@ POST /variants/barcodes | Make barcodes for items that have none
 GET /variants/prices | Get the prices of items at one location
 GET /inventory | See how many of each item are in stock
 GET /inventory/summary | Stock totals: items, value, low and out of stock
+GET /inventory/slow | List items that stopped selling, with the money stuck in them
 POST /inventory/adjust | Change the stock by hand: received, damaged, lost, counted
 PUT /inventory/reorder | Set when an item is low and how many to order then
 GET /inventory/history | See every stock change: what, when and by whom
