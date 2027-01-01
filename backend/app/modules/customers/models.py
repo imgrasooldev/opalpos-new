@@ -21,6 +21,8 @@ class CustomerGroup(IdMixin, TimestampMixin, AdminTempMixin, Base):
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(60))
+    # Prices for everyone in the group. A customer's own price list comes first.
+    price_list_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("price_lists.id", ondelete="SET NULL"))
 
 
 class Customer(IdMixin, TimestampMixin, AdminTempMixin, Base):

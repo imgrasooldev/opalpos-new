@@ -3,15 +3,26 @@
 import { useEffect, useState } from "react";
 
 import { Card } from "@/components/app-shell";
+import { useFeedback } from "@/components/feedback";
 import { SelectInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { VariantPicker } from "@/components/item-bits";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
 import { code128 } from "@/lib/barcode";
-import { money, type VariantHit } from "@/lib/catalog";
+import { money, type Product, type VariantHit } from "@/lib/catalog";
 
-type Line = { hit: VariantHit; copies: number };
+type LabelItem = Pick<
+  VariantHit,
+  | "variant_id"
+  | "product_name"
+  | "variant_name"
+  | "sku"
+  | "barcode"
+  | "price"
+  | "stock"
+>;
+type Line = { hit: LabelItem; copies: number };
 type Place = {
   id: string;
   name: string;
@@ -43,6 +54,9 @@ const TEMPLATES = {
 } as const;
 type TemplateKey = keyof typeof TEMPLATES;
 
+/** From the product list at once. */
+const MOST_PRODUCTS = 50;
+
 const SHOW = {
   shop: "Shop name",
   name: "Item name",
@@ -69,6 +83,9 @@ export default function LabelsPage() {
   // Labels show the price at this location (its price list, if it has one).
   const [branchId, setBranchId] = useState("");
   const canView = can(me, "products.view");
+  const canEdit = can(me, "products.edit");
+  const feedback = useFeedback();
+  const [making, setMaking] = useState(false);
 
   useEffect(() => {
     if (!me || !canView) return;
@@ -80,6 +97,64 @@ export default function LabelsPage() {
       setPlaces(open);
       setBranchId((current) => current || (open[0]?.id ?? ""));
     });
+  }, [me, canView, request]);
+
+  // Products picked in the list: "?products=id,id".
+  useEffect(() => {
+    if (!me || !canView) return;
+    const ids = new URLSearchParams(window.location.search).get("products");
+    if (!ids) return;
+    let live = true;
+    Promise.all([
+      request<Place[]>("GET", "branches"),
+      ...ids
+        .split(",")
+        .slice(0, MOST_PRODUCTS)
+        .map((id) =>
+          request<Product>("GET", `products/${encodeURIComponent(id)}`),
+        ),
+    ] as const).then(async ([branches, ...found]) => {
+      // Price and stock at the first location, as the page starts with that one.
+      const place = branches.data?.find((b) => b.is_active)?.id;
+      const hits: LabelItem[] = found.flatMap(({ data }) =>
+        data
+          ? data.variants
+              .filter((v) => v.is_active)
+              .map((v) => ({
+                variant_id: v.id,
+                product_name: data.name,
+                variant_name: v.name,
+                sku: v.sku,
+                barcode: v.barcode,
+                price: v.price,
+                stock:
+                  data.track_stock && place ? (v.stock[place] ?? "0") : null,
+              }))
+          : [],
+      );
+      const prices: Record<string, string> = {};
+      for (let i = 0; place && i < hits.length; i += 100) {
+        const params = new URLSearchParams({ branch_id: place });
+        hits
+          .slice(i, i + 100)
+          .forEach((h) => params.append("ids", h.variant_id));
+        const { data } = await request<Record<string, string>>(
+          "GET",
+          `variants/prices?${params}`,
+        );
+        Object.assign(prices, data);
+      }
+      if (live)
+        setLines(
+          hits.map((h) => ({
+            hit: { ...h, price: prices[h.variant_id] ?? h.price },
+            copies: 1,
+          })),
+        );
+    });
+    return () => {
+      live = false;
+    };
   }, [me, canView, request]);
 
   async function changePlace(id: string) {
@@ -106,6 +181,32 @@ export default function LabelsPage() {
     Array.from({ length: line.copies }, () => line.hit),
   );
   const noCode = lines.filter((l) => !l.hit.barcode && !l.hit.sku);
+
+  async function makeBarcodes() {
+    setMaking(true);
+    const { data, error } = await request<Record<string, string>>(
+      "POST",
+      "variants/barcodes",
+      { ids: noCode.map((l) => l.hit.variant_id).slice(0, 1000) },
+    );
+    setMaking(false);
+    if (error) return feedback.toast(error, "error");
+    const made = Object.keys(data ?? {}).length;
+    setLines((current) =>
+      current.map((l) => ({
+        ...l,
+        hit: {
+          ...l.hit,
+          barcode: data?.[l.hit.variant_id] ?? l.hit.barcode,
+        },
+      })),
+    );
+    feedback.toast(
+      made
+        ? `${made} ${made === 1 ? "barcode" : "barcodes"} created`
+        : "These items got a barcode meanwhile. Open this page again.",
+    );
+  }
 
   const pageCss = t.sheet
     ? `@page { size: letter; margin: ${t.sheet.top}in ${t.sheet.side}in; }`
@@ -163,12 +264,30 @@ export default function LabelsPage() {
                 }
               />
               {noCode.length > 0 && (
-                <p className="mt-3 rounded-xl bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
-                  {noCode.map((l) => l.hit.product_name).join(", ")}{" "}
-                  {noCode.length === 1 ? "has" : "have"} no barcode or SKU, so
-                  the label has no barcode. Add one in the item (the “New”
-                  button makes one).
-                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-2.5 text-xs text-amber-800">
+                  <p className="min-w-48 flex-1">
+                    {noCode.length === 1
+                      ? `${noCode[0].hit.product_name} has no barcode, so its label has none.`
+                      : `${noCode.length} of these have no barcode, so their labels have none.`}{" "}
+                    {canEdit
+                      ? "Create one here: it is saved on the item, and the register can scan it."
+                      : "Someone who can edit products can create one."}
+                  </p>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      disabled={making}
+                      onClick={makeBarcodes}
+                      className="h-9 whitespace-nowrap rounded-lg bg-accent px-3 font-semibold text-white hover:bg-accent/90 disabled:opacity-60"
+                    >
+                      {making
+                        ? "Creating…"
+                        : noCode.length === 1
+                          ? "Create barcode"
+                          : `Create ${noCode.length} barcodes`}
+                    </button>
+                  )}
+                </div>
               )}
               <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
                 <table className="w-full text-left text-sm">
@@ -177,7 +296,7 @@ export default function LabelsPage() {
                       <th className="px-4 py-2.5">Item</th>
                       <th className="px-3 py-2.5">Code</th>
                       <th className="px-3 py-2.5 text-right">Price</th>
-                      <th className="w-28 px-3 py-2.5">Labels</th>
+                      <th className="w-40 px-3 py-2.5">Labels</th>
                       <th className="w-10" />
                     </tr>
                   </thead>
@@ -255,7 +374,7 @@ export default function LabelsPage() {
                                       ),
                                     )
                                   }
-                                  className="text-[11px] font-semibold text-accent hover:underline"
+                                  className="whitespace-nowrap text-[11px] font-semibold text-accent hover:underline"
                                 >
                                   = stock
                                 </button>
@@ -306,7 +425,7 @@ export default function LabelsPage() {
                     value={branchId}
                     onChange={(e) => changePlace(e.target.value)}
                     options={places.map((p) => [p.id, p.name])}
-                    hint="Locations with their own price list get their own prices."
+                    hint="Locations with their own selling price group get their own prices."
                   />
                 )}
                 <div>
@@ -439,7 +558,7 @@ function Label({
   width,
   height,
 }: {
-  hit: VariantHit;
+  hit: LabelItem;
   show: Show;
   shopName: string;
   width: number;

@@ -7,7 +7,7 @@ with no option values). Price, cost, SKU, barcode and stock belong to the varian
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import JSON, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, false, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -26,6 +26,8 @@ class Category(IdMixin, TimestampMixin, AdminTempMixin, Base):
     )
     # Colour of the button on the POS, "#RRGGBB".
     color: Mapped[str | None] = mapped_column(String(7))
+    # Place on the POS; the same number = by name.
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
 
 
 class Brand(IdMixin, TimestampMixin, AdminTempMixin, Base):
@@ -39,7 +41,7 @@ class Brand(IdMixin, TimestampMixin, AdminTempMixin, Base):
 
 
 class Unit(IdMixin, TimestampMixin, AdminTempMixin, Base):
-    """How a product is counted and sold: each, ml, g, oz..."""
+    """How a product is counted and sold: piece, ml, g, oz..."""
 
     __tablename__ = "units"
 
@@ -98,6 +100,20 @@ class Product(IdMixin, TimestampMixin, AdminTempMixin, Base):
         ForeignKey("suppliers.id", ondelete="SET NULL"), index=True
     )
     is_active: Mapped[bool] = mapped_column(default=True)
+    # Printed on receipts instead of the name, when the shop turned that on (Settings > Receipts).
+    alternate_name: Mapped[str | None] = mapped_column(String(200))
+    # Its button on the POS, "#RRGGBB"; None = its category's colour.
+    color: Mapped[str | None] = mapped_column(String(7))
+    # The cashier types the price at checkout.
+    variable_price: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Off = not among the items on the POS (e.g. out of season); still counted and in lists.
+    show_on_pos: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Off = sold for someone else (gift cards, donations): kept out of the sales figures.
+    is_revenue: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Youngest buyer, when age restricted; None = the shop's age (Settings > ID check).
+    minimum_age: Mapped[int | None] = mapped_column()
+    # On = can't be sold at a location while none are left there.
+    auto_availability: Mapped[bool] = mapped_column(default=False, server_default=false())
     # Copied from this OpalPOS library product (app.modules.library).
     library_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("library_products.id", ondelete="SET NULL"), index=True
@@ -141,6 +157,123 @@ class Variant(IdMixin, TimestampMixin, AdminTempMixin, Base):
     supplier_code: Mapped[str | None] = mapped_column(String(60))
     sort_order: Mapped[int] = mapped_column(default=0)
     is_active: Mapped[bool] = mapped_column(default=True)
+    # Off = sold out or not to be sold for now; it stays on the POS, greyed out.
+    available: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Needs an ID check of its own, when the item as a whole doesn't.
+    age_restricted: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Its own picture instead of the item's: up to 320 px, and 96 px for the POS. Not read with every
+    # variant: ask for these columns by name.
+    image: Mapped[str | None] = mapped_column(Text, deferred=True)
+    thumbnail: Mapped[str | None] = mapped_column(Text, deferred=True)
+
+
+class VariantPack(IdMixin, AdminTempMixin, Base):
+    """So many of one variant sold or bought together (a carton of 10), or just another barcode (1)."""
+
+    __tablename__ = "variant_packs"
+    __table_args__ = (UniqueConstraint("business_id", "barcode", name="uq_variant_packs_barcode"),)
+
+    business_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    variant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("product_variants.id", ondelete="CASCADE"), index=True
+    )
+    # e.g. "Carton"; none for another barcode.
+    name: Mapped[str | None] = mapped_column(String(40))
+    units: Mapped[int] = mapped_column(default=1, server_default="1")
+    barcode: Mapped[str | None] = mapped_column(String(40))
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class ProductCategory(Base):
+    """Other categories an item is also in. Its main one (for reports) is products.category_id."""
+
+    __tablename__ = "product_categories"
+
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("categories.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class ItemLabel(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """A word to sort items by across categories, e.g. "Clearance" or "Staff pick"."""
+
+    __tablename__ = "item_labels"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(60))
+    # Has its own line in the sales report.
+    show_in_reports: Mapped[bool] = mapped_column(default=False)
+
+
+class SavedDiscount(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """A discount with a name the cashier picks, e.g. "Military 10%". Given by hand, not by itself."""
+
+    __tablename__ = "saved_discounts"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(60))
+    kind: Mapped[str] = mapped_column(String(10))  # percent, amount
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+
+class ProductLabel(Base):
+    __tablename__ = "product_labels"
+
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    label_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("item_labels.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class ModifierGroup(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    """Choices added to an item when it is sold, e.g. "Hookah extras": extra coal, ice hose."""
+
+    __tablename__ = "modifier_groups"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    # How many must / may be picked from it; max None = any number.
+    min_required: Mapped[int] = mapped_column(default=0)
+    max_allowed: Mapped[int | None] = mapped_column()
+    # Ask by itself when the item is added to a sale (always, when some are required).
+    show_by_default: Mapped[bool] = mapped_column(default=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+class Modifier(IdMixin, TimestampMixin, AdminTempMixin, Base):
+    __tablename__ = "modifiers"
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("modifier_groups.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    alternate_name: Mapped[str | None] = mapped_column(String(80))
+    # Added to the item's price.
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal(0))
+    available: Mapped[bool] = mapped_column(default=True)
+    sort_order: Mapped[int] = mapped_column(default=0)
+
+
+class ProductModifierGroup(Base):
+    __tablename__ = "product_modifier_groups"
+
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("modifier_groups.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
 
 
 class PriceList(IdMixin, TimestampMixin, AdminTempMixin, Base):

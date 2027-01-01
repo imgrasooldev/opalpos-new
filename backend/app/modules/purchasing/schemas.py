@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
 
 from app.core.phones import Phone
+from app.modules.catalog.schemas import PackOut
 from app.modules.inventory.schemas import ItemLine
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
@@ -56,10 +57,24 @@ class SupplierOut(BaseModel):
     open_orders: int
 
 
+class OrderPack(BaseModel):
+    """What it is bought in, e.g. a carton of 10 for 95.00."""
+
+    # e.g. "Carton".
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] = "Pack"
+    # How many single units it holds.
+    units: int = Field(ge=2, le=100_000)
+    cost: Money  # of one pack
+
+
 class OrderLineIn(BaseModel):
     variant_id: uuid.UUID
+    # Always in single units: 3 cartons of 10 = 30.
     quantity: Qty
-    unit_cost: Money
+    # Needed unless it is bought in packs.
+    unit_cost: Money | None = None
+    # Bought in packs: `quantity` must be whole packs, and the cost comes from here.
+    pack: OrderPack | None = None
 
 
 class OrderIn(BaseModel):
@@ -85,10 +100,13 @@ class OrderEdit(BaseModel):
 
 class ReceiveLine(BaseModel):
     variant_id: uuid.UUID
+    # How many came, always in single units.
     received: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
     unit_cost: Money | None = None  # the invoice price, if it differs from the order
-    # The batch's expiry date (and code), for items that expire.
+    pack_cost: Money | None = None  # the same for one pack, on a line bought in packs
+    # The batch's expiry date, for items that expire.
     expires_on: date | None = None
+    # The batch's code, as printed on it.
     lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
 
 
@@ -106,6 +124,10 @@ class OrderLineOut(ItemLine):
     line_total: Decimal
     on_hand: Decimal  # at the delivery location now
     supplier_code: str | None = None
+    # What it is bought in; quantities above are in single units all the same.
+    pack: OrderPack | None = None
+    # The item's packs, to choose from.
+    packs: list[PackOut] = Field(default_factory=list)
 
 
 class OrderOut(BaseModel):
@@ -140,13 +162,30 @@ class OrderPage(BaseModel):
 
 class Suggestion(ItemLine):
     on_hand: Decimal
-    reorder_point: Decimal
+    reorder_point: Decimal | None  # null: none is set, the item is only sold out
     restock_to: Decimal | None
     suggested: Decimal
     unit_cost: Decimal | None
     on_order: Decimal  # already on open purchase orders or transfers in transit to this location
     supplier_id: uuid.UUID | None = None
     supplier_code: str | None = None
+    packs: list[PackOut] = Field(default_factory=list)
+
+
+class Forecast(ItemLine):
+    """An item to order, from how fast it sells at the location."""
+
+    on_hand: Decimal
+    on_order: Decimal  # on draft or open purchase orders, or in transit to this location
+    sold: Decimal  # in the days looked at, less what came back
+    per_day: Decimal  # days with none left aren't counted
+    days_left: Decimal | None  # how long what is on hand lasts; null = none sold lately
+    low: bool  # at or below its reorder point
+    suggested: Decimal  # how many to order, in single units; round it up to whole packs yourself
+    unit_cost: Decimal | None
+    supplier_id: uuid.UUID | None = None
+    supplier_code: str | None = None
+    packs: list[PackOut] = Field(default_factory=list)
 
 
 class ReorderRequest(BaseModel):

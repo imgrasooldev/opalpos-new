@@ -9,7 +9,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Numeric, String, UniqueConstraint, false
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import AdminTempMixin, Base, IdMixin, TimestampMixin
@@ -19,7 +19,10 @@ MONEY = Numeric(12, 2)
 
 class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     __tablename__ = "registers"
-    __table_args__ = (UniqueConstraint("business_id", "name", name="uq_registers_name"),)
+    __table_args__ = (
+        UniqueConstraint("business_id", "name", name="uq_registers_name"),
+        Index("uq_registers_offline_no", "business_id", "offline_no", unique=True),
+    )
 
     business_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("businesses.id", ondelete="CASCADE"), index=True
@@ -33,11 +36,18 @@ class Register(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # The paired device keeps a secret token (in an httpOnly cookie); only its sha256 is stored.
     device_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     device_name: Mapped[str | None] = mapped_column(String(100))
+    # The device's own number, sent by the app: "serial" (on its label) or "android_id". Only a record of
+    # which device this is, never a proof: anyone can send any number. Stays after an unpair, so a lost
+    # device can still be looked up; the next device replaces it.
+    device_serial: Mapped[str | None] = mapped_column(String(64), index=True)
+    device_serial_kind: Mapped[str | None] = mapped_column(String(20))
     paired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The web app build the device has loaded (git commit), and its browser ("Chrome on Windows").
     app_version: Mapped[str | None] = mapped_column(String(40))
     browser: Mapped[str | None] = mapped_column(String(60))
+    # Its own receipt numbers while the internet is down: 2 = "C2-000017" (see app.modules.offline.sync).
+    offline_no: Mapped[int | None]
     # Receipt printer that opens the cash drawer: {"kind", "address", "secure"} (schemas.Printer).
     printer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     is_active: Mapped[bool] = mapped_column(default=True)

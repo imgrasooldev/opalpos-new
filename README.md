@@ -62,6 +62,8 @@ HTTPS certificates. `app.opalpossystems.com` → web, `api.opalpossystems.com` �
 
 ## API so far
 
+In the Swagger page, the line next to an API comes from `app/core/api_purposes.py` and what a field means from the comment next to it in its schema class (`app/core/api_fields.py`); start a comment with "Internal:" to keep it out of the page.
+
 Every JSON answer has the same four keys (`app/core/responses.py`, `app/core/errors.py`; also in the Swagger page):
 
 ```json
@@ -107,16 +109,25 @@ Every JSON answer has the same four keys (`app/core/responses.py`, `app/core/err
 | PATCH, DELETE | `/api/v1/taxes/{id}` | Change or delete a tax rate (`settings.edit`) |
 | GET, POST | `/api/v1/categories`, `/brands`, `/units`, `/item-options`, `/price-lists` | Item library setup lists (`products.view`; add / change `products.edit`) |
 | PATCH, DELETE | `/api/v1/{categories,brands,units,item-options,price-lists}/{id}` | Change (`products.edit`) or delete (`products.delete`) |
-| GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, archived, sort |
+| GET, POST | `/api/v1/labels`, `/discounts` | Item labels; discounts the cashier picks by name (PATCH, DELETE with `/{id}`) |
+| GET, POST | `/api/v1/modifier-groups` | Extras with prices, how many must / may be picked. `/{id}` GET, PATCH, DELETE; `/{id}/products` PUT; `/{id}/modifiers` POST, `/{id}/modifiers/{mid}` PATCH, DELETE |
+| PUT | `/api/v1/categories/order`, `/modifier-groups/order` | The order they show in on the POS |
+| PUT | `/api/v1/variants/{id}/availability` | Can it be sold now (`products.edit`) |
+| GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, no price, no barcode, archived, sort (also by what sold) |
+| GET | `/api/v1/products/counts` | How many are low, sold out, without a price or without a barcode (same filters as the list) |
+| GET | `/api/v1/products/sales?ids=` | Units sold in the last 30 days: total, per day and per variant (`reports.view`) |
 | POST | `/api/v1/products` | Add an item with its variants (`products.add`) |
 | GET, PUT, DELETE | `/api/v1/products/{id}` | One item; PUT sends the whole item (`products.edit`) |
-| POST | `/api/v1/products/bulk` | Archive, restore, delete, set category / brand for many items |
+| POST | `/api/v1/products/bulk` | Many items at once: archive, restore, delete, category, brand, price, age check, available, show on POS, labels, modifier groups, add to / remove from a location |
 | GET, POST | `/api/v1/products/export`, `/api/v1/products/import` | CSV, one row per variant; import up to 5,000 rows |
 | GET | `/api/v1/variants?search=` | Barcode / SKU scan or name search, with stock and price at a location |
+| GET, PUT | `/api/v1/price-lists/{id}/prices` | A group's prices next to the normal ones; set some, null = normal again (`products.edit`) |
+| POST | `/api/v1/price-lists/{id}/fill` | Set many prices on a list from the normal ones, e.g. 15% lower (`products.edit`) |
+| POST | `/api/v1/variants/barcodes` | Make an in-store barcode for variants that have none (`products.edit`) |
 | GET | `/api/v1/variants/prices?ids=&branch_id=` | Price of each variant at a location (for labels; later checkout) |
 | GET | `/api/v1/inventory`, `/inventory/summary` | Stock per variant and location, low / out counts, stock value (`inventory.view`) |
-| POST | `/api/v1/inventory/adjust` | Received, restock return, recount, damaged, theft, lost (`inventory.edit`) |
-| GET | `/api/v1/inventory/history` | Every stock change with who, where and why |
+| POST | `/api/v1/inventory/adjust` | Initial (starting stock), received, restock return, recount, damaged, theft, lost (`inventory.adjust`); per line a note and, for stock that comes in, its unit cost |
+| GET | `/api/v1/inventory/history` | Every stock change with who, where and why; of one variant (`variant_id`) or a whole item (`product_id`) |
 | GET, POST | `/api/v1/customers` | Customers, 50 a page: search name / any part of the phone / email, group, consent, birthday month (`customers.view`; add `customers.add`) |
 | GET, PUT, DELETE | `/api/v1/customers/{id}` | One customer (`customers.edit` / `customers.delete`) |
 | POST | `/api/v1/customers/bulk` | Delete, add to / remove from a group |
@@ -387,19 +398,50 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - **Items** have one or more **variants** (Flavor × Nicotine, up to 3 options). Price, cost, SKU, barcode, e-liquid ml
   (for per-ml excise tax), low-stock alert and stock belong to the variant. An item with no options has one variant.
   SKU and barcode are unique in the shop; "New" makes an in-store EAN-13 starting with 2.
-- Per item: category (one level of sub-categories), brand, unit (Each / ml / g / oz are made for every shop; decimals
+- Per item: category (one level of sub-categories), brand, unit (Piece / ml / g / oz are made for every shop; decimals
   only where the unit allows them), picture (made small in the browser: 600 px and a 96 px thumbnail), age restricted
   (on by default), track stock, taxes (all / some / none), locations, active (archive instead of delete keeps history).
-- **Price lists** (e.g. Wholesale, Premium): an optional price per variant. A location can sell at a list's prices
+- **Adding an item** is one page and one Save: name, single or with variations, prices and the quantity at each
+  location (with more than three, one location at a time). Several names typed in one row ("Mango, Mint, Grape") make a
+  row each. The page is cards
+  (basic details, price, barcode, stock by store or the table of variations; picture and settings at the side) with
+  small boxes (`.dense` in `globals.css`; normal size on phones). Save is in the title bar; a bar at the bottom shows
+  only once that is out of sight. Modifiers, labels, selling price groups and the description are tabs under "More details".
+  Long lists scroll inside their own box. Stock that comes in later:
+  `/items/{id}/stock` (quantity, unit cost, note); unit cost follows the purchase order rule, the average with what was
+  on hand.
+- **Age check** on the item covers all its variants; `product_variants.age_restricted` asks for only that one. A
+  variant's own `image` / `thumbnail` come before the item's.
+- **Packs and more barcodes**: `variant_packs` (migration 0057), `packs` on a variant in the API. `units` > 1 is a carton
+  of that many, `units` 1 another barcode of the same item. Stock, prices and sales stay in single units:
+  `GET /variants` says which pack was scanned (`pack`), and the POS adds `pack.units`. A carton price is an offer
+  ("10 for $90"). A purchase order line can have a `pack` (name, units, cost of one); its `quantity` is still in singles.
+  A barcode is used once per shop, by an item or a pack.
+- **What to order** (`/purchases/restock`, `GET /purchase-orders/forecast`, `purchasing/forecast.py`): items that won't last
+  the days picked (`cover`, 14) at the speed of the last `days` (30), and items at their reorder point. Speed = sold less
+  returned / days in stock, never over less than 7 days; on order, on drafts and in transit is taken off. The page makes
+  one draft purchase order per supplier, by the carton where an item has one.
+- **Scan of an unknown barcode** (web: the register, purchase orders, counts, transfers, adjust stock): people who may add
+  products get a short form (`new-item.tsx`: name, price, cost, category) and the new item goes straight on the page.
+  If an archived or hidden item has the barcode, it says which one.
+- **Modifier groups** (extras such as coal, at a price) sit on items; the POS asks for the required ones. A sale line
+  keeps the names and prices it was sold with. Offers count on the item's own price, without the extras.
+- **Price type**: fixed, variable (typed at checkout) or per unit. Also per item: receipt name, more categories,
+  labels, show on POS, available, unavailable when out of stock, minimum age, not revenue (gift cards), POS colour.
+- **Selling price groups** (`price_lists`, e.g. Wholesale, Premium): an optional price per variant. A location can sell at a list's prices
   (Settings → Locations → "Prices at this location", `branches.price_list_id`, migration 0020), e.g. a store in a
   pricier area; items not on the list keep their own price, and a list that is switched off is ignored. Use
-  `app.modules.catalog.pricing.location_prices` for the price at a location. Checkout will also let a customer's list
-  (Wholesale) come before the location's.
+  `app.modules.catalog.pricing.location_prices` for the price at a location. At checkout a customer's
+  own list (Wholesale) comes first, then the lists of their groups (`customer_groups.price_list_id`, migration 0059;
+  the lowest price when several have the item), then the location's: `pricing.customer_prices`. "Set prices" fills a
+  list from the normal prices, e.g. 15% lower.
 - **Stock** lives in `stock_levels` (variant × location) and only changes through
   `app.modules.inventory.service.change_stock`, which also writes `stock_movements` (who, when, why, quantity after).
   Sales, refunds, purchases and transfers must use it too. Stock may go below zero.
-- **Import / export**: CSV with `Item name, Option 1 name, Option 1 value, …, SKU, Barcode, Price, Cost, Category,
-  Brand, Unit, Reorder point, E-liquid ml, Age restricted, Track stock, Active` and `Stock: <location>` columns
+- **Import / export**: CSV with `Item name, Option 1 name, Option 1 value, …, SKU, Barcode, More barcodes, Packs, Price, Cost, Category,
+  Brand, Unit, Reorder point, E-liquid ml, Age restricted, Track stock, Active, Alternate
+  name, More categories, Labels, Modifier groups, Price type, Show on POS, Available, Automatic availability, Revenue,
+  Minimum age, Colour` and `Stock: <location>` columns
   (or one `Stock` column for a chosen location). A known SKU / barcode updates that variant; other rows with the same
   name become one new item. Missing categories, brands and units are made.
 - **Print labels**: Code 128 barcodes drawn in the browser (`web/src/lib/barcode.ts`, no outside library) on thermal

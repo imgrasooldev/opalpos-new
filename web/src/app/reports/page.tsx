@@ -35,11 +35,14 @@ const INPUT =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-accent";
 
 type Branch = { id: string; name: string; is_active: boolean };
-type Tab = "items" | "categories" | "staff" | "locations";
+type Tab =
+  "items" | "categories" | "labels" | "modifiers" | "staff" | "locations";
 
 const TABS: [Tab, string][] = [
   ["items", "Items"],
   ["categories", "Categories"],
+  ["labels", "Labels"],
+  ["modifiers", "Modifiers"],
   ["staff", "Staff"],
   ["locations", "Locations"],
 ];
@@ -129,7 +132,8 @@ export default function ReportsPage() {
       ["Net sales", (r) => num(r.net)],
       ...costColumns<ReportRow>(costs),
     ],
-    () => (data && tab !== "items" ? data[tab] : null),
+    () =>
+      data && tab !== "items" && tab !== "modifiers" ? (data[tab] ?? []) : null,
   );
 
   return (
@@ -272,6 +276,12 @@ export default function ReportsPage() {
                     minus
                   />
                   <Line label="Net sales" value={c.net} strong />
+                  {n(c.non_revenue) !== 0 && (
+                    <Line
+                      label="Not revenue (gift cards…)"
+                      value={c.non_revenue ?? null}
+                    />
+                  )}
                   <Line label="Tax" value={c.tax} />
                   {n(c.tips) !== 0 && <Line label="Tips" value={c.tips} />}
                   {n(c.rounding) !== 0 && (
@@ -403,7 +413,7 @@ export default function ReportsPage() {
               <div className="p-6">
                 <Loading />
               </div>
-            ) : data[tab].length === 0 ? (
+            ) : !data[tab]?.length ? (
               <Empty />
             ) : tab === "items" ? (
               <ItemsTable
@@ -412,11 +422,17 @@ export default function ReportsPage() {
                 cost={data.show_cost}
                 exportAs={itemsExport}
               />
+            ) : tab === "modifiers" ? (
+              <ModifiersTable
+                key={fileName}
+                rows={data.modifiers ?? []}
+                fileName={fileName}
+              />
             ) : (
               <GroupTable
                 key={fileName}
                 exportAs={groupExport}
-                rows={data[tab]}
+                rows={data[tab] ?? []}
                 cost={data.show_cost}
                 first={TABS.find(([k]) => k === tab)?.[1] ?? ""}
               />
@@ -553,6 +569,57 @@ function ItemsTable({
         </table>
       </div>
       <TablePager {...list.pager} exportAs={exportAs} />
+    </>
+  );
+}
+
+type ModifierRow = NonNullable<SalesReport["modifiers"]>[number];
+
+/** What was added to items; the money is already in the items' sales. */
+function ModifiersTable({
+  rows,
+  fileName,
+}: {
+  rows: ModifierRow[];
+  fileName: string;
+}) {
+  const list = useLocalPages("report-modifiers", rows, "", ALL_ROWS);
+  return (
+    <>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs uppercase tracking-wide text-muted">
+            <th className="px-6 py-3 font-semibold">Modifier</th>
+            <th className={TH}>Added</th>
+            <th className={`${TH} pr-6`}>Brought in</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {list.rows?.map((row) => (
+            <tr key={row.name}>
+              <td className="px-6 py-3 font-semibold text-navy">{row.name}</td>
+              <td className="px-3 py-3 text-right tabular-nums">
+                {qty(row.quantity)}
+              </td>
+              <td className="px-3 py-3 pr-6 text-right tabular-nums">
+                {money(row.amount)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <TablePager
+        {...list.pager}
+        exportAs={exportOf<ModifierRow>(
+          fileName,
+          [
+            ["Modifier", (r) => r.name],
+            ["Added", (r) => num(r.quantity)],
+            ["Brought in", (r) => num(r.amount)],
+          ],
+          () => rows,
+        )}
+      />
     </>
   );
 }

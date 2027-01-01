@@ -21,10 +21,20 @@ class Discount(BaseModel):
         return self
 
 
+class PickedModifier(BaseModel):
+    modifier_id: uuid.UUID
+    # How many for one item, e.g. 2 extra coals.
+    quantity: int = Field(default=1, ge=1, le=50)
+
+
 class CartLine(BaseModel):
     variant_id: uuid.UUID
     quantity: Qty
     discount: Discount | None = None
+    # What the cashier typed, for an item with price_type "variable". Not for other items.
+    price: Annotated[Decimal, Field(gt=0, le=1_000_000, max_digits=12, decimal_places=2)] | None = None
+    # Added to each one, from the item's modifier groups.
+    modifiers: list[PickedModifier] = Field(default_factory=list, max_length=100)
 
 
 class CartIn(BaseModel):
@@ -48,6 +58,16 @@ class OfferPart(BaseModel):
     amount: Decimal
 
 
+class LineModifier(BaseModel):
+    """Added to each one of the line; `price` is for one of it and is inside the line's unit_price."""
+
+    name: str
+    # On receipts instead of `name`, if set.
+    receipt_name: str | None = None
+    price: Decimal
+    quantity: int
+
+
 class QuoteLine(BaseModel):
     variant_id: uuid.UUID
     product_name: str
@@ -63,6 +83,9 @@ class QuoteLine(BaseModel):
     on_hand: Decimal | None
     # Automatic discounts on this line, by name.
     offers: list[str] = Field(default_factory=list)
+    modifiers: list[LineModifier] = Field(default_factory=list)
+    # Youngest buyer of an age-restricted item.
+    minimum_age: int | None = None
 
 
 class Quote(BaseModel):
@@ -143,6 +166,9 @@ class SaleLineOut(BaseModel):
     cost: Decimal | None = None
     returned: Decimal
     restock: bool
+    modifiers: list[LineModifier] = Field(default_factory=list)
+    # On receipts instead of product_name, if set.
+    receipt_name: str | None = None
 
 
 class PaymentOut(BaseModel):
@@ -169,12 +195,17 @@ class ReceiptShop(BaseModel):
     show_cashier: bool
     show_tax_breakdown: bool
     show_barcode: bool
+    # Print an item's (and a modifier's) alternate name, when it has one.
+    use_alternate_names: bool = False
 
 
 class SaleOut(BaseModel):
     id: uuid.UUID
     kind: str
     code: str
+    # Sold while the internet was down: the number printed on the receipt, and what the owner should look at.
+    offline_code: str | None = None
+    review: list[dict[str, str]] = Field(default_factory=list)
     created_at: datetime
     branch_id: uuid.UUID
     branch_name: str
@@ -211,6 +242,7 @@ class SaleRow(BaseModel):
     id: uuid.UUID
     kind: str
     code: str
+    offline_code: str | None = None
     created_at: datetime
     branch_name: str
     cashier: str | None

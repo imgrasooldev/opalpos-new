@@ -30,7 +30,7 @@ async def test_setup_lists(client: AsyncClient) -> None:
     h = bearer(owner)
 
     units = (await client.get(f"{API}/units", headers=h)).json()
-    assert [u["abbreviation"] for u in units] == ["ea", "ml", "g", "oz"]
+    assert [u["abbreviation"] for u in units] == ["pcs", "ml", "g", "oz"]
 
     eliquids = await _post(client, owner, "categories", {"name": "E-liquids", "color": "#3056d3"})
     assert eliquids["color"] == "#3056D3"
@@ -173,7 +173,7 @@ async def test_products_variants_and_stock(client: AsyncClient) -> None:
         },
         headers=h,
     )
-    assert half.status_code == 422  # "Each" is counted in whole numbers.
+    assert half.status_code == 422  # "Piece" is counted in whole numbers.
     await client.post(
         adjust,
         json={
@@ -227,7 +227,7 @@ async def test_products_variants_and_stock(client: AsyncClient) -> None:
     done = await client.post(
         f"{API}/products/bulk", json={"ids": [vape["id"]], "action": "archive"}, headers=h
     )
-    assert done.json() == {"changed": 1}
+    assert done.json() == {"changed": 1, "unpriced": 0, "only_location": 0}
     active = (await client.get(f"{API}/products", headers=h)).json()
     assert [r["name"] for r in active["items"]] == ["Zippo lighter"]
     archived = (await client.get(f"{API}/products", params={"status": "archived"}, headers=h)).json()
@@ -390,3 +390,264 @@ async def test_location_price_list(client: AsyncClient) -> None:
     # Clearing it again is fine.
     cleared = await client.patch(f"{API}/branches/{main}", json={"price_list_id": None}, headers=h)
     assert cleared.status_code == 200
+
+
+async def test_bulk_price(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    cigars = await _post(client, owner, "categories", {"name": "Cigars"})
+
+    async def add(name: str, prices: list[str], **more: Any) -> str:
+        options = {"option_names": ["Size"]} if len(prices) > 1 else {}
+        variants = [
+            {"price": p, **({"option_values": [f"S{i}"]} if options else {})} for i, p in enumerate(prices)
+        ]
+        made = await _post(client, owner, "products", {"name": name, "variants": variants, **options, **more})
+        return str(made["id"])
+
+    async def bulk(code: int = 200, **body: Any) -> Any:
+        done = await client.post(f"{API}/products/bulk", json=body, headers=h)
+        assert done.status_code == code, done.text
+        return done.json()
+
+    async def listed(status: str) -> dict[str, tuple[Decimal, Decimal]]:
+        rows = (await client.get(f"{API}/products", params={"status": status}, headers=h)).json()["items"]
+        return {r["name"]: (Decimal(r["price_min"]), Decimal(r["price_max"])) for r in rows}
+
+    hidden = {"category_id": cigars["id"], "is_active": False}
+    robusto = await add("Robusto", ["0", "0"], **hidden)
+    await add("Toro", ["0", "7.50"], **hidden)
+    await add("Old one", ["5"], **hidden)
+    lighter = await add("Lighter", ["3"])
+
+    # A product with a $0 variant is not put back on sale.
+    back = await bulk(ids=[robusto], action="activate")
+    assert back == {"changed": 0, "unpriced": 1, "only_location": 0}
+
+    # Every archived cigar: only the $0 variants get the price, and only those products go on sale.
+    match = {"status": "archived", "category_id": cigars["id"]}
+    done = await bulk(match=match, action="set_price", price="9.99", only_unpriced=True, activate=True)
+    assert done == {"changed": 2, "unpriced": 0, "only_location": 0}
+    price = Decimal("9.99")
+    assert await listed("active") == {
+        "Lighter": (Decimal(3), Decimal(3)),
+        "Robusto": (price, price),
+        "Toro": (Decimal("7.50"), price),
+    }
+    assert list(await listed("archived")) == ["Old one"]
+
+    # Without that switch every variant changes; the rest of the shop doesn't.
+    assert (await bulk(ids=[robusto, lighter], action="set_price", price="4"))["changed"] == 2
+    assert (await listed("active"))["Robusto"] == (Decimal(4), Decimal(4))
+    assert (await listed("active"))["Toro"] == (Decimal("7.50"), price)
+
+    # No price, a $0 price, nothing picked, and deleting a whole list are refused.
+    await bulk(422, ids=[lighter], action="set_price")
+    await bulk(422, ids=[lighter], action="set_price", price="0")
+    await bulk(422, action="archive")
+    await bulk(422, match=match, action="delete")
+
+    # Another shop's products are out of reach, and a cashier can't set prices.
+    cashier = await add_user(client, owner, Role.Cashier)
+    body = {"ids": [lighter], "action": "set_price", "price": "1"}
+    assert (await client.post(f"{API}/products/bulk", json=body, headers=bearer(cashier))).status_code == 403
+    other = await register(client, username="other", email="other@example.com", phone="(202) 555-0188")
+    outside = await client.post(f"{API}/products/bulk", json=body, headers=bearer(other))
+    assert outside.json() == {"changed": 0, "unpriced": 0, "only_location": 0}
+    assert (await listed("active"))["Lighter"] == (Decimal(4), Decimal(4))
+
+
+async def test_bulk_locations(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    main = await _branch(client, owner)
+    uptown = (await _post(client, owner, "branches", {"name": "Uptown"}))["id"]
+    harbor = (await _post(client, owner, "branches", {"name": "Harbor"}))["id"]
+
+    async def add(name: str, **more: Any) -> str:
+        body = {"name": name, "variants": [{"price": "5", "cost": "2"}], **more}
+        return str((await _post(client, owner, "products", body))["id"])
+
+    async def bulk(action: str, value: str | None, ids: list[str], code: int = 200) -> Any:
+        body = {"ids": ids, "action": action, "value": value}
+        done = await client.post(f"{API}/products/bulk", json=body, headers=h)
+        assert done.status_code == code, done.text
+        return done.json()
+
+    async def sold_at() -> dict[str, Any]:
+        rows = (await client.get(f"{API}/products", headers=h)).json()["items"]
+        return {r["name"]: "all" if r["all_locations"] else set(r["branch_ids"]) for r in rows}
+
+    everywhere = await add("Everywhere")
+    single = await add("Single", all_locations=False, branch_ids=[main])
+    both = [everywhere, single]
+
+    # Off at one location: the others stay. A product's only location is kept.
+    assert await bulk("remove_location", main, both) == {"changed": 1, "unpriced": 0, "only_location": 1}
+    assert await sold_at() == {"Everywhere": {uptown, harbor}, "Single": {main}}
+    # Again changes nothing more.
+    assert (await bulk("remove_location", main, [everywhere]))["changed"] == 0
+
+    assert (await bulk("add_location", uptown, both))["changed"] == 1
+    assert await sold_at() == {"Everywhere": {uptown, harbor}, "Single": {main, uptown}}
+    assert (await bulk("remove_location", main, [single]))["changed"] == 1
+    assert (await sold_at())["Single"] == {uptown}
+
+    # A closed location doesn't count as the one that is left.
+    closed = await client.patch(f"{API}/branches/{harbor}", json={"is_active": False}, headers=h)
+    assert closed.status_code == 200, closed.text
+    assert (await bulk("remove_location", uptown, [everywhere]))["only_location"] == 1
+
+    # A location must be given, and be this shop's.
+    await bulk("add_location", None, [single], 422)
+    other = await register(client, username="other", email="other@example.com", phone="(202) 555-0188")
+    await bulk("add_location", await _branch(client, other), [single], 404)
+
+    # Costs in the list are for people who can edit products.
+    cashier = await add_user(client, owner, Role.Cashier)
+    for who, cost in ((owner, Decimal(2)), (cashier, None)):
+        row = (await client.get(f"{API}/products", headers=bearer(who))).json()["items"][0]
+        assert (row["cost_min"] and Decimal(row["cost_min"])) == cost
+
+
+async def test_history_of_one_product(client: AsyncClient) -> None:
+    owner = await register(client)
+    main = await _branch(client, owner)
+    ids = []
+    for name in ("Mango", "Mint"):
+        body = {"name": name, "variants": [{"price": "5", "stock": {main: "3"}}]}
+        ids.append((await _post(client, owner, "products", body))["id"])
+    history = await client.get(
+        f"{API}/inventory/history", params={"product_id": ids[0]}, headers=bearer(owner)
+    )
+    assert [r["product_name"] for r in history.json()["items"]] == ["Mango"]
+
+
+async def test_each_in_a_file_is_the_piece_unit(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    names = ("Each", "ea", "Piece", "PCS", "")
+    csv = "Item name,Price,Unit\n" + "".join(f"Item {i},5,{name}\n" for i, name in enumerate(names))
+    done = await client.post(f"{API}/products/import", json={"csv": csv}, headers=h)
+    assert done.json()["created"] == 5, done.text
+    units = (await client.get(f"{API}/units", headers=h)).json()
+    assert [(u["name"], u["products"]) for u in units][0] == ("Piece", 4) and len(units) == 4
+
+
+async def test_barcodes_for_items_without_one(client: AsyncClient) -> None:
+    owner = await register(client)
+    variants = [
+        {"option_values": ["Mint"], "price": "5"},
+        {"option_values": ["Mango"], "price": "5", "barcode": "0123"},
+    ]
+    made = await _post(
+        client, owner, "products", {"name": "A", "option_names": ["Flavor"], "variants": variants}
+    )
+    ids = {v["name"]: v["id"] for v in made["variants"]}
+    body = {"ids": list(ids.values())}
+    codes = (await client.post(f"{API}/variants/barcodes", json=body, headers=bearer(owner))).json()
+    assert set(codes) == {ids["Mint"]}
+    code = codes[ids["Mint"]]
+    assert len(code) == 13 and code[0] == "2"
+    assert sum(int(d) * (3 if i % 2 else 1) for i, d in enumerate(code)) % 10 == 0
+    after = (await client.get(f"{API}/products/{made['id']}", headers=bearer(owner))).json()
+    assert {v["name"]: v["barcode"] for v in after["variants"]} == {"Mint": code, "Mango": "0123"}
+    # Again changes nothing; another shop's items and a cashier can't.
+    again = await client.post(f"{API}/variants/barcodes", json=body, headers=bearer(owner))
+    assert again.json() == {}
+    other = await register(client, username="other", email="other@example.com", phone="(202) 555-0188")
+    assert (await client.post(f"{API}/variants/barcodes", json=body, headers=bearer(other))).json() == {}
+    cashier = await add_user(client, owner, Role.Cashier)
+    no = await client.post(f"{API}/variants/barcodes", json=body, headers=bearer(cashier))
+    assert no.status_code == 403
+
+
+async def test_fill_a_price_list(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    cigars = await _post(client, owner, "categories", {"name": "Cigars"})
+    box = await _post(client, owner, "categories", {"name": "Boxes", "parent_id": cigars["id"]})
+    ids = {}
+    for name, price, extra in (
+        ("Papers", "2.49", {}),
+        ("Box", "100", {"category_id": box["id"]}),
+        ("Free", "0", {}),
+        ("Typed", "9", {"price_type": "variable"}),
+    ):
+        body = {"name": name, "variants": [{"price": price}], **extra}
+        ids[name] = (await _post(client, owner, "products", body))["id"]
+    listed = await _post(client, owner, "price-lists", {"name": "Wholesale"})
+
+    async def fill(code: int = 200, **body: Any) -> Any:
+        done = await client.post(f"{API}/price-lists/{listed['id']}/fill", json=body, headers=h)
+        assert done.status_code == code, done.text
+        return done.json()
+
+    async def price(name: str) -> str | None:
+        product = (await client.get(f"{API}/products/{ids[name]}", headers=h)).json()
+        found: str | None = product["variants"][0]["prices"].get(listed["id"])
+        return found
+
+    assert await fill(percent="-15") == {"variants": 2}
+    assert [await price(n) for n in ids] == ["2.12", "85.00", None, None]
+    # One category, with what is under it; then only what is missing.
+    assert await fill(percent="-50", category_id=cigars["id"]) == {"variants": 1}
+    assert [await price("Papers"), await price("Box")] == ["2.12", "50.00"]
+    ids["New"] = (await _post(client, owner, "products", {"name": "New", "variants": [{"price": "10"}]}))[
+        "id"
+    ]
+    assert await fill(percent="0", only_missing=True) == {"variants": 1}
+    assert [await price("New"), await price("Box")] == ["10.00", "50.00"]
+    await fill(422, percent="-100")
+    await fill(404, percent="0", category_id=listed["id"])
+
+
+async def test_type_prices_in_a_group(client: AsyncClient) -> None:
+    owner = await register(client)
+    h = bearer(owner)
+    cigars = await _post(client, owner, "categories", {"name": "Cigars"})
+    vape = {
+        "name": "Geek Bar",
+        "option_names": ["Flavor"],
+        "variants": [
+            {"option_values": ["Mint"], "price": "20", "sku": "GB-M"},
+            {"option_values": ["Mango"], "price": "21"},
+        ],
+    }
+    made = await _post(client, owner, "products", vape)
+    mint, mango = (v["id"] for v in made["variants"])
+    box = {"name": "Box", "category_id": cigars["id"], "variants": [{"price": "100"}]}
+    await _post(client, owner, "products", box)
+    typed = {"name": "Typed", "price_type": "variable", "variants": [{"price": "0"}]}
+    await _post(client, owner, "products", typed)
+    group = await _post(client, owner, "price-lists", {"name": "DHA"})
+    url = f"{API}/price-lists/{group['id']}/prices"
+
+    async def rows(**params: Any) -> list[tuple[str, str, str | None]]:
+        page = (await client.get(url, params=params, headers=h)).json()
+        assert page["total"] >= len(page["items"])
+        return [(r["product_name"], r["variant_name"], r["price"]) for r in page["items"]]
+
+    async def put(prices: dict[str, str | None], code: int = 200) -> None:
+        body = {"prices": [{"variant_id": v, "price": p} for v, p in prices.items()]}
+        done = await client.put(url, json=body, headers=h)
+        assert done.status_code == code, done.text
+
+    everything = [("Box", "", None), ("Geek Bar", "Mint", None), ("Geek Bar", "Mango", None)]
+    assert await rows() == everything
+    await put({mint: "25", mango: "26.5"})
+    assert await rows(show="set") == [("Geek Bar", "Mint", "25.00"), ("Geek Bar", "Mango", "26.50")]
+    assert await rows(show="missing") == [("Box", "", None)]
+    await put({mint: None, mango: "27"})
+    assert await rows(search="geek mango") == [("Geek Bar", "Mango", "27.00")]
+    assert await rows(search="gb-m") == [("Geek Bar", "Mint", None)]
+    assert await rows(category_id=cigars["id"]) == [("Box", "", None)]
+    assert await rows(page=2, page_size=2) == [("Geek Bar", "Mango", "27.00")]
+    await put({mint: "0"}, 422)
+    await put({group["id"]: "5"}, 404)
+
+    other = bearer(await register(client, username="other", email="o@example.com", phone="(202) 555-0188"))
+    assert (await client.get(url, headers=other)).status_code == 404
+    cashier = bearer(await add_user(client, owner, Role.Cashier))
+    body = {"prices": [{"variant_id": mint, "price": "1"}]}
+    assert (await client.put(url, json=body, headers=cashier)).status_code == 403

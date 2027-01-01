@@ -64,7 +64,7 @@ const ALLOWED = [
   new RegExp(`^privacy/requests/${ID}$`),
   new RegExp(`^businesses/${ID}/onboarding(/remind)?$`),
   new RegExp(
-    `^businesses/${ID}/setup(/codes|/registers/${ID}|/stores|/stores/${ID}/(registers|shipped))?$`,
+    `^businesses/${ID}/setup(/codes|/registers/${ID}|/registers/${ID}/code|/stores|/stores/${ID}/(registers|shipped))?$`,
   ),
   /^auth\/(sessions|logins)$/,
   new RegExp(`^auth/sessions/${ID}$`),

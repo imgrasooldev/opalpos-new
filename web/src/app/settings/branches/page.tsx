@@ -398,7 +398,7 @@ function LocationDialog({
           />
           {priceLists && (
             <SelectInput
-              label="Prices at this location"
+              label="Selling price group at this location"
               name="price_list_id"
               defaultValue={branch?.price_list_id ?? ""}
               options={[
@@ -410,7 +410,7 @@ function LocationDialog({
                     p.is_active ? p.name : `${p.name} (off)`,
                   ]),
               ]}
-              hint="E.g. a store in a pricier area. Items on the price list sell at its price here; the rest at their normal price. Make lists under Items → Price lists."
+              hint="E.g. a store in a pricier area. Items in the group sell at its price here; the rest at their normal price. Make groups in Products → Selling price groups."
               className="sm:col-span-6"
             />
           )}

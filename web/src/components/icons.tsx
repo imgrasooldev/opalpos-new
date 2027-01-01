@@ -71,6 +71,12 @@ const paths: Record<string, ReactNode> = {
   ),
   trend: <path d="M3 17l6-6 4 4 8-8M15 7h6v6" />,
   check: <path d="M20 6 9 17l-5-5" />,
+  tag: (
+    <>
+      <path d="M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8L3 11z" />
+      <path d="M7.5 7.5h.01" />
+    </>
+  ),
   pause: <path d="M9 5v14M15 5v14" />,
   search: (
     <>
@@ -108,6 +114,13 @@ const paths: Record<string, ReactNode> = {
     <>
       <path d="M12 3v4M12 17v4M3 12h4M17 12h4" />
       <path d="m12 8 1.5 2.5L16 12l-2.5 1.5L12 16l-1.5-2.5L8 12l2.5-1.5Z" />
+    </>
+  ),
+  pencil: <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />,
+  copy: (
+    <>
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15H4V5a1 1 0 0 1 1-1h10v1" />
     </>
   ),
   chevronDown: <path d="m6 9 6 6 6-6" />,

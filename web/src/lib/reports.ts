@@ -8,6 +8,8 @@ export type Totals = {
   tax: string;
   tips: string;
   rounding: string;
+  /** Sold for someone else: not in net sales, but in the money collected. */
+  non_revenue?: string;
   collected: string;
   cost: string | null;
   profit: string | null;
@@ -83,6 +85,8 @@ export type SalesReport = {
   taxes: { name: string; amount: string }[];
   tax_refunded: string;
   categories: ReportRow[];
+  labels?: ReportRow[];
+  modifiers?: { name: string; quantity: string; amount: string }[];
   items: ItemRow[];
   staff: ReportRow[];
   locations: ReportRow[];

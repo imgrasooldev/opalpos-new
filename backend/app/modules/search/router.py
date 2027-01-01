@@ -15,6 +15,7 @@ from app.modules.admin.search import CANDIDATES, MAX_WORDS, _all_words, _best, _
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.models import User
 from app.modules.catalog.models import Product, Variant
+from app.modules.catalog.packs import has_code
 from app.modules.customers.models import Customer
 from app.modules.team.permissions import permissions_of
 
@@ -55,6 +56,7 @@ async def search(
 
     if "products.view" in allowed:
         code = Variant.sku.ilike(_like(text), escape="\\") | Variant.barcode.ilike(_like(text), escape="\\")
+        code = code | has_code(business, text)
         rows = (
             await session.execute(
                 select(Product, Variant.sku)

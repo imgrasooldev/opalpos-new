@@ -99,7 +99,7 @@ async def create(data: LibraryProductIn, admin: SupportAdmin, session: SessionDe
 
 @admin_router.post("/import", response_model=ImportResult)
 async def import_file(data: LibraryImport, admin: SupportAdmin, session: SessionDep) -> ImportResult:
-    """CSV, one row per variant, up to 5,000 rows."""
+    """CSV, one row per variant, up to 20,000 rows."""
     result = await service.import_csv(session, data.csv)
     audit(session, admin, "library_imported", f"{result.created} new, {result.updated} updated")
     await session.commit()

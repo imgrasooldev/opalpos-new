@@ -11,7 +11,12 @@ import {
 
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
-import { saveTable, type ExportColumn, type ExportFormat } from "@/lib/export";
+import {
+  printTable,
+  saveTable,
+  type ExportColumn,
+  type ExportFormat,
+} from "@/lib/export";
 
 /**
  * Pieces every list table uses, so they all look and work the same: a header you click to sort
@@ -208,20 +213,22 @@ function ExportSelect<T>({ source }: { source: ExportSource<T> }) {
   const feedback = useFeedback();
   const [busy, setBusy] = useState(false);
 
-  async function run(format: ExportFormat) {
+  async function run(format: ExportFormat | "print") {
     setBusy(true);
     const rows = await Promise.resolve()
       .then(source.rows)
       .catch(() => null);
     setBusy(false);
-    if (rows)
-      saveTable(
-        source.name,
-        format,
-        source.columns.map(([label]) => label),
-        rows.map((row) => source.columns.map(([, value]) => value(row))),
+    if (rows) {
+      const heads = source.columns.map(([label]) => label);
+      const cells = rows.map((row) =>
+        source.columns.map(([, value]) => value(row)),
       );
-    else feedback.toast("Couldn't export this list. Try again.", "error");
+      if (format === "print") {
+        const words = source.name.replaceAll("-", " ");
+        printTable(words[0].toUpperCase() + words.slice(1), heads, cells);
+      } else saveTable(source.name, format, heads, cells);
+    } else feedback.toast("Couldn't export this list. Try again.", "error");
   }
 
   return (
@@ -229,7 +236,7 @@ function ExportSelect<T>({ source }: { source: ExportSource<T> }) {
       aria-label="Export"
       value=""
       disabled={busy}
-      onChange={(event) => run(event.target.value as ExportFormat)}
+      onChange={(event) => run(event.target.value as ExportFormat | "print")}
       className={`${SMALL_SELECT} print:hidden`}
     >
       <option value="" disabled hidden>
@@ -238,6 +245,7 @@ function ExportSelect<T>({ source }: { source: ExportSource<T> }) {
       <option value="xlsx">Excel (.xlsx)</option>
       <option value="csv">CSV</option>
       <option value="json">JSON</option>
+      <option value="print">Print or PDF</option>
     </select>
   );
 }

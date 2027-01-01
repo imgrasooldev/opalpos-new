@@ -15,13 +15,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import throttle
 from app.core.errors import AppError
 from app.modules.admin.audit import audit
 from app.modules.admin.models import PlatformAdmin
-from app.modules.auth.models import LoginEvent
 from app.modules.business.models import Branch, Business
-from app.modules.registers import locks
+from app.modules.registers import code_locks, pin_locks
 from app.modules.registers.models import DrawerSession, Register
 
 ONLINE_MINUTES = 10
@@ -37,6 +35,11 @@ class DeviceRow(BaseModel):
     branch: str
     name: str
     device_name: str | None
+    # The device's own number. On a register without a device: the last one it had.
+    device_serial: str | None
+    device_serial_kind: str | None
+    # Other registers set up on the same device ("Shop · Register"): it was moved, or a number is wrong.
+    same_device: list[str]
     browser: str | None
     app_version: str | None
     paired: bool
@@ -46,7 +49,8 @@ class DeviceRow(BaseModel):
     outdated: bool
     drawer_open: bool
     is_active: bool
-    locked_until: datetime | None  # too many wrong PINs on it
+    # Too many wrong PINs (log-in or manager approval): until then, or until someone unlocks it.
+    pin_locked_until: datetime | None = None
 
 
 class LockedAddress(BaseModel):
@@ -86,22 +90,11 @@ def _utc(value: datetime | None) -> datetime | None:
 
 
 async def _locked_addresses(session: AsyncSession) -> list[LockedAddress]:
-    locked = await throttle.locked_until(session, throttle.ACTIVATE_IP)
-    if not locked:
-        return []
-    seen = await session.execute(
-        select(LoginEvent.ip, Business.name)
-        .join(Business, Business.id == LoginEvent.business_id)
-        .where(LoginEvent.ip.in_(locked), LoginEvent.success)
-        .distinct()
-        .order_by(Business.name)
-    )
-    shops: dict[str, list[str]] = {}
-    for ip, name in seen:
-        shops.setdefault(ip, []).append(name)
+    locked = await code_locks.locked_addresses(session)
+    shops = await code_locks.shops_at(session, list(locked))
     return [
-        LockedAddress(address=ip, locked_until=until, shops=shops.get(ip, [])[:5])
-        for ip, until in sorted(locked.items(), key=lambda item: item[1], reverse=True)
+        LockedAddress(address=address, locked_until=until, shops=shops.get(address, [])[:5])
+        for address, until in locked.items()
     ]
 
 
@@ -109,7 +102,7 @@ async def unlock_register(session: AsyncSession, admin: PlatformAdmin, register_
     register = await session.get(Register, register_id)
     if register is None:
         raise AppError(404, "not_found", "Register not found.")
-    await locks.clear_pins(session, register.id)
+    await pin_locks.open_locks(session, register)
     business = await session.get(Business, register.business_id)
     audit(session, admin, "register.unlock", register.name, business)
     await session.commit()
@@ -117,9 +110,27 @@ async def unlock_register(session: AsyncSession, admin: PlatformAdmin, register_
 
 async def unlock_address(session: AsyncSession, admin: PlatformAdmin, address: str) -> None:
     """Activation codes can be typed again from this address."""
-    await throttle.clear(session, throttle.ACTIVATE_IP, address)
+    await code_locks.free(session, address)
     audit(session, admin, "activation.unlock", address)
     await session.commit()
+
+
+async def _by_serial(session: AsyncSession) -> dict[str, list[tuple[uuid.UUID, str]]]:
+    """The registers paired now, by the number of their device."""
+    found: dict[str, list[tuple[uuid.UUID, str]]] = {}
+    rows = await session.execute(
+        select(Register.id, Register.device_serial, Business.name, Register.name)
+        .join(Business, Business.id == Register.business_id)
+        .where(
+            Register.device_serial.is_not(None),
+            Register.device_token_hash.is_not(None),
+            Register.admin_temp_until.is_(None),
+            Business.delete_after.is_(None),
+        )
+    )
+    for register_id, serial, shop, name in rows:
+        found.setdefault(serial or "", []).append((register_id, f"{shop} · {name}"))
+    return found
 
 
 async def devices_page(
@@ -142,13 +153,16 @@ async def devices_page(
     if q.strip():
         like = f"%{q.strip()}%"
         query = query.where(
-            Business.name.ilike(like) | Register.name.ilike(like) | Register.device_name.ilike(like)
+            Business.name.ilike(like)
+            | Register.name.ilike(like)
+            | Register.device_name.ilike(like)
+            | Register.device_serial.ilike(like)
         )
     rows = (await session.execute(query)).all()
     open_drawers = set(
         await session.scalars(select(DrawerSession.register_id).where(DrawerSession.closed_at.is_(None)))
     )
-    pins = await locks.pin_locks(session)
+    on_device = await _by_serial(session)
     now = datetime.now(UTC)
     online_since = now - timedelta(minutes=ONLINE_MINUTES)
     quiet_since = now - timedelta(days=QUIET_DAYS)
@@ -164,6 +178,13 @@ async def devices_page(
                 branch=branch,
                 name=register.name,
                 device_name=register.device_name,
+                device_serial=register.device_serial,
+                device_serial_kind=register.device_serial_kind,
+                same_device=[
+                    label
+                    for other, label in on_device.get(register.device_serial or "", [])
+                    if paired and other != register.id
+                ],
                 browser=register.browser,
                 app_version=register.app_version,
                 paired=paired,
@@ -175,7 +196,6 @@ async def devices_page(
                 ),
                 drawer_open=register.id in open_drawers,
                 is_active=register.is_active,
-                locked_until=pins.get(register.id) if paired else None,
             )
         )
     items.sort(key=lambda d: d.last_seen_at or datetime.min.replace(tzinfo=UTC), reverse=True)
@@ -197,8 +217,12 @@ async def devices_page(
             versions[d.app_version] = versions.get(d.app_version, 0) + 1
     picked = groups[show]
     start = (page - 1) * page_size
+    shown = picked[start : start + page_size]
+    locked = await pin_locks.locked_registers(session, [d.id for d in shown])
+    for d in shown:
+        d.pin_locked_until = locked.get(d.id)
     return DevicesPage(
-        items=picked[start : start + page_size],
+        items=shown,
         total=len(picked),
         page=page,
         page_size=page_size,

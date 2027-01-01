@@ -15,6 +15,7 @@ from app.core import throttle
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.registers.models import Register
+from app.modules.registers.pin_locks import approve_subject, count_register_pin
 from app.modules.shop_settings.models import ShopSettings
 from app.modules.shop_settings.schemas import ApprovalSettings
 from app.modules.team.permissions import can
@@ -43,9 +44,9 @@ async def approve(
     from app.modules.registers.service import works_at
     from app.modules.team.service import pin_digest
 
-    # The same lock as the PIN pad: 5 wrong in 15 minutes on this register.
-    subject = f"approve:{register.id}"
-    await throttle.attempt(session, throttle.PIN, subject)
+    # The same locks as the PIN pad, for this register.
+    subject = approve_subject(register.id)
+    await count_register_pin(session, register, throttle.APPROVE_DAY, subject)
     approver = await session.scalar(
         select(User).where(
             User.business_id == user.business_id,
@@ -61,4 +62,5 @@ async def approve(
     ):
         raise AppError(400, "invalid_approval", "Wrong PIN, or this person can't approve this here.")
     await throttle.clear(session, throttle.PIN, subject)
+    await throttle.forgive(session, throttle.APPROVE_DAY, subject)
     return approver.id

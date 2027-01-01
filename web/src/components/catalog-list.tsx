@@ -56,6 +56,9 @@ export function CatalogList<T extends Row>({
   extra,
   section = "Products",
   module = "products",
+  sameLevel,
+  wide = false,
+  rowAction,
 }: {
   path: string;
   active: string;
@@ -71,6 +74,12 @@ export function CatalogList<T extends Row>({
   /** Breadcrumb section and permission module ("products" → products.view / edit / delete). */
   section?: string;
   module?: string;
+  /** The list has an order of its own (PUT path/order): rows of the same level can be moved past each other. */
+  sameLevel?: (a: T, b: T) => boolean;
+  /** A wider add / edit dialog. */
+  wide?: boolean;
+  /** One more button per row for people who can edit; `reload` reads the list again. */
+  rowAction?: (row: T, reload: () => Promise<void>) => ReactNode;
 }) {
   const shop = useShop();
   const { me, request } = shop;
@@ -113,6 +122,30 @@ export function CatalogList<T extends Row>({
     await load();
   }
 
+  /** Where a row would go: the next one of its level, up or down. */
+  function neighbour(row: T, step: 1 | -1): number {
+    const all = rows ?? [];
+    let at = all.indexOf(row) + step;
+    while (all[at] && !sameLevel?.(row, all[at])) at += step;
+    return all[at] ? at : -1;
+  }
+
+  async function move(row: T, step: 1 | -1) {
+    const to = neighbour(row, step);
+    if (!rows || to < 0) return;
+    const next = [...rows];
+    const from = next.indexOf(row);
+    [next[from], next[to]] = [next[to], next[from]];
+    setRows(next);
+    const { error } = await request("PUT", `${path}/order`, {
+      ids: next.map((r) => r.id),
+    });
+    if (error) {
+      feedback.toast(error, "error");
+      await load();
+    }
+  }
+
   const shown = (rows ?? []).filter((r) =>
     r.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -130,7 +163,7 @@ export function CatalogList<T extends Row>({
         canEdit && (
           <button
             onClick={() => setEditing("new")}
-            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
           >
             <Icon name="plus" className="h-4 w-4" />
             Add {noun}
@@ -212,6 +245,21 @@ export function CatalogList<T extends Row>({
                       ))}
                       <td className="px-6 py-3">
                         <div className="flex justify-end gap-2">
+                          {canEdit &&
+                            sameLevel &&
+                            !search &&
+                            ([-1, 1] as const).map((step) => (
+                              <button
+                                key={step}
+                                aria-label={`Move ${row.name} ${step < 0 ? "up" : "down"}`}
+                                disabled={neighbour(row, step) < 0}
+                                onClick={() => move(row, step)}
+                                className="rounded-lg px-2 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50 disabled:opacity-30"
+                              >
+                                {step < 0 ? "↑" : "↓"}
+                              </button>
+                            ))}
+                          {canEdit && rowAction?.(row, load)}
                           {canEdit && (
                             <button
                               onClick={() => setEditing(row)}
@@ -261,6 +309,7 @@ export function CatalogList<T extends Row>({
         <ListDialog
           title={editing === "new" ? `Add ${noun}` : `Edit ${noun}`}
           onClose={() => setEditing(null)}
+          wide={wide}
           submit={async (data) => {
             const row = editing === "new" ? null : editing;
             const body = toBody(data, row);
@@ -283,12 +332,14 @@ export function CatalogList<T extends Row>({
   );
 }
 
-function ListDialog({
+export function ListDialog({
   title,
   onClose,
   submit,
   children,
+  wide = false,
 }: {
+  wide?: boolean;
   title: string;
   onClose: () => void;
   submit: (form: FormData) => Promise<string | null>;
@@ -324,7 +375,7 @@ function ListDialog({
       />
       <form
         onSubmit={onSubmit}
-        className="dialog-in relative max-h-[90vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl"
+        className={`dialog-in relative max-h-[90vh] w-full ${wide ? "max-w-2xl" : "max-w-md"} space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl`}
       >
         <h2 className="text-lg font-bold text-navy">{title}</h2>
         {error && (

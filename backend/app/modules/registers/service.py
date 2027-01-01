@@ -18,8 +18,9 @@ from app.core.periods import zone as shop_zone
 from app.modules.auth.logins import device_of
 from app.modules.auth.models import Role, User
 from app.modules.business.models import Branch, Business
-from app.modules.registers import approval, locks
+from app.modules.registers import approval
 from app.modules.registers.models import DrawerEvent, DrawerSession, Register, TimeEntry, UserBranch
+from app.modules.registers.pin_locks import locked_registers, open_locks, unlock
 from app.modules.registers.schemas import (
     Activated,
     ActivateIn,
@@ -59,7 +60,7 @@ MAX_REGISTERS = 50
 PAIR_CODE_HOURS = 24
 # Codes printed by OpalPOS for devices that are shipped to the shop.
 SHIPPED_CODE_HOURS = 7 * 24
-CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
+CODE_DIGITS = 8  # numbers only, so a number pad is enough; shown as 1234-5678
 MAX_SHIFT = timedelta(hours=24)
 CENT = Decimal("0.01")
 
@@ -79,8 +80,12 @@ def _clean_code(code: str) -> str:
     return "".join(ch for ch in code.upper() if ch.isalnum())
 
 
-def issue_code(register: Register, hours: int = PAIR_CODE_HOURS) -> str:
-    raw = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
+async def issue_code(session: AsyncSession, register: Register, hours: int = PAIR_CODE_HOURS) -> str:
+    """A new code for this register, one that no other register (of any shop) has. Not committed."""
+    while True:
+        raw = "".join(secrets.choice("0123456789") for _ in range(CODE_DIGITS))
+        if not await session.scalar(select(Register.id).where(Register.pair_code_hash == _sha(raw))):
+            break
     register.pair_code_hash = _sha(raw)
     register.pair_code_expires_at = datetime.now(UTC) + timedelta(hours=hours)
     return f"{raw[:4]}-{raw[4:]}"
@@ -245,6 +250,7 @@ async def _register_rows(
     )
     blind = viewer is not None and await _blind(session, viewer)
     rules = await drawer_rules(session, registers[0].business_id) if registers else DrawerSettings()
+    locked = await locked_registers(session, [r.id for r in registers])
     rows = []
     for r in registers:
         drawer = drawers.get(r.id)
@@ -273,6 +279,9 @@ async def _register_rows(
                 is_active=r.is_active,
                 paired=r.device_token_hash is not None,
                 device_name=r.device_name,
+                device_serial=r.device_serial,
+                device_serial_kind=r.device_serial_kind,
+                pin_locked_until=locked.get(r.id),
                 paired_at=r.paired_at,
                 last_seen_at=r.last_seen_at,
                 drawer=open_drawer,
@@ -282,7 +291,7 @@ async def _register_rows(
     return rows
 
 
-async def list_registers(session: AsyncSession, actor: User, ip: str) -> list[RegisterOut]:
+async def list_registers(session: AsyncSession, actor: User) -> list[RegisterOut]:
     registers = list(
         await session.scalars(
             select(Register)
@@ -290,23 +299,7 @@ async def list_registers(session: AsyncSession, actor: User, ip: str) -> list[Re
             .order_by(Register.is_active.desc(), Register.name)
         )
     )
-    rows = await _register_rows(session, registers)
-    pins = await locks.pin_locks(session)
-    here = (await throttle.locked_until(session, throttle.ACTIVATE_IP)).get(ip.lower())
-    for row in rows:
-        row.locked_until = pins.get(row.id) if row.paired else here
-    return rows
-
-
-async def unlock(session: AsyncSession, actor: User, register_id: uuid.UUID, ip: str) -> None:
-    """Staff can try their PIN on it again; and codes can be typed again from the address asking."""
-    register = await _register(session, actor, register_id)
-    await locks.clear_pins(session, register.id)
-    await session.commit()
-    if ip.lower() in await throttle.locked_until(session, throttle.ACTIVATE_IP):
-        await throttle.attempt(session, throttle.UNLOCK_IP, ip)
-        await throttle.clear(session, throttle.ACTIVATE_IP, ip)
-        await session.commit()
+    return await _register_rows(session, registers)
 
 
 async def _check_name(session: AsyncSession, actor: User, name: str, skip: uuid.UUID | None) -> None:
@@ -338,7 +331,7 @@ async def create_register(session: AsyncSession, actor: User, data: RegisterIn) 
         business_id=actor.business_id, branch_id=branch.id, name=name, department_id=data.department_id
     )
     session.add(register)
-    code = issue_code(register)
+    code = await issue_code(session, register)
     await session.commit()
     return await _with_code(session, register, code)
 
@@ -397,7 +390,7 @@ async def new_code(session: AsyncSession, actor: User, register_id: uuid.UUID) -
     register = await _register(session, actor, register_id)
     if not register.is_active:
         raise AppError(422, "register_off", "Turn this register on first.")
-    code = issue_code(register)
+    code = await issue_code(session, register)
     await session.commit()
     return await _with_code(session, register, code)
 
@@ -409,12 +402,25 @@ async def unpair(session: AsyncSession, actor: User, register_id: uuid.UUID) -> 
     return (await _register_rows(session, [register]))[0]
 
 
+async def unlock_pins(session: AsyncSession, actor: User, register_id: uuid.UUID) -> RegisterOut:
+    register = await _register(session, actor, register_id)
+    await unlock(session, actor, register)
+    return (await _register_rows(session, [register], actor))[0]
+
+
+async def _has_history(session: AsyncSession, register: Register) -> bool:
+    """Card sales need no drawer, so both are looked at."""
+    drawers = select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
+    sales = select(Sale.id).where(Sale.register_id == register.id).limit(1)
+    return bool(await session.scalar(drawers) or await session.scalar(sales))
+
+
 async def delete_register(session: AsyncSession, actor: User, register_id: uuid.UUID) -> None:
     register = await _register(session, actor, register_id)
-    if await session.scalar(
-        select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
-    ):
-        raise AppError(409, "has_history", "This register has cash drawer history. Turn it off instead.")
+    if await _has_history(session, register):
+        raise AppError(
+            409, "has_history", "This register has sales or cash drawer history. Turn it off instead."
+        )
     await session.delete(register)
     await session.commit()
 
@@ -424,9 +430,7 @@ async def take_away(session: AsyncSession, register: Register) -> bool:
     (True); one with sales or drawer history is unpaired and turned off, so its history keeps its name."""
     if await _open_session(session, register.id):
         raise AppError(409, "drawer_open", "This register's cash drawer is open. End the drawer first.")
-    drawers = select(DrawerSession.id).where(DrawerSession.register_id == register.id).limit(1)
-    sales = select(Sale.id).where(Sale.register_id == register.id).limit(1)
-    if await session.scalar(drawers) or await session.scalar(sales):
+    if await _has_history(session, register):
         _unpair(register)
         register.is_active = False
         return False
@@ -437,7 +441,8 @@ async def take_away(session: AsyncSession, register: Register) -> bool:
 # ---------- the paired device ----------
 
 
-async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
+async def pair(session: AsyncSession, user: User, data: PairIn, user_agent: str | None) -> Paired:
+    await throttle.attempt(session, throttle.PAIR, str(user.id))
     register = await session.scalar(
         select(Register).where(
             Register.business_id == user.business_id,
@@ -446,9 +451,61 @@ async def pair(session: AsyncSession, user: User, data: PairIn) -> Paired:
     )
     if register is None or not _code_works(register):
         raise BAD_CODE
-    token = _claim(register, data.device_name)
+    token = _claim(register, data)
+    await open_locks(session, register)
+    await throttle.clear(session, throttle.PAIR, str(user.id))
+    if user.role != Role.Owner:
+        await _tell_owners(session, register, f"{device_of(user_agent)}, by {user.name}.")
     await session.commit()
     return Paired(device_token=token, device=(await _register_rows(session, [register]))[0])
+
+
+async def _tell_owners(session: AsyncSession, register: Register, how: str) -> None:
+    """A code in the wrong hands doesn't go unseen."""
+    from app.modules.notifications.service import notify_owners
+
+    await notify_owners(
+        session,
+        register.business_id,
+        kind="register_activated",
+        title=f"{register.name} was set up on a device",
+        body=f"{how} Not you or your team? Unpair it now.",
+        link="/settings/registers",
+    )
+
+
+async def _count_wrong_code(session: AsyncSession) -> None:
+    """Over all addresses together. The OpalPOS team hears when it becomes too many."""
+    from app.modules.admin.models import AdminRole
+    from app.modules.notifications.service import notify_admins
+
+    try:
+        await throttle.attempt(session, throttle.ACTIVATE_ALL, "all")
+    except throttle.Locked as error:
+        if error.fresh:
+            await notify_admins(
+                session,
+                list(AdminRole),
+                kind="codes_guessed",
+                level="warning",
+                title="Someone may be guessing activation codes",
+                body=f"More than {throttle.ACTIVATE_ALL.tries} wrong codes in an hour. "
+                f"For the next hour each address gets {throttle.ACTIVATE_IP_BUSY.tries} tries.",
+                link="/admin/registers",
+            )
+            await session.commit()
+
+
+async def _activation_register(session: AsyncSession, data: ActivateIn) -> tuple[Register, Business] | None:
+    register = await session.scalar(
+        select(Register).where(Register.pair_code_hash == _sha(_clean_code(data.code)))
+    )
+    if register is None or not _code_works(register):
+        return None
+    business = await session.get(Business, register.business_id)
+    if business is None or (data.store and data.store != business.slug):
+        return None
+    return register, business
 
 
 BAD_CODE = AppError(
@@ -461,11 +518,13 @@ def _code_works(register: Register) -> bool:
     return register.is_active and expires is not None and _as_utc(expires) >= datetime.now(UTC)
 
 
-def _claim(register: Register, device_name: str | None) -> str:
+def _claim(register: Register, data: PairIn) -> str:
     """This device is the register from now on: returns its secret; the code can't be used again."""
     token = secrets.token_urlsafe(32)
     register.device_token_hash = _sha(token)
-    register.device_name = (device_name or "").strip() or None
+    register.device_name = (data.device_name or "").strip() or None
+    register.device_serial = data.device_serial
+    register.device_serial_kind = data.device_serial_kind if data.device_serial else None
     register.paired_at = register.last_seen_at = datetime.now(UTC)
     register.pair_code_hash = None
     register.pair_code_expires_at = None
@@ -476,32 +535,27 @@ async def activate(session: AsyncSession, data: ActivateIn, ip: str, user_agent:
     """Pair with the code alone, nobody logged in: a device OpalPOS shipped, or a manager's new one.
     The owners are told, so a code in the wrong hands doesn't go unseen."""
     from app.modules.auth.deps import ensure_active, refuse_if_blocked
-    from app.modules.notifications.service import notify_owners
 
+    ip = throttle.network_of(ip)
     await throttle.attempt(session, throttle.ACTIVATE_IP, ip)
-    register = await session.scalar(
-        select(Register).where(Register.pair_code_hash == _sha(_clean_code(data.code)))
-    )
-    if register is None or not _code_works(register):
+    busy = bool(await throttle.locked_until(session, [(throttle.ACTIVATE_ALL, "all")]))
+    if busy:
+        await throttle.attempt(session, throttle.ACTIVATE_IP_BUSY, ip)
+    found = await _activation_register(session, data)
+    if found is None:
+        await _count_wrong_code(session)
         raise BAD_CODE
-    business = await session.get(Business, register.business_id)
-    if business is None or (data.store and data.store != business.slug):
-        raise BAD_CODE
+    register, business = found
     # The code is right, so it may say why; and it stays unused until the shop is open.
     ensure_active(business)
     refuse_if_blocked(business)
-    token = _claim(register, data.device_name)
+    token = _claim(register, data)
+    await open_locks(session, register)
     info = await _device_info(session, register)
-    device = device_of(user_agent)
-    await notify_owners(
-        session,
-        business.id,
-        kind="register_activated",
-        title=f"{register.name} was set up on a device",
-        body=f"{device}, with its activation code. Not you or your team? Unpair it now.",
-        link="/settings/registers",
-    )
+    await _tell_owners(session, register, f"{device_of(user_agent)}, with its activation code.")
     await throttle.forgive(session, throttle.ACTIVATE_IP, ip)
+    if busy:
+        await throttle.forgive(session, throttle.ACTIVATE_IP_BUSY, ip)
     await session.commit()
     return Activated(device_token=token, **info.model_dump())
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { announceFieldErrors, cleanMessage } from "@/lib/field-errors";
+import { isScreenLocked } from "@/lib/idle-lock";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import {
   type NavItem,
   type NavSection,
 } from "@/components/app-shell";
+import { AutoLock } from "@/components/auto-lock";
 import {
   GlobalSearch,
   type SearchKinds,
@@ -92,6 +94,8 @@ const PAGE_WORDS: Record<string, string> = {
   "/inventory/expiry":
     "expiry expired expiring batch lot best before write off fefo",
   "/purchases": "po purchase order reorder buy restock vendor",
+  "/purchases/restock":
+    "reorder low stock forecast sales speed velocity running out buy suggest",
   "/purchases/suppliers": "vendors distributors wholesaler",
   "/users": "staff team employees cashiers managers pin",
   "/users/roles": "permissions access",
@@ -283,10 +287,13 @@ function navFor(me: Me | null): NavSection[] {
             ]
           : []),
         { label: "Categories", icon: "layers", href: "/items/categories" },
+        { label: "Modifier groups", icon: "plus", href: "/items/modifiers" },
+        { label: "Labels", icon: "check", href: "/items/item-labels" },
+        { label: "Checkout discounts", icon: "card", href: "/items/discounts" },
         { label: "Brands", icon: "sparkles", href: "/items/brands" },
         { label: "Variations", icon: "settings", href: "/items/options" },
         { label: "Units", icon: "chart", href: "/items/units" },
-        { label: "Price lists", icon: "card", href: "/items/price-lists" },
+        { label: "Selling price groups", icon: "card", href: "/items/price-lists" },
         { label: "Print labels", icon: "receipt", href: "/items/labels" },
       ],
     });
@@ -310,6 +317,7 @@ function navFor(me: Me | null): NavSection[] {
       icon: "cart",
       children: [
         { label: "Purchase orders", icon: "receipt", href: "/purchases" },
+        { label: "What to order", icon: "chart", href: "/purchases/restock" },
         { label: "Suppliers", icon: "users", href: "/purchases/suppliers" },
       ],
     });
@@ -413,7 +421,7 @@ export function useShop() {
     fetch("/api/auth/me")
       .then(async (response) => {
         if (!response.ok) {
-          router.replace("/login");
+          if (!isScreenLocked()) router.replace("/login");
           return;
         }
         const user = (await response.json()) as Me;
@@ -443,7 +451,8 @@ export function useShop() {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         if (response.status === 401) {
-          router.replace("/login");
+          // A locked register keeps its page under the PIN pad.
+          if (!isScreenLocked()) router.replace("/login");
           return { data: null, error: "Please log in." };
         }
         const json =
@@ -492,6 +501,11 @@ export function ownLogin(me: Me): boolean {
   );
 }
 
+/** In with a 4-digit PIN. What needs their password then says so (the API refuses it too). */
+export function byPin(me: Me | null): boolean {
+  return Boolean(me?.device_register || me?.device_admin);
+}
+
 export function ShopShell({
   shop,
   active,
@@ -500,6 +514,7 @@ export function ShopShell({
   breadcrumb,
   actions,
   compact,
+  slim,
   children,
 }: {
   shop: Shop;
@@ -510,6 +525,8 @@ export function ShopShell({
   actions?: ReactNode;
   /** The register screen: slim title bar, and nothing that gets between the cashier and the sale. */
   compact?: boolean;
+  /** A low title, for a page with a long form. */
+  slim?: boolean;
   children: ReactNode;
 }) {
   const { me } = shop;
@@ -528,11 +545,13 @@ export function ShopShell({
           : null
       }
       onLogout={shop.logout}
+      lock={Boolean(me?.device_register)}
       title={title}
       subtitle={subtitle}
       breadcrumb={breadcrumb}
       actions={actions}
       compact={compact}
+      slim={slim}
       search={
         <GlobalSearch
           pages={searchPages(me)}
@@ -579,6 +598,7 @@ export function ShopShell({
       ) : (
         children
       )}
+      {me?.device_register && <AutoLock userId={me.id} />}
       {me && !me.admin_view && !me.subscription?.blocked && (
         <DrawerPrompt me={me} active={active} />
       )}

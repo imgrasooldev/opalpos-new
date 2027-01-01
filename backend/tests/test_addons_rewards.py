@@ -1,5 +1,6 @@
 """Add-ons (paid extras on the plan) and reward points."""
 
+from decimal import Decimal
 from typing import Any
 
 from httpx import AsyncClient
@@ -174,3 +175,55 @@ async def test_reward_points_earn_spend_return(client: AsyncClient) -> None:
     cashier = await add_user(client, owner, Role.Cashier)
     await _call(client, "POST", cashier, f"customers/{ann['id']}/points", {"points": 5, "note": "Hi"}, 403)
     assert (await _call(client, "GET", owner, f"customers/{ann['id']}"))["points"] == 50
+
+
+async def test_prices_of_a_customer_and_their_groups(client: AsyncClient) -> None:
+    s = await _shop(client)
+    owner, main, mango = s["owner"], s["main"], s["mango"]
+    front = await _call(client, "POST", owner, "registers", {"name": "Front", "branch_id": main["id"]}, 201)
+    paired = await _call(client, "POST", owner, "registers/pair", {"code": front["pair_code"]})
+    lists = {}
+    for name, percent in (("Own", "-10"), ("VIP", "-20"), ("Staff", "-30"), ("Store", "50")):
+        row = await _call(client, "POST", owner, "price-lists", {"name": name}, 201)
+        await _call(client, "POST", owner, f"price-lists/{row['id']}/fill", {"percent": percent})
+        lists[name] = row["id"]
+    groups = [
+        await _call(client, "POST", owner, "customer-groups", {"name": n, "price_list_id": lists[n]}, 201)
+        for n in ("VIP", "Staff")
+    ]
+    assert groups[0]["price_list"] == "VIP"
+    ann = await _call(client, "POST", owner, "customers", {"first_name": "Ann"}, 201)
+    normal = Decimal(mango["price"])
+
+    async def price(who: str | None) -> Decimal:
+        body = {"lines": [{"variant_id": mango["id"], "quantity": "1"}], "customer_id": who}
+        quote = await _call(client, "POST", owner, "register/quote", body, device=paired["device_token"])
+        return Decimal(quote["lines"][0]["unit_price"]) / normal
+
+    async def member(*of: int, own: str | None = None) -> None:
+        body = {"first_name": "Ann", "group_ids": [groups[i]["id"] for i in of], "price_list_id": own}
+        await _call(client, "PUT", owner, f"customers/{ann['id']}", body)
+
+    async def switch(name: str, on: bool) -> None:
+        await _call(client, "PATCH", owner, f"price-lists/{lists[name]}", {"name": name, "is_active": on})
+
+    assert await price(ann["id"]) == 1
+    await _call(client, "PATCH", owner, f"branches/{main['id']}", {"price_list_id": lists["Store"]})
+    assert await price(ann["id"]) == Decimal("1.5")
+    await member(0)
+    assert await price(ann["id"]) == Decimal("0.8")
+    assert await price(None) == Decimal("1.5")
+    await member(0, 1)  # two groups: the lower price
+    assert await price(ann["id"]) == Decimal("0.7")
+    await member(0, 1, own=lists["Own"])  # their own list comes first
+    assert await price(ann["id"]) == Decimal("0.9")
+    await switch("Own", False)  # a list that is off isn't used
+    assert await price(ann["id"]) == Decimal("0.7")
+    # Renaming a group keeps its list; deleting the list leaves the group without one.
+    renamed = await _call(client, "PATCH", owner, f"customer-groups/{groups[1]['id']}", {"name": "Team"})
+    assert renamed["price_list_id"] == lists["Staff"]
+    await _call(client, "DELETE", owner, f"price-lists/{lists['Staff']}", code=200)
+    rows = await _call(client, "GET", owner, "customer-groups")
+    assert {r["name"]: r["price_list"] for r in rows} == {"Team": None, "VIP": "VIP"}
+    assert await price(ann["id"]) == Decimal("0.8")
+    await _call(client, "POST", owner, "customer-groups", {"name": "X", "price_list_id": ann["id"]}, 404)

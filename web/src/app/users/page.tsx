@@ -9,7 +9,7 @@ import { useFeedback } from "@/components/feedback";
 import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
-import { can, ShopShell, useShop, type Me } from "@/components/shop-shell";
+import { byPin, can, ShopShell, useShop, type Me } from "@/components/shop-shell";
 import { PersonJobsDialog } from "@/components/person-jobs-dialog";
 import { TransferDialog } from "@/components/transfer-dialog";
 import { money } from "@/lib/catalog";
@@ -462,6 +462,7 @@ export default function UsersPage() {
                             </Link>
                           )}
                           {canEdit &&
+                            !byPin(me) &&
                             user.two_step &&
                             !user.is_owner &&
                             !self && (
@@ -617,6 +618,10 @@ function UserDialog({
   const limited = Boolean(user?.is_owner) || (self && !can(me, "users.edit"));
   const role = roles.find((r) => r.id === roleId);
   const pinLogin = !user?.is_owner && Boolean(role?.pin_login);
+  // In with a PIN: passwords and log-in emails need their own password log-in (the API refuses them).
+  const withPin = byPin(me);
+  const pinLocked = withPin && !can(me, "users.edit");
+  const emailLocked = withPin && Boolean(user) && !user?.pin_login;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -631,9 +636,9 @@ function UserDialog({
       ((form.get(key) as string | null) ?? "").trim();
     const body: Record<string, unknown> = {
       name: text("name"),
-      email: text("email") || null,
       phone: text("phone") || null,
     };
+    if (!emailLocked) body.email = text("email") || null;
     if (text("password")) body.password = text("password");
     if (text("pin")) body.pin = text("pin");
     if (form.get("remove_pin")) body.remove_pin = true;
@@ -710,6 +715,12 @@ function UserDialog({
             name="email"
             type="email"
             defaultValue={user?.email ?? ""}
+            disabled={emailLocked}
+            hint={
+              emailLocked
+                ? "To change the email, password or your own PIN, log in with your password."
+                : undefined
+            }
           />
           <TextInput
             label="Phone"
@@ -729,7 +740,11 @@ function UserDialog({
                 className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10 disabled:bg-slate-50 disabled:text-muted"
               >
                 {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
+                  <option
+                    key={r.id}
+                    value={r.id}
+                    disabled={withPin && !r.pin_login && r.id !== user?.role_id}
+                  >
                     {r.name} {r.pin_login ? "(PIN login)" : "(password login)"}
                   </option>
                 ))}
@@ -749,7 +764,7 @@ function UserDialog({
               placeholder="e.g. 2.5"
             />
           )}
-          {!pinLogin && (
+          {!pinLogin && !withPin && (
             <TextInput
               label={user ? "New password" : "Password"}
               name="password"
@@ -765,26 +780,28 @@ function UserDialog({
               }
             />
           )}
-          <TextInput
-            label={user?.has_pin ? "New 4-digit PIN" : "4-digit PIN"}
-            name="pin"
-            minLength={4}
-            title="Exactly 4 digits"
-            inputMode="numeric"
-            pattern="[0-9]{4}"
-            maxLength={4}
-            required={!user?.is_owner && !user?.has_pin}
-            autoComplete="off"
-            hint={
-              user?.has_pin
-                ? "Leave empty to keep the current PIN."
-                : pinLogin
-                  ? "They log in with this PIN on a shop device."
-                  : user?.is_owner
-                    ? "Optional: to switch back in quickly on a shop device."
-                    : "To switch in quickly on a shop device. Every user has one."
-            }
-          />
+          {!pinLocked && (
+            <TextInput
+              label={user?.has_pin ? "New 4-digit PIN" : "4-digit PIN"}
+              name="pin"
+              minLength={4}
+              title="Exactly 4 digits"
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              required={!user?.is_owner && !user?.has_pin}
+              autoComplete="off"
+              hint={
+                user?.has_pin
+                  ? "Leave empty to keep the current PIN. A new one ends their open PIN log-ins."
+                  : pinLogin
+                    ? "They log in with this PIN on a shop device."
+                    : user?.is_owner
+                      ? "Optional: to log in at a register. Settings and staff still need your password."
+                      : "To switch in quickly on a shop device. Every user has one."
+              }
+            />
+          )}
         </div>
 
         {user?.has_pin && user.is_owner && (

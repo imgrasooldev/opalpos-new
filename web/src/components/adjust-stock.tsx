@@ -192,7 +192,16 @@ export function AdjustStockDialog({
             onPick={(hit) =>
               setLines((current) =>
                 current.some((l) => l.variant_id === hit.variant_id)
-                  ? current
+                  ? current.map((l) =>
+                      l.variant_id === hit.variant_id && hit.pack
+                        ? {
+                            ...l,
+                            quantity: String(
+                              Number(l.quantity || 0) + hit.pack.units,
+                            ),
+                          }
+                        : l,
+                    )
                   : [
                       ...current,
                       {
@@ -200,7 +209,11 @@ export function AdjustStockDialog({
                         name: itemName(hit.product_name, hit.variant_name),
                         on_hand: hit.stock === null ? null : Number(hit.stock),
                         decimals: hit.allow_decimal,
-                        quantity: "",
+                        // A scanned carton says how many.
+                        quantity:
+                          hit.pack && hit.pack.units > 1
+                            ? String(hit.pack.units)
+                            : "",
                       },
                     ],
               )

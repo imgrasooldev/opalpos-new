@@ -18,6 +18,7 @@ import { NoAccess } from "@/components/no-access";
 import { TextInput } from "@/components/form-bits";
 import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
 import {
+  isPiece,
   itemName,
   money,
   qty,
@@ -402,7 +403,7 @@ export default function StockPage() {
                           }`}
                         >
                           {qty(onHand)}
-                          {row.unit && row.unit !== "ea" && (
+                          {row.unit && !isPiece(row.unit) && (
                             <span className="ml-1 text-xs font-normal text-muted">
                               {row.unit}
                             </span>

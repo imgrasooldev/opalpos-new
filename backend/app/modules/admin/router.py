@@ -501,6 +501,14 @@ async def remove_register(
     return await setup.remove_register(session, admin, business_id, register_id)
 
 
+@router.post("/businesses/{business_id}/setup/registers/{register_id}/code", response_model=setup.CodeSheet)
+async def register_code(
+    business_id: uuid.UUID, register_id: uuid.UUID, admin: SupportAdmin, session: SessionDep
+) -> setup.CodeSheet:
+    """A new 24-hour activation code for one register, also when it has a device (app removed, device swapped)."""
+    return await setup.register_code(session, admin, business_id, register_id)
+
+
 @router.put("/businesses/{business_id}/setup/stores/{branch_id}/shipped", response_model=setup.ShopSetup)
 async def store_shipped(
     business_id: uuid.UUID,

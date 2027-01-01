@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Icon } from "@/components/icons";
-import type { Shop } from "@/components/shop-shell";
+import { looksScanned, NewItemDialog } from "@/components/new-item";
+import { can, type Shop } from "@/components/shop-shell";
 import { money, qty, type VariantHit } from "@/lib/catalog";
 
 export function Thumb({
@@ -36,7 +37,7 @@ export function Thumb({
 
 /**
  * Find an item by name, SKU or barcode. A barcode scanner types the code and presses Enter:
- * an exact match is added straight away.
+ * an exact match is added straight away, and a code no item has opens a form to add the item.
  */
 export function VariantPicker({
   shop,
@@ -56,7 +57,10 @@ export function VariantPicker({
   const [hits, setHits] = useState<VariantHit[]>([]);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [adding, setAdding] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const canAdd = can(shop.me, "products.add");
 
   async function find(value: string): Promise<VariantHit[]> {
     const params = new URLSearchParams({ search: value, limit: "15" });
@@ -106,6 +110,7 @@ export function VariantPicker({
     const found = await find(value);
     const exact = found.find(
       (h) =>
+        h.pack ||
         h.barcode?.toLowerCase() === value.toLowerCase() ||
         h.sku?.toLowerCase() === value.toLowerCase(),
     );
@@ -115,6 +120,7 @@ export function VariantPicker({
       setHits(found);
       setOpen(true);
       setNote(found.length ? null : `Nothing found for “${value}”.`);
+      if (!found.length && canAdd && looksScanned(value)) setAdding(value);
     }
   }
 
@@ -125,6 +131,7 @@ export function VariantPicker({
         className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
       />
       <input
+        ref={input}
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -145,7 +152,33 @@ export function VariantPicker({
         aria-label={placeholder}
         className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10"
       />
-      {note && <p className="mt-1 text-xs text-rose-600">{note}</p>}
+      {note && (
+        <p className="mt-1 text-xs text-rose-600">
+          {note}{" "}
+          {canAdd && (
+            <button
+              type="button"
+              onClick={() => setAdding(text.trim())}
+              className="font-semibold text-accent hover:underline"
+            >
+              Add it as a new product
+            </button>
+          )}
+        </p>
+      )}
+      {adding && (
+        <NewItemDialog
+          shop={shop}
+          text={adding}
+          branchId={branchId}
+          onClose={() => setAdding(null)}
+          onCreated={(hit) => {
+            setAdding(null);
+            pick(hit);
+            input.current?.focus();
+          }}
+        />
+      )}
       {open && hits.length > 0 && (
         <ul className="absolute z-30 mt-1 max-h-80 w-full overflow-y-auto rounded-xl bg-white py-1 shadow-2xl ring-1 ring-slate-200">
           {hits.map((hit) => (
@@ -171,8 +204,10 @@ export function VariantPicker({
                     )}
                   </span>
                   <span className="block text-xs text-muted">
-                    {[hit.sku, hit.barcode].filter(Boolean).join(" · ") ||
-                      "No SKU"}
+                    {hit.pack && hit.pack.units > 1
+                      ? `${hit.pack.name} of ${hit.pack.units}`
+                      : [hit.sku, hit.barcode].filter(Boolean).join(" · ") ||
+                        "No SKU"}
                   </span>
                 </span>
                 <span className="text-right text-xs">

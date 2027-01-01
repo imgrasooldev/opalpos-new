@@ -9,12 +9,13 @@ from app.core.throttle import client_ip
 from app.modules.auth.deps import CurrentUser, SessionDep
 from app.modules.auth.logins import user_agent_of
 from app.modules.auth.models import User
-from app.modules.registers import service
+from app.modules.registers import code_locks, service
 from app.modules.registers.schemas import (
     Activated,
     ActivateIn,
     ClockIn,
     ClockResult,
+    CodeLock,
     CountResult,
     DeviceInfo,
     DrawerCount,
@@ -34,7 +35,7 @@ from app.modules.registers.schemas import (
     TimeEntryPage,
     TimeEntryUpdate,
 )
-from app.modules.team.permissions import allowed
+from app.modules.team.permissions import allowed, needs_password_login
 
 router = APIRouter(tags=["registers"])
 
@@ -50,8 +51,21 @@ DeviceToken = Annotated[str | None, Header(alias="X-Register-Token")]
 
 
 @router.get("/registers", response_model=list[RegisterOut])
-async def list_registers(user: View, session: SessionDep, request: Request) -> list[RegisterOut]:
-    return await service.list_registers(session, user, client_ip(request))
+async def list_registers(user: View, session: SessionDep) -> list[RegisterOut]:
+    return await service.list_registers(session, user)
+
+
+@router.get("/registers/code-lock", response_model=CodeLock)
+async def code_lock(_: View, session: SessionDep, request: Request) -> CodeLock:
+    """10 wrong codes in an hour lock the internet address they came from, for every device on it."""
+    return CodeLock(locked_until=await code_locks.locked_until(session, client_ip(request)))
+
+
+@router.delete("/registers/code-lock")
+async def free_code_lock(_: Edit, session: SessionDep, request: Request) -> None:
+    """Only for the address this is asked from, 3 times an hour. Needs a password log-in."""
+    needs_password_login(session)
+    await code_locks.free_own(session, client_ip(request))
 
 
 @router.post("/registers", response_model=RegisterOut, status_code=status.HTTP_201_CREATED)
@@ -61,9 +75,9 @@ async def create_register(data: RegisterIn, user: Edit, session: SessionDep) -> 
 
 
 @router.post("/registers/pair", response_model=Paired)
-async def pair(data: PairIn, user: CurrentUser, session: SessionDep) -> Paired:
+async def pair(data: PairIn, user: CurrentUser, session: SessionDep, request: Request) -> Paired:
     """Make this device a register with the code from Settings → Registers."""
-    return await service.pair(session, user, data)
+    return await service.pair(session, user, data, user_agent_of(request))
 
 
 @router.post("/registers/activate", response_model=Activated)
@@ -96,11 +110,10 @@ async def unpair(register_id: uuid.UUID, user: Edit, session: SessionDep) -> Reg
     return await service.unpair(session, user, register_id)
 
 
-@router.post("/registers/{register_id}/unlock")
-async def unlock(register_id: uuid.UUID, user: Edit, session: SessionDep, request: Request) -> None:
-    """Reset the wait after too many wrong PINs on this register, and after too many wrong activation
-    codes from the address this is asked from (3 times an hour)."""
-    await service.unlock(session, user, register_id, client_ip(request))
+@router.post("/registers/{register_id}/unlock-pins", response_model=RegisterOut)
+async def unlock_pins(register_id: uuid.UUID, user: View, session: SessionDep) -> RegisterOut:
+    """After too many wrong PINs. Needs the approve permission and a password log-in."""
+    return await service.unlock_pins(session, user, register_id)
 
 
 @router.delete("/registers/{register_id}")

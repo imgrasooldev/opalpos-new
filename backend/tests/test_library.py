@@ -83,3 +83,29 @@ async def test_library_edit_hide_and_duplicate_barcode(client: AsyncClient) -> N
     # Shops can't reach the admin side.
     shop = {"Authorization": f"Bearer {owner['access_token']}"}
     assert (await client.get(LIB, headers=shop)).status_code == 401
+
+
+async def test_big_import_is_quick_repeatable_and_names_bad_rows(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    top = "Item name,Option 1 name,Option 1 value,Barcode,Category\n"
+    rows = [f"Juice {i},Flavor,{flavor},,E-Liquids" for i in range(1200) for flavor in ("Mango", "Mint")]
+    rows.insert(0, "First,,,850000000011,Lighters")
+    rows += ["Second,,,850000000011,Lighters", ",,,,", "Third,Flavor,,,", "Fourth,,,850000000011,Lighters"]
+    big = top + "\n".join(rows) + "\n"
+    done = (await client.post(f"{LIB}/import", json={"csv": big}, headers=headers)).json()
+    assert (done["created"], done["updated"]) == (1201, 0)
+    taken = "Barcode 850000000011 is already on another library product."
+    assert done["errors"][:2] == [f"Row 2403: {taken}", "Row 2404: Item name is empty"]
+    assert done["errors"][3] == f"Row 2406: {taken}" and len(done["errors"]) == 4
+
+    # Sent again: nothing is doubled, and a barcode already in the library is still refused.
+    again = (await client.post(f"{LIB}/import", json={"csv": big}, headers=headers)).json()
+    assert (again["created"], again["updated"]) == (0, 1201)
+    assert again["errors"] == done["errors"]
+    page = (await client.get(f"{LIB}?q=Juice 7&page_size=1", headers=headers)).json()
+    assert page["items"][0]["variants"] == 2 and page["items"][0]["detail"] == "Mango, Mint"
+    assert (await client.get(f"{LIB}/filters", headers=headers)).json()["total"] == 1201
+
+    many = top + "x,,,,\n" * 20_001
+    refused = await client.post(f"{LIB}/import", json={"csv": many}, headers=headers)
+    assert refused.status_code == 422 and "20,000" in refused.text

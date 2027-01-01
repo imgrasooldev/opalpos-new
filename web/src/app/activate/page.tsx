@@ -49,8 +49,9 @@ export default function ActivatePage() {
           required
           autoComplete="off"
           icon="lock"
-          placeholder="ABCD-EFGH"
-          hint="8 letters and numbers. It works once; after that, staff log in here with their PIN."
+          inputMode="numeric"
+          placeholder="1234-5678"
+          hint="8 numbers. It works once; after that, staff log in here with their PIN."
         />
         <SubmitButton busy={busy}>Set up register</SubmitButton>
       </form>

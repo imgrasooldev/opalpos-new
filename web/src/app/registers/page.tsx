@@ -17,6 +17,7 @@ import {
   differenceTone,
   type CountResult,
   type Drawer,
+  serialText,
   type Here,
 } from "@/lib/registers";
 
@@ -163,7 +164,9 @@ export default function RegisterPage() {
       title={device ? device.name : "This register"}
       subtitle={
         device
-          ? `${device.branch_name}${device.device_name ? ` · ${device.device_name}` : ""}`
+          ? [device.branch_name, device.device_name, serialText(device)]
+              .filter(Boolean)
+              .join(" · ")
           : "Pair this device as one of your shop's registers."
       }
       breadcrumb={["Home", "Registers", "This register"]}
@@ -511,8 +514,9 @@ function PairForm({ onPaired }: { onPaired: () => Promise<void> }) {
           maxLength={12}
           autoFocus
           autoComplete="off"
-          placeholder="ABCD-EFGH"
-          className="[&_input]:font-mono [&_input]:uppercase [&_input]:tracking-widest"
+          inputMode="numeric"
+          placeholder="1234-5678"
+          className="[&_input]:font-mono [&_input]:tracking-widest"
         />
         <TextInput
           label="Device name (optional)"

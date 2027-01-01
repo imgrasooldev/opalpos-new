@@ -10,8 +10,9 @@ export default function CategoriesPage() {
       path="categories"
       active="/items/categories"
       title="Categories"
-      subtitle="Group items for the POS, reports and filters. One level of sub-categories."
+      subtitle="Group items for the POS, reports and filters. One level of sub-categories. The arrows set their order."
       noun="category"
+      sameLevel={(a, b) => a.parent_id === b.parent_id}
       empty="No categories yet. Start with e.g. Disposables, E-liquids, Devices, Accessories."
       columns={[
         {

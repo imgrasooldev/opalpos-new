@@ -6,8 +6,10 @@ from fastapi import APIRouter, Query
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
+from app.modules.purchasing import forecast as forecasts
 from app.modules.purchasing import service
 from app.modules.purchasing.schemas import (
+    Forecast,
     OrderEdit,
     OrderIn,
     OrderOut,
@@ -72,10 +74,28 @@ async def orders(
 
 @router.get("/purchase-orders/suggest", response_model=list[Suggestion])
 async def suggest(
-    branch_id: uuid.UUID, user: View, session: SessionDep, supplier_id: uuid.UUID | None = None
+    branch_id: uuid.UUID,
+    user: View,
+    session: SessionDep,
+    supplier_id: uuid.UUID | None = None,
+    out_of_stock: bool = False,
 ) -> list[Suggestion]:
-    """Low-stock items at a location and how many to order."""
-    return await service.suggest(session, user, branch_id, supplier_id)
+    """Low-stock items at a location and how many to order (1,000 at most). With out_of_stock=true also those
+    that ran out but have no low stock alert, one of each; their reorder_point is null."""
+    return await service.suggest(session, user, branch_id, supplier_id, out_of_stock)
+
+
+@router.get("/purchase-orders/forecast", response_model=list[Forecast])
+async def forecast(
+    branch_id: uuid.UUID,
+    user: View,
+    session: SessionDep,
+    supplier_id: uuid.UUID | None = None,
+    days: Annotated[int, Query(ge=7, le=365, description="Look at the sales of this many days")] = 30,
+    cover: Annotated[int, Query(ge=1, le=180, description="Have enough for this many days")] = 14,
+) -> list[Forecast]:
+    """What to order at a location, from how fast it sells there; low items too. Soonest to run out first."""
+    return await forecasts.forecast(session, user, branch_id, days=days, cover=cover, supplier_id=supplier_id)
 
 
 @router.post("/purchase-orders/reorder", response_model=ReorderResult, status_code=201)
@@ -86,6 +106,8 @@ async def reorder(data: ReorderRequest, user: Order, session: SessionDep) -> Reo
 
 @router.post("/purchase-orders", response_model=OrderOut, status_code=201)
 async def create_order(data: OrderIn, user: Order, session: SessionDep) -> OrderOut:
+    """A draft: stock changes when it is received. For a line bought by the carton send `pack` with the
+    carton's cost, and `quantity` in single units (3 cartons of 10 = 30)."""
     return await service.create_order(session, user, data)
 
 
@@ -106,7 +128,8 @@ async def mark_ordered(order_id: uuid.UUID, user: Order, session: SessionDep) ->
 
 @router.post("/purchase-orders/{order_id}/receive", response_model=OrderOut)
 async def receive(order_id: uuid.UUID, data: OrderReceive, user: Receive, session: SessionDep) -> OrderOut:
-    """Add what arrived to stock at the delivery location."""
+    """Add what arrived to stock at the delivery location. Quantities are in single units, also on a line
+    bought by the carton; a different invoice price then goes in `pack_cost`."""
     return await service.receive(session, user, order_id, data)
 
 

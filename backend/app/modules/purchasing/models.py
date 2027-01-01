@@ -59,3 +59,8 @@ class PurchaseOrderLine(IdMixin, AdminTempMixin, Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     received_quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3), default=Decimal(0))
+    # Bought in packs, e.g. "Carton" of 10 at 95.00 each. `quantity` is still in single units, and
+    # `unit_cost` is the pack's cost shared over them, to the cent; the total goes by the pack's cost.
+    pack_name: Mapped[str | None] = mapped_column(String(40))
+    pack_units: Mapped[int | None] = mapped_column()
+    pack_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))

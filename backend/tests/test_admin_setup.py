@@ -193,3 +193,34 @@ async def test_remove_registers(client: AsyncClient) -> None:
     other = await client.post(API, json=_body(username="other", business_name="Other"), headers=headers)
     wrong = await client.delete(f"{API}/{other.json()['id']}/setup/registers/{two['id']}", headers=headers)
     assert wrong.status_code == 404
+
+
+async def test_a_new_code_for_a_register_whose_app_was_removed(client: AsyncClient) -> None:
+    headers = await admin_headers(client)
+    made = await client.post(API, json=_body(stores=[STORES[0]]), headers=headers)
+    url = f"{API}/{made.json()['id']}/setup"
+    login = await client.post("/api/v1/auth/login", json={"login": "ghulam", "password": "first-pass-123"})
+    owner = login.json()
+    code = (await client.post(f"{url}/codes", json={}, headers=headers)).json()["codes"][0]["code"]
+    one = (await client.get(url, headers=headers)).json()["stores"][0]["registers"][0]
+    old = (await _call(client, "POST", owner, "registers/pair", {"code": code}))["device_token"]
+    await _call(client, "POST", owner, "register/drawer/start", {"opening_cash": "100"}, 200, old)
+
+    sheet = await client.post(f"{url}/registers/{one['id']}/code", headers=headers)
+    assert sheet.status_code == 200, sheet.text
+    [row] = sheet.json()["codes"]
+    assert row["register_name"] == one["name"]
+    # The old device works until the code is used; then the same register goes on, its drawer still open.
+    here = {"X-Register-Token": old}
+    assert (await client.get("/api/v1/registers/device", headers=here)).status_code == 200
+    new = await client.post("/api/v1/registers/activate", json={"code": row["code"]})
+    assert new.status_code == 200, new.text
+    assert (await client.get("/api/v1/registers/device", headers=here)).status_code == 409
+    mine = {r["id"]: r for r in await _call(client, "GET", owner, "registers")}
+    assert mine[one["id"]]["paired"] and mine[one["id"]]["drawer"]["opening_cash"] == "100.00"
+
+    # Not for another shop's register, and not without an admin.
+    other = await client.post(API, json=_body(username="other", business_name="Other"), headers=headers)
+    wrong = await client.post(f"{API}/{other.json()['id']}/setup/registers/{one['id']}/code", headers=headers)
+    assert wrong.status_code == 404
+    assert (await client.post(f"{url}/registers/{one['id']}/code")).status_code == 401

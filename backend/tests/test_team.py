@@ -148,10 +148,10 @@ async def test_pin_switch_on_a_device(client: AsyncClient) -> None:
     kim = await client.post("/api/v1/auth/pin", json={"pin": "2222"}, headers=bearer(sam))
     assert kim.status_code == 400
 
-    # The manager types her own PIN to come back: a normal session again.
+    # The manager types her own PIN to come back: still a PIN log-in, not her password.
     back = await pin(client, sam, "9999")
     back_me = await me(client, back)
-    assert back_me["username"] == "mia" and back_me["device_admin"] is None
+    assert back_me["username"] == "mia" and back_me["device_admin"] == "Mia Lee"
 
     # The owner's device can let any PIN person in; the switch survives a token refresh.
     kim_tokens = await pin(client, owner, "2222")
@@ -314,13 +314,17 @@ async def test_roles_and_permissions(client: AsyncClient) -> None:
         await client.delete(f"/api/v1/team/users/{cashier['id']}", headers=bearer(sue))
     ).status_code == 403
 
-    # A cashier sees no users, and can only change their own name, contact and PIN.
+    # A cashier sees no users, and can only change their own name and contact. Their PIN is set for them.
     sam = await pin(client, owner, "1111")
     assert (await client.get("/api/v1/team/users", headers=bearer(sam))).status_code == 403
     own_pin = await client.patch(
         f"/api/v1/team/users/{cashier['id']}", json={"pin": "5555"}, headers=bearer(sam)
     )
-    assert own_pin.status_code == 200
+    assert own_pin.status_code == 403
+    own_name = await client.patch(
+        f"/api/v1/team/users/{cashier['id']}", json={"name": "Samuel"}, headers=bearer(sam)
+    )
+    assert own_name.status_code == 200
     own_commission = await client.patch(
         f"/api/v1/team/users/{cashier['id']}", json={"commission_percent": "50"}, headers=bearer(sam)
     )

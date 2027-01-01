@@ -162,6 +162,8 @@ class CustomerPage(BaseModel):
 
 class GroupIn(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+    # Prices for everyone in the group at checkout; null = none. Left out in a change: stays as it is.
+    price_list_id: uuid.UUID | None = None
 
     @field_validator("name", mode="before")
     @classmethod
@@ -173,6 +175,8 @@ class GroupOut(BaseModel):
     id: uuid.UUID
     name: str
     members: int
+    price_list_id: uuid.UUID | None
+    price_list: str | None
 
 
 class CustomerBulk(BaseModel):
@@ -219,7 +223,7 @@ class SignupInfo(BaseModel):
 class SignupIn(_Person):
     first_name: str = Field(min_length=1, max_length=80)
     birthday: date
-    # Left empty by people; bots fill it in.
+    # Internal: left empty by people; bots fill it in.
     website: str | None = Field(default=None, max_length=200)
 
     @model_validator(mode="after")

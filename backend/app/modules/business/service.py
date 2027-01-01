@@ -63,7 +63,7 @@ async def _check_price_list(session: AsyncSession, user: User, price_list_id: uu
         return
     price_list = await session.get(PriceList, price_list_id)
     if price_list is None or price_list.business_id != user.business_id:
-        raise AppError(404, "not_found", "Price list not found.")
+        raise AppError(404, "not_found", "Selling price group not found.")
 
 
 async def create_branch(session: AsyncSession, user: User, data: BranchCreate) -> Branch:

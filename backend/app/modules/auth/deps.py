@@ -54,6 +54,12 @@ async def get_current_user(
     request.state.device_hash = payload.get("dev")
     if "dev" in payload and await paired_register(session, user.business_id, str(payload["dev"])) is None:
         raise AppError(401, "device_unpaired", "This device is no longer a register. Set it up again.")
+    if "dev" in payload or "via" in payload:
+        from app.modules.team.permissions import PIN_SESSION_KEY
+
+        session.info[PIN_SESSION_KEY] = True
+        if user.role == Role.Owner:
+            _limit_owner_on_register(request, session, user)
     if "imp" in payload:
         await _start_admin_view(request, session, payload)
     else:
@@ -70,6 +76,25 @@ OPEN_WHEN_BLOCKED = {
     "/api/v1/notifications/read-all",
     "/api/v1/business/export",
 }
+
+
+# What the owner may change after a PIN log-in. Reading goes by their permissions there.
+OWNER_ON_REGISTER_WRITES = tuple(
+    f"/api/v1/{path}"
+    for path in ("auth/", "register/", "sales/", "customers", "notifications/", "whats-new/", "nps")
+)
+
+
+def _limit_owner_on_register(request: Request, session: AsyncSession, user: User) -> None:
+    """A 4-digit PIN opens the counter for the owner, not the shop: no staff, settings, billing or export."""
+    from app.modules.team.permissions import OWNER_ON_REGISTER_KEY
+
+    session.info[OWNER_ON_REGISTER_KEY] = user.id
+    path = request.url.path
+    if path == "/api/v1/business/export" or (
+        request.method != "GET" and not path.startswith(OWNER_ON_REGISTER_WRITES)
+    ):
+        raise AppError(403, "own_login", "Log in with your password to do this.")
 
 
 async def paired_register(session: AsyncSession, business_id: uuid.UUID, device_hash: str) -> Register | None:

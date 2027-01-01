@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
-from app.modules.catalog.models import Category, Product
+from app.modules.catalog.models import Category, Product, ProductCategory
 from app.modules.offers.engine import runs_at
 from app.modules.offers.models import Offer, SaleOffer
 from app.modules.offers.schemas import OfferIn, OfferOut, Target
@@ -22,8 +22,10 @@ async def _now(session: AsyncSession, business_id: uuid.UUID) -> datetime:
     return datetime.now(UTC).astimezone(ZoneInfo(business.timezone if business else "America/New_York"))
 
 
-async def running(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID) -> list[Offer]:
-    """Offers on right now at a location, oldest first."""
+async def running(
+    session: AsyncSession, business_id: uuid.UUID, branch_id: uuid.UUID, at: datetime | None = None
+) -> list[Offer]:
+    """Offers on right now (or `at` that time) at a location, oldest first."""
     rows = await session.scalars(
         select(Offer)
         .where(Offer.business_id == business_id, Offer.is_active)
@@ -33,11 +35,13 @@ async def running(session: AsyncSession, business_id: uuid.UUID, branch_id: uuid
     if not found:
         return []
     now = await _now(session, business_id)
+    if at is not None:
+        now = at.astimezone(now.tzinfo)
     return [o for o in found if runs_at(o, now)]
 
 
 async def covers(session: AsyncSession, business_id: uuid.UUID, offers: list[Offer]) -> list[set[str] | None]:
-    """Per offer: the category or product ids it is for (sub-categories too); None = everything."""
+    """Per offer: the category and product ids it is for (sub-categories too); None = everything."""
     chosen = {i for o in offers if o.applies_to == "categories" for i in o.target_ids}
     below: dict[str, list[str]] = {}
     if chosen:
@@ -47,7 +51,7 @@ async def covers(session: AsyncSession, business_id: uuid.UUID, offers: list[Off
             )
         ):
             below.setdefault(str(parent), []).append(str(child))
-    return [
+    found = [
         None
         if o.applies_to == "all"
         else {
@@ -55,6 +59,20 @@ async def covers(session: AsyncSession, business_id: uuid.UUID, offers: list[Off
         }
         for o in offers
     ]
+    # Items that have the category as one of their other categories are named one by one.
+    if chosen:
+        wide = chosen | {child for parent in chosen for child in below.get(parent, [])}
+        also: dict[str, set[str]] = {}
+        for category, product in await session.execute(
+            select(ProductCategory.category_id, ProductCategory.product_id).where(
+                ProductCategory.category_id.in_([uuid.UUID(i) for i in wide])
+            )
+        ):
+            also.setdefault(str(category), set()).add(str(product))
+        for offer, ids in zip(offers, found, strict=True):
+            if ids is not None and offer.applies_to == "categories":
+                ids |= {p for i in list(ids) for p in also.get(i, ())}
+    return found
 
 
 def _status(offer: Offer, now: datetime) -> str:

@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
+
 import { Card } from "@/components/app-shell";
 import { CatalogList, CheckRow, count } from "@/components/catalog-list";
 import { TextInput } from "@/components/form-bits";
+import { SetPrices } from "@/components/set-prices";
 import type { PriceList } from "@/lib/catalog";
 
 export default function PriceListsPage() {
@@ -10,10 +13,10 @@ export default function PriceListsPage() {
     <CatalogList<PriceList>
       path="price-lists"
       active="/items/price-lists"
-      title="Price lists"
-      subtitle="Other prices for the same items: for a location (e.g. a pricier area) or for customers (Wholesale, Staff)."
-      noun="price list"
-      empty="No price lists. Add one for wholesale buyers or staff prices."
+      title="Selling price groups"
+      subtitle="Other prices for the same items: for a store (e.g. a pricier area) or for customers (Wholesale, VIP)."
+      noun="price group"
+      empty="No selling price groups. Add one for a store with its own prices, or for wholesale buyers."
       columns={[
         {
           label: "Description",
@@ -47,6 +50,17 @@ export default function PriceListsPage() {
           ),
         },
       ]}
+      rowAction={(row, reload) => (
+        <>
+          <Link
+            href={`/items/price-lists/${row.id}`}
+            className="whitespace-nowrap rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:bg-accent/90"
+          >
+            Prices
+          </Link>
+          <SetPrices list={row} onDone={reload} />
+        </>
+      )}
       deleteMessage={(row) =>
         `Its prices for ${count(row.items, "variant")} are deleted too. Normal prices don't change.`
       }
@@ -71,7 +85,7 @@ export default function PriceListsPage() {
           <CheckRow
             name="is_active"
             label="Active"
-            description="Off: it can't be chosen at checkout and locations using it go back to normal prices."
+            description="Off: locations, customers and groups using it go back to normal prices."
             defaultChecked={row?.is_active ?? true}
           />
         </>
@@ -82,25 +96,31 @@ export default function PriceListsPage() {
         is_active: form.get("is_active") === "on",
       })}
       extra={
-        <Card title="How price lists work">
-          <p className="text-sm text-muted">
-            Set each item&apos;s price on a list in the item&apos;s page (Price
-            lists section). Items without a price on the list sell at their
-            normal price.
+        <Card title="How selling price groups work">
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
+            <li>
+              <span className="font-semibold text-navy">Add a group,</span> e.g.
+              Wholesale, or one named after a store.
+            </li>
+            <li>
+              <span className="font-semibold text-navy">Give it prices:</span>{" "}
+              &quot;Prices&quot; opens every item to type them in; &quot;Set by
+              %&quot; fills them all, e.g. 15% lower than normal. Items with no
+              price in the group sell at their normal price.
+            </li>
+            <li>
+              <span className="font-semibold text-navy">
+                Choose who gets it:
+              </span>{" "}
+              a store (Settings → Locations → Edit), a customer group (Customers
+              → Groups → Edit) or one customer (their page).
+            </li>
+          </ol>
+          <p className="mt-3 text-sm text-muted">
+            At checkout a customer&apos;s own group comes first, then their
+            customer group&apos;s, then the store&apos;s. Shelf labels use the
+            store&apos;s.
           </p>
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-muted">
-            <li>
-              <span className="font-semibold text-navy">For a location:</span>{" "}
-              choose the list in Settings → Locations → Edit (&quot;Prices at
-              this location&quot;). Everything sold there, and its shelf labels,
-              use the list&apos;s prices.
-            </li>
-            <li>
-              <span className="font-semibold text-navy">For a customer:</span>{" "}
-              pick the list at checkout (e.g. Wholesale). It comes before the
-              location&apos;s list.
-            </li>
-          </ul>
         </Card>
       }
     />

@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.modules.auth.models import User
 from app.modules.business.models import Branch, Business
 from app.modules.catalog.models import Product, Variant
+from app.modules.catalog.packs import has_code
 from app.modules.inventory import items as docs
 from app.modules.inventory.models import StockLot
 from app.modules.inventory.schemas import AlertSettings, ExpiryPage, ExpiryRow, ExpiryStatus, LotEdit
@@ -67,6 +68,7 @@ async def lots(
             func.lower(Product.name).like(f"%{text}%")
             | (func.lower(Variant.sku) == text)
             | (Variant.barcode == search.strip())
+            | has_code(user.business_id, text)
             | (func.lower(StockLot.lot_code) == text)
         )
     ids = base.with_only_columns(StockLot.id)

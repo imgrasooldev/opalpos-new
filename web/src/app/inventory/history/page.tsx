@@ -56,7 +56,10 @@ export default function HistoryPage() {
 function History() {
   const shop = useShop();
   const { me, request } = shop;
-  const variantId = useSearchParams().get("variant_id") ?? "";
+  const params = useSearchParams();
+  const variantId = params.get("variant_id") ?? "";
+  /** A whole product, all its variants. */
+  const productId = params.get("product_id") ?? "";
   const [locations, setLocations] = useState<Location[]>([]);
   const [branch, setBranch] = useState("");
   const [reason, setReason] = useState("");
@@ -84,6 +87,7 @@ function History() {
     if (branch) p.set("branch_id", branch);
     if (reason) p.set("reason", reason);
     if (variantId) p.set("variant_id", variantId);
+    if (productId) p.set("product_id", productId);
     source.current = `inventory/history?${p}`;
     request<Page<Movement>>("GET", source.current).then(({ data }) => {
       if (live)
@@ -92,7 +96,17 @@ function History() {
     return () => {
       live = false;
     };
-  }, [me, canView, request, branch, reason, pageNo, pageSize, variantId]);
+  }, [
+    me,
+    canView,
+    request,
+    branch,
+    reason,
+    pageNo,
+    pageSize,
+    variantId,
+    productId,
+  ]);
 
   const rows = page?.items ?? [];
 
@@ -109,10 +123,12 @@ function History() {
       ) : (
         <Card flush>
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-6 py-4">
-            {variantId && rows[0] && (
+            {(variantId || productId) && rows[0] && (
               <span className="inline-flex items-center gap-2 rounded-xl bg-accent/10 px-3 py-2 text-sm font-semibold text-navy">
                 {rows[0].product_name}
-                {rows[0].variant_name && ` · ${rows[0].variant_name}`}
+                {variantId &&
+                  rows[0].variant_name &&
+                  ` · ${rows[0].variant_name}`}
                 <Link
                   href="/inventory/history"
                   className="text-muted hover:text-rose-600"

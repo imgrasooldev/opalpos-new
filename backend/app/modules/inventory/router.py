@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from app.core.errors import AppError
 from app.core.sorting import PageSizeParam
 from app.modules.auth.deps import SessionDep
 from app.modules.auth.models import User
@@ -88,7 +89,11 @@ async def summary(user: ViewStock, session: SessionDep, branch_id: uuid.UUID | N
 
 @router.post("/adjust", response_model=AdjustResult)
 async def adjust(data: AdjustIn, user: AdjustStock, session: SessionDep) -> AdjustResult:
-    """Needs inventory.adjust. Received, returned, recount (set the count), damaged, theft, lost."""
+    """Needs inventory.adjust. Initial, received, returned, recount (set the count), damaged, theft, lost."""
+    if any(line.unit_cost is not None for line in data.lines) and not await can(
+        session, user, "products.edit"
+    ):
+        raise AppError(403, "forbidden", "You can't change purchase prices.")
     return await service.adjust(session, user, data)
 
 
@@ -104,6 +109,7 @@ async def history(
     session: SessionDep,
     branch_id: uuid.UUID | None = None,
     variant_id: uuid.UUID | None = None,
+    product_id: uuid.UUID | None = None,
     reason: HistoryReason | None = None,
     page: Page = 1,
     page_size: PageSizeParam = 50,
@@ -113,6 +119,7 @@ async def history(
         user,
         branch_id=branch_id,
         variant_id=variant_id,
+        product_id=product_id,
         reason=reason,
         page=page,
         page_size=page_size,

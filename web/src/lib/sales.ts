@@ -8,6 +8,23 @@ export type CartLine = {
   discount?: Discount | null;
 };
 
+export type PickedModifier = { modifier_id: string; quantity: number };
+
+/** Added to each one of the line; its price is inside the line's unit_price. */
+export type LineModifier = {
+  name: string;
+  receipt_name: string | null;
+  price: string;
+  quantity: number;
+};
+
+/** "Extra coal x2 ($1.00)": the price of one, when it isn't free. */
+export function modifierWords(m: LineModifier, alternate = false): string {
+  const name = (alternate && m.receipt_name) || m.name;
+  const many = m.quantity > 1 ? ` x${m.quantity}` : "";
+  return `${name}${many}${Number(m.price) ? ` ($${Number(m.price).toFixed(2)})` : ""}`;
+}
+
 export type TaxPart = { name: string; amount: string };
 
 /** An automatic discount and what it took off. */
@@ -28,6 +45,8 @@ export type QuoteLine = {
   on_hand: string | null;
   /** Automatic discounts on this line, by name (missing from an API not updated yet). */
   offers?: string[];
+  modifiers?: LineModifier[];
+  minimum_age?: number | null;
 };
 
 export type Quote = {
@@ -83,6 +102,8 @@ export type SaleLine = {
   cost: string | null;
   returned: string;
   restock: boolean;
+  modifiers?: LineModifier[];
+  receipt_name?: string | null;
 };
 
 export type Payment = {
@@ -109,6 +130,7 @@ export type ReceiptShop = {
   show_cashier: boolean;
   show_tax_breakdown: boolean;
   show_barcode: boolean;
+  use_alternate_names?: boolean;
 };
 
 export type Sale = {
@@ -231,6 +253,8 @@ export type HeldSale = {
       variant_id: string;
       quantity: string;
       discount: Discount | null;
+      price?: string | null;
+      modifiers?: PickedModifier[];
     }[];
     customer_id: string | null;
     discount: Discount | null;

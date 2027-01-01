@@ -73,7 +73,22 @@ async def list_groups(session: AsyncSession, user: User) -> list[GroupOut]:
         .where(CustomerGroup.business_id == user.business_id)
         .order_by(func.lower(CustomerGroup.name))
     )
-    return [GroupOut(id=g.id, name=g.name, members=counts.get(g.id, 0)) for g in rows]
+    names = {
+        i: name
+        for i, name in await session.execute(
+            select(PriceList.id, PriceList.name).where(PriceList.business_id == user.business_id)
+        )
+    }
+    return [
+        GroupOut(
+            id=g.id,
+            name=g.name,
+            members=counts.get(g.id, 0),
+            price_list_id=g.price_list_id,
+            price_list=names.get(g.price_list_id) if g.price_list_id else None,
+        )
+        for g in rows
+    ]
 
 
 async def _group(session: AsyncSession, user: User, group_id: uuid.UUID) -> CustomerGroup:
@@ -87,6 +102,9 @@ async def save_group(
     session: AsyncSession, user: User, data: GroupIn, group_id: uuid.UUID | None = None
 ) -> GroupOut:
     group = await _group(session, user, group_id) if group_id else None
+    price_list = await session.get(PriceList, data.price_list_id) if data.price_list_id else None
+    if data.price_list_id and (price_list is None or price_list.business_id != user.business_id):
+        raise AppError(404, "not_found", "Selling price group not found.")
     taken = await session.scalar(
         select(CustomerGroup.id).where(
             CustomerGroup.business_id == user.business_id,
@@ -105,9 +123,19 @@ async def save_group(
         group = CustomerGroup(business_id=user.business_id)
         session.add(group)
     group.name = data.name
+    if "price_list_id" in data.model_fields_set:
+        group.price_list_id = data.price_list_id
     await session.commit()
+    if price_list is None and group.price_list_id:
+        price_list = await session.get(PriceList, group.price_list_id)
     counts = await _group_counts(session, user.business_id)
-    return GroupOut(id=group.id, name=group.name, members=counts.get(group.id, 0))
+    return GroupOut(
+        id=group.id,
+        name=group.name,
+        members=counts.get(group.id, 0),
+        price_list_id=group.price_list_id,
+        price_list=price_list.name if price_list else None,
+    )
 
 
 async def delete_group(session: AsyncSession, user: User, group_id: uuid.UUID) -> None:
@@ -124,7 +152,7 @@ async def _check(session: AsyncSession, user: User, data: CustomerIn, customer_i
     if data.price_list_id:
         price_list = await session.get(PriceList, data.price_list_id)
         if price_list is None or price_list.business_id != user.business_id:
-            raise AppError(404, "not_found", "Price list not found.")
+            raise AppError(404, "not_found", "Selling price group not found.")
     if data.group_ids:
         found = await session.scalar(
             select(func.count(CustomerGroup.id)).where(

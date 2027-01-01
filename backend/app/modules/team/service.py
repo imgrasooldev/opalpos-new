@@ -28,13 +28,20 @@ from app.modules.billing.service import check_limit
 from app.modules.business.models import Branch
 from app.modules.notifications.models import Notification
 from app.modules.registers.models import Register, UserBranch
+from app.modules.registers.pin_locks import count_register_pin, pin_subject
 from app.modules.registers.service import branch_ids_for, set_user_branches, works_at
 from app.modules.staff.jobs import forget_person, jobs_of
 from app.modules.staff.models import Department, StaffMove
 from app.modules.staff.service import department_staff_of
 from app.modules.support.models import Ticket, TicketMessage
 from app.modules.team.models import BusinessRole, UserAdmin
-from app.modules.team.permissions import ALL_PERMISSIONS, permissions_of
+from app.modules.team.permissions import (
+    ALL_PERMISSIONS,
+    PIN_SESSION_KEY,
+    can,
+    needs_password_login,
+    permissions_of,
+)
 from app.modules.team.schemas import PersonRef, RoleIn, RoleOut, RoleUpdate, UserIn, UserRow, UserUpdate
 
 PIN_MAX_FAILURES = 5
@@ -137,6 +144,8 @@ async def update_role(
         await _check_grant(session, actor, [p for p in data.permissions if p not in role.permissions])
         role.permissions = [p for p in ALL_PERMISSIONS if p in data.permissions]
     if data.pin_login is not None and data.pin_login != role.pin_login:
+        if not data.pin_login:
+            needs_password_login(session)
         members = (await session.scalars(select(User).where(User.role_id == role.id))).all()
         if data.pin_login and any(m.pin_hash is None for m in members):
             raise AppError(
@@ -301,6 +310,21 @@ async def _check_unique(
             raise AppError(409, code, message)
 
 
+async def _count_new_pin(session: AsyncSession, actor: User) -> None:
+    """Before anything is changed: this commits. The owner, in with their password, is free to set any."""
+    if actor.role != Role.Owner or session.info.get(PIN_SESSION_KEY):
+        await throttle.attempt(session, throttle.PIN_SET, str(actor.id))
+
+
+async def _end_pin_sessions(session: AsyncSession, user: User, *, everything: bool) -> None:
+    """A new PIN ends what the old one opened, at once. everything: also their password log-ins."""
+    open_ones = [RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)]
+    if not everything:
+        open_ones.append(or_(RefreshToken.device_hash.is_not(None), RefreshToken.via_user_id.is_not(None)))
+    await session.execute(update(RefreshToken).where(*open_ones).values(revoked_at=datetime.now(UTC)))
+    user.token_version += 1  # access tokens still open: a password log-in gets a fresh one by itself
+
+
 async def _set_pin(session: AsyncSession, user: User, pin: str) -> None:
     digest = pin_digest(user.business_id, pin)
     taken = await session.scalar(
@@ -339,6 +363,8 @@ async def _sign_out(session: AsyncSession, user: User) -> None:
 async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserRow:
     role = await _role(session, actor, data.role_id)
     await _check_grant(session, actor, role.permissions)
+    if data.password or not role.pin_login:
+        needs_password_login(session)
     username = data.username.lower()
     email = data.email.lower() if data.email else None
     phone = data.phone.strip() if data.phone else None
@@ -348,6 +374,7 @@ async def create_user(session: AsyncSession, actor: User, data: UserIn) -> UserR
     if not role.pin_login and not data.password:
         raise AppError(422, "password_required", "People in this role log in with a password. Give them one.")
     await check_limit(session, actor.business_id, "users")
+    await _count_new_pin(session, actor)
     user = User(
         business_id=actor.business_id,
         username=username,
@@ -412,6 +439,7 @@ async def reset_two_step(session: AsyncSession, actor: User, user_id: uuid.UUID)
         raise AppError(403, "forbidden", "The owner's two-step login can only be reset by OpalPOS support.")
     if user.id == actor.id:
         raise AppError(403, "own_account", "Turn your own off in Your account.")
+    needs_password_login(session)
     if user.role_id:
         current = await session.get(BusinessRole, user.role_id)
         await _check_grant(session, actor, current.permissions if current else [])
@@ -436,6 +464,16 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
         raise AppError(403, "own_account", "You can't change your own role or turn off your own account.")
     if owner and ({"role_id", "admin_ids", "is_active"} & fields or data.branch_ids):
         raise AppError(403, "forbidden", "The owner has no role and can't be turned off.")
+    # "Forgot password" goes to the email, so it counts as the password.
+    new_email = "email" in fields and (data.email or "").lower() != (user.email or "")
+    if data.password or (new_email and not await is_pin_only(session, user)):
+        needs_password_login(session)
+    if data.pin:
+        # Else a cashier could try PINs until one is "taken", and use it.
+        if session.info.get(PIN_SESSION_KEY) and not await can(session, actor, "users.edit"):
+            raise AppError(403, "pin_by_manager", "Ask the owner or a manager to change your PIN.")
+        await _count_new_pin(session, actor)
+    old_pin = user.pin_hash
 
     await _check_unique(
         session,
@@ -459,6 +497,8 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
     if data.role_id is not None and data.role_id != user.role_id:
         role = await _role(session, actor, data.role_id)
         await _check_grant(session, actor, role.permissions)
+        if not role.pin_login:
+            needs_password_login(session)
         user.role_id = role.id
         user.role = Role.Cashier if role.pin_login else Role.Manager
         await _sign_out(session, user)
@@ -468,6 +508,8 @@ async def update_user(session: AsyncSession, actor: User, user_id: uuid.UUID, da
         user.pin_hash = None
     if data.pin:
         await _set_pin(session, user, data.pin)
+    if old_pin and user.pin_hash != old_pin:
+        await _end_pin_sessions(session, user, everything=user.id != actor.id)
     if role and role.pin_login and user.pin_hash is None:
         raise AppError(422, "pin_required", "People in this role log in with a PIN. Give them a 4-digit PIN.")
     if data.password:
@@ -562,10 +604,10 @@ async def pin_target(
 
 
 async def device_pin_target(session: AsyncSession, register: Register, pin: str) -> User:
-    """Who this PIN lets in on a register that was set up with an activation code."""
-    subject = f"register:{register.id}"
-    await throttle.attempt(session, throttle.PIN_DAY, subject)
-    await throttle.attempt(session, throttle.PIN, subject)
+    """Who this PIN lets in on a register that was set up with an activation code: anyone who works there.
+    The owner gets the counter only (permissions.OWNER_ON_REGISTER)."""
+    subject = pin_subject(register.id)
+    await count_register_pin(session, register, throttle.REGISTER_PIN_DAY, subject)
     person: User | None = await session.scalar(
         select(User).where(
             User.business_id == register.business_id,
@@ -573,8 +615,8 @@ async def device_pin_target(session: AsyncSession, register: Register, pin: str)
             User.is_active,
         )
     )
-    if person is None or person.role == Role.Owner or not await works_at(session, person, register.branch_id):
+    if person is None or not await works_at(session, person, register.branch_id):
         raise AppError(400, "invalid_pin", "Wrong PIN, or this person can't use this register.")
     await throttle.clear(session, throttle.PIN, subject)
-    await throttle.forgive(session, throttle.PIN_DAY, subject)
+    await throttle.forgive(session, throttle.REGISTER_PIN_DAY, subject)
     return person

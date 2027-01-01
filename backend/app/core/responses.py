@@ -19,7 +19,27 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import iter_route_contexts
 
+from app.core.api_fields import describe_fields
+from app.core.api_purposes import GROUPS, purpose_of
 from app.core.errors import error_body
+
+# The top of the Swagger page.
+INTRO = """Every JSON answer has the same four keys; the ones with nothing to say are null.
+
+- `success`: true or false.
+- `data`: what you asked for. null when there is nothing to give (log out, delete), or on an error.
+- `error`: null, or `{"code": ..., "message": ..., "details": [...]}`. Go by `code`; show `message`.
+- `meta`: null, or for a list with pages its total, page, page_size and pages.
+
+Files (CSV, zip, images) come as they are.
+
+**Cartons and more barcodes.** Stock, prices and sales are always in single units. An item's `packs` say how
+many of it a carton holds; a pack of 1 is just another barcode of the same item. When a scan finds an item by
+such a barcode, `GET /variants` fills in `pack`: add `pack.units` of the item instead of 1.
+
+**A field left out is not the same as null.** When changing something, "left out = as it is" means don't send
+the field at all.
+"""
 
 
 def is_page(content: object) -> bool:
@@ -130,11 +150,14 @@ def install_openapi(app: FastAPI) -> None:
     def openapi() -> dict[str, Any]:
         if app.openapi_schema:
             return app.openapi_schema
-        spec = get_openapi(title=app.title, version=app.version, description=__doc__, routes=app.routes)
+        spec = get_openapi(title=app.title, version=app.version, description=INTRO, routes=app.routes)
         schemas = spec["components"]["schemas"]
         files = _file_operations(app)
-        for path in spec["paths"].values():
-            for operation in path.values():
+        describe_fields(schemas)
+        spec["tags"] = [{"name": name, "description": text} for name, text in GROUPS.items()]
+        for address, path in spec["paths"].items():
+            for method, operation in path.items():
+                operation["summary"] = purpose_of(method, address) or operation["summary"]
                 answers = operation["responses"]
                 for status, answer in answers.items():
                     content = answer.get("content", {}).get("application/json")

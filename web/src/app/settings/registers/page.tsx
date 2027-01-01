@@ -9,11 +9,17 @@ import { SaveButton, TextInput } from "@/components/form-bits";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
 import { SettingsFrame } from "@/components/settings-frame";
-import { can, useShop } from "@/components/shop-shell";
+import { can, ownLogin, useShop } from "@/components/shop-shell";
 import { money } from "@/lib/catalog";
-import { dateTime, lockedFor, type Register } from "@/lib/registers";
+import {
+  dateTime,
+  lockedFor,
+  serialText,
+  type Register,
+} from "@/lib/registers";
 import type { Department } from "@/lib/staff";
 
+type CodeLock = { locked_until: string | null };
 type Place = { id: string; name: string; is_active: boolean };
 
 const BUTTON =
@@ -30,10 +36,18 @@ export default function RegistersPage() {
   const [code, setCode] = useState<Register | null>(null);
   const canView = can(me, "registers.view");
   const canEdit = can(me, "registers.edit");
+  const withPassword = Boolean(me && (ownLogin(me) || me.admin_view));
+  const canUnlock = can(me, "approvals.give") && withPassword;
+  /** Until when this internet connection can't type activation codes. */
+  const [codeLock, setCodeLock] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data } = await request<Register[]>("GET", "registers");
-    setRegisters(data ?? []);
+    const [list, lock] = await Promise.all([
+      request<Register[]>("GET", "registers"),
+      request<CodeLock>("GET", "registers/code-lock"),
+    ]);
+    setRegisters(list.data ?? []);
+    setCodeLock(lock.data?.locked_until ?? null);
   }, [request]);
 
   useEffect(() => {
@@ -43,11 +57,13 @@ export default function RegistersPage() {
       request<Register[]>("GET", "registers"),
       request<Place[]>("GET", "branches"),
       request<Department[]>("GET", "departments"),
-    ]).then(([list, placeList, deptList]) => {
+      request<CodeLock>("GET", "registers/code-lock"),
+    ]).then(([list, placeList, deptList, lock]) => {
       if (!active) return;
       setRegisters(list.data ?? []);
       setPlaces(placeList.data ?? []);
       setDepartments(deptList.data ?? []);
+      setCodeLock(lock.data?.locked_until ?? null);
     });
     return () => {
       active = false;
@@ -56,7 +72,7 @@ export default function RegistersPage() {
 
   async function act(
     register: Register,
-    path: "code" | "unpair",
+    path: "code" | "unpair" | "unlock-pins",
   ): Promise<void> {
     if (path === "unpair") {
       const ok = await feedback.confirm({
@@ -77,15 +93,17 @@ export default function RegistersPage() {
       return;
     }
     if (path === "code") setCode(data);
-    else feedback.toast(`${register.name} unpaired`);
+    else
+      feedback.toast(
+        `${register.name} ${path === "unpair" ? "unpaired" : "unlocked"}`,
+      );
     await load();
   }
 
-  /** Wrong PINs on it, and wrong codes typed on this internet connection, are forgotten. */
-  async function unlock(register: Register) {
-    const { error } = await request("POST", `registers/${register.id}/unlock`);
+  async function resetCodeLock() {
+    const { error } = await request("DELETE", "registers/code-lock");
     if (error) feedback.toast(error, "error");
-    else feedback.toast(`${register.name}: lock reset. You can try again now.`);
+    else feedback.toast("Lock reset. You can type a code again now.");
     await load();
   }
 
@@ -161,6 +179,29 @@ export default function RegistersPage() {
         <NoAccess what="the shop's registers" />
       ) : (
         <>
+          {lockedFor(codeLock) && (
+            <Card>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-amber-700">
+                    Too many wrong activation codes · {lockedFor(codeLock)} left
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Devices on this internet connection can&apos;t be activated
+                    until then.
+                  </p>
+                </div>
+                {canEdit && withPassword && (
+                  <button
+                    onClick={resetCodeLock}
+                    className={`${BUTTON} text-amber-700`}
+                  >
+                    Reset lock
+                  </button>
+                )}
+              </div>
+            </Card>
+          )}
           {!registers && (
             <Card>
               <div className="h-16 animate-pulse rounded-lg bg-slate-100" />
@@ -215,12 +256,16 @@ export default function RegistersPage() {
                               ? `${r.device_name ?? "Paired device"} · last seen ${dateTime(r.last_seen_at)}`
                               : "No device paired"}
                         </p>
-                        {r.is_active && lockedFor(r.locked_until) && (
-                          <p className="mt-0.5 text-xs font-semibold text-rose-600">
-                            {r.paired
-                              ? "Locked: too many wrong PINs"
-                              : "Locked: too many wrong activation codes"}{" "}
-                            · {lockedFor(r.locked_until)} left
+                        {r.device_serial && (
+                          <p className="mt-0.5 truncate text-xs text-muted">
+                            {r.paired ? "" : "Last device: "}
+                            {serialText(r)}
+                          </p>
+                        )}
+                        {r.pin_locked_until && (
+                          <p className="mt-0.5 text-xs font-semibold text-amber-700">
+                            Too many wrong PINs. Locked until{" "}
+                            {dateTime(r.pin_locked_until)}
                           </p>
                         )}
                         {r.drawer && (
@@ -244,6 +289,14 @@ export default function RegistersPage() {
                         />
                         {r.paired && r.is_active ? "Paired" : "Not paired"}
                       </span>
+                      {r.pin_locked_until && canUnlock && (
+                        <button
+                          onClick={() => act(r, "unlock-pins")}
+                          className={`${BUTTON} text-amber-700`}
+                        >
+                          Unlock
+                        </button>
+                      )}
                       {canEdit && (
                         <div className="flex flex-wrap gap-2">
                           {r.is_active && (
@@ -260,15 +313,6 @@ export default function RegistersPage() {
                               className={`${BUTTON} text-slate-600`}
                             >
                               Unpair
-                            </button>
-                          )}
-                          {r.is_active && (
-                            <button
-                              onClick={() => unlock(r)}
-                              title="Lets this device try again right away after too many wrong PINs or activation codes"
-                              className={`${BUTTON} ${lockedFor(r.locked_until) ? "text-rose-600" : "text-slate-600"}`}
-                            >
-                              Reset lock
                             </button>
                           )}
                           <button

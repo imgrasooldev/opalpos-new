@@ -1,5 +1,7 @@
 /** Transfers between locations, stock counts, suppliers and purchase orders (see backend inventory / purchasing). */
 
+import type { Pack } from "@/lib/catalog";
+
 export type ItemLine = {
   variant_id: string;
   product_name: string;
@@ -104,23 +106,38 @@ export type PurchaseOrder = {
     line_total: string;
     on_hand: string;
     supplier_code: string | null;
+    pack?: { name: string; units: number; cost: string } | null;
+    packs?: Pack[];
   })[];
+};
+
+/** An item to order, from how fast it sells at the location. */
+export type Forecast = ItemLine & {
+  on_hand: string;
+  on_order: string;
+  sold: string;
+  per_day: string;
+  /** How long what is on hand lasts; null = none sold lately. */
+  days_left: string | null;
+  low: boolean;
+  suggested: string;
+  unit_cost: string | null;
+  supplier_id: string | null;
+  supplier_code: string | null;
+  packs?: Pack[];
 };
 
 export type Suggestion = ItemLine & {
   on_hand: string;
-  reorder_point: string;
+  /** null: no low stock alert is set, the item only ran out. */
+  reorder_point: string | null;
   restock_to: string | null;
   suggested: string;
   unit_cost: string | null;
   on_order: string;
   supplier_id: string | null;
   supplier_code: string | null;
-};
-
-export type ReorderResult = {
-  orders: PurchaseOrder[];
-  without_supplier: number;
+  packs?: Pack[];
 };
 
 type Tone = "slate" | "amber" | "blue" | "green" | "rose";

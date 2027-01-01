@@ -5,7 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-Reason = Literal["received", "returned", "recount", "damaged", "theft", "lost", "expired"]
+# initial = what was there already when the item was added.
+Reason = Literal["initial", "received", "returned", "recount", "damaged", "theft", "lost", "expired"]
 # Also in the history: set when an item was added or imported.
 HistoryReason = Literal[
     "received",
@@ -29,10 +30,18 @@ HistoryReason = Literal[
 class AdjustLine(BaseModel):
     variant_id: uuid.UUID
     # Received / returned: how many came in. Damaged / theft / lost: how many went. Recount: the new count.
+    # Always in single units: 2 cartons of 10 = 20.
     quantity: Annotated[Decimal, Field(ge=0, le=10_000_000, max_digits=12, decimal_places=3)]
-    # Received only: the batch's expiry date (and code), so it shows on the Expiry page.
+    # Received only: the batch's expiry date, so it shows on the Expiry page.
     expires_on: date | None = None
+    # The batch's code, as printed on it.
     lot_code: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
+    # Initial / received only: what one cost. The item's purchase price becomes the average with
+    # what was there, as when a purchase order comes in. Needs products.edit.
+    # Up to 4 decimals: a carton's price shared over what is in it.
+    unit_cost: Annotated[Decimal, Field(ge=0, le=1_000_000, max_digits=14, decimal_places=4)] | None = None
+    # For this line alone; empty = the note for all of them.
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
 
 
 class AdjustIn(BaseModel):
@@ -136,6 +145,7 @@ TransferStatus = Literal["draft", "in_transit", "received", "cancelled"]
 
 class TransferLineIn(BaseModel):
     variant_id: uuid.UUID
+    # Always in single units: 2 cartons of 10 = 20.
     quantity: Qty
 
 
@@ -224,7 +234,7 @@ class CountIn(BaseModel):
 
 class CountLineIn(BaseModel):
     variant_id: uuid.UUID
-    counted: Qty | None  # None = not counted yet
+    counted: Qty | None  # in single units (2 cartons of 10 = 20); None = not counted yet
 
 
 class CountSave(BaseModel):

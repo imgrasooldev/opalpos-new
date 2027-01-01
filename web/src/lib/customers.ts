@@ -47,7 +47,14 @@ export type Customer = {
   created_at: string;
   updated_at: string;
 };
-export type Group = { id: string; name: string; members: number };
+export type Group = {
+  id: string;
+  name: string;
+  members: number;
+  /** Prices for everyone in the group. */
+  price_list_id: string | null;
+  price_list: string | null;
+};
 
 export const SOURCES: Record<string, string> = {
   manual: "Added by staff",

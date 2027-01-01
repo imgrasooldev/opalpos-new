@@ -326,7 +326,10 @@ function TransferView() {
                             l.variant_id === hit.variant_id
                               ? {
                                   ...l,
-                                  quantity: String(Number(l.quantity || 0) + 1),
+                                  quantity: String(
+                                    Number(l.quantity || 0) +
+                                      (hit.pack?.units ?? 1),
+                                  ),
                                 }
                               : l,
                           )
@@ -341,8 +344,8 @@ function TransferView() {
                               sku: hit.sku,
                               available: Number(hit.stock ?? 0),
                               decimals: hit.allow_decimal,
-                              quantity: "1",
-                              received: "1",
+                              quantity: String(hit.pack?.units ?? 1),
+                              received: String(hit.pack?.units ?? 1),
                               sent: "0",
                               got: null,
                             },
