@@ -17,6 +17,8 @@ from app.modules.inventory.schemas import (
     CountOut,
     CountPage,
     CountSave,
+    CountScan,
+    CountScanned,
     CountStatus,
     ExpiryPage,
     ExpiryStatus,
@@ -215,6 +217,16 @@ async def count_get(count_id: uuid.UUID, user: ViewStock, session: SessionDep) -
 async def count_save(count_id: uuid.UUID, data: CountSave, user: CountStock, session: SessionDep) -> CountOut:
     show_cost = await see_costs(session, user)
     return await counts.save(session, user, count_id, data, show_cost=show_cost)
+
+
+@router.post("/counts/{count_id}/scan", response_model=CountScanned)
+async def count_scan(
+    count_id: uuid.UUID, data: CountScan, user: CountStock, session: SessionDep
+) -> CountScanned:
+    """Count one item with a phone: a barcode adds 1 (a carton what it holds). Several people can scan
+    into one count at the same time. 404 `unknown_barcode`: send it again with `variant_id` to save it
+    on that item (needs `products.edit`)."""
+    return await counts.scan(session, user, count_id, data)
 
 
 @router.post("/counts/{count_id}/finish", response_model=CountOut)

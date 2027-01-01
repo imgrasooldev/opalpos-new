@@ -63,6 +63,17 @@ export type StockCount = {
   })[];
 };
 
+/** One scan into a count, and where the count stands. */
+export type CountScanned = ItemLine & {
+  counted: string;
+  added: string;
+  pack_name: string | null;
+  pack_units: number | null;
+  decimals: boolean;
+  items: number;
+  counted_items: number;
+};
+
 export type Supplier = {
   id: string;
   name: string;

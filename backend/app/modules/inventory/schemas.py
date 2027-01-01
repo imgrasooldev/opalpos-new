@@ -1,9 +1,9 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 # initial = what was there already when the item was added.
 Reason = Literal["initial", "received", "returned", "recount", "damaged", "theft", "lost", "expired"]
@@ -239,6 +239,35 @@ class CountLineIn(BaseModel):
 
 class CountSave(BaseModel):
     lines: list[CountLineIn] = Field(min_length=1, max_length=5000)
+
+
+class CountScan(BaseModel):
+    """One scan, or an item picked by hand. Both together: the code is saved as a barcode of that item."""
+
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)] | None = None
+    variant_id: uuid.UUID | None = None
+    # How many more. Scanning a carton's barcode counts what it holds, this many times.
+    quantity: Qty = Decimal(1)
+    # True: `quantity` is the item's whole count, in single units, not more of it.
+    replace: bool = False
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.code is None and self.variant_id is None:
+            raise ValueError("Send a barcode or an item.")
+        return self
+
+
+class CountScanned(ItemLine):
+    """The item that was scanned and where the count stands now."""
+
+    counted: Decimal
+    added: Decimal  # single units this scan added; below 0 when a count was typed lower
+    pack_name: str | None  # the carton that was scanned
+    pack_units: int | None
+    decimals: bool
+    items: int
+    counted_items: int
 
 
 class CountFinish(BaseModel):
