@@ -17,10 +17,10 @@ const POINTS = THREADS * ROW;
 
 /** The thinnest a thread can be, and the most one thread can cover. */
 const THIN = 2.4;
-const MOST = 0.138;
+const MOST = 0.12;
 
 /** Where the smoke stands, 0 to 1 from the left. */
-const CENTER = 0.56;
+const CENTER = 0.47;
 /** Slower than real time: it should not pull the eye from the form. */
 const SPEED = 0.55;
 /** The moment it starts at, when the smoke has a good shape. */
@@ -32,9 +32,9 @@ const FRAMES_TO_JUDGE = 15;
 
 /** Red, green, blue and strength of each sheet. */
 const TONES = [
-  [0x42, 0xb9, 0xcb, 0.27],
-  [0x8f, 0xa3, 0xb8, 0.325],
-  [0xc9, 0xd6, 0xe4, 0.27],
+  [0x14, 0x8c, 0xa0, 0.26],
+  [0x7c, 0x8a, 0xa0, 0.26],
+  [0x5a, 0x6b, 0x7e, 0.165],
 ] as const;
 
 /** Turns up the sheet, turns across it, how fast it rises, how far it bends, and how much it curls. */
@@ -226,8 +226,8 @@ function startSmoke(canvas: HTMLCanvasElement): (() => void) | null {
     gl.clear(gl.COLOR_BUFFER_BIT);
     // As wide as in a panel that is a little taller than wide, whatever the screen.
     const wide = Math.min(
-      1.6,
-      Math.max(0.8, (1.32 * canvas.height) / canvas.width),
+      1.8,
+      Math.max(0.8, (1.49 * canvas.height) / canvas.width),
     );
     TONES.forEach(([red, green, blue], k) => {
       gl.bufferData(
@@ -301,7 +301,7 @@ function startSmoke(canvas: HTMLCanvasElement): (() => void) | null {
   };
 }
 
-/** Soft smoke that slowly rises, for a dark panel. It stands still for people who want less motion. */
+/** Soft smoke that slowly rises, for a light panel. It stands still for people who want less motion. */
 export function Smoke({ className = "" }: { className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {

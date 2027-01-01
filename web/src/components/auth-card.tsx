@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import { Logo } from "@/components/logo";
 import { Smoke } from "@/components/smoke";
 
 /**
- * Login / sign-up layout: a plain form side; on large screens a dark panel with slow smoke sits on the
- * right. `tab` adds the link to the other page: sign up, or log in.
+ * Login / sign-up layout: a plain form side; on large screens a light panel with slow smoke sits on the
+ * right. `tab` adds the link to the other page: sign up, or log in. With `shop` the panel greets the people
+ * of that shop; without it, it says what OpalPOS is. Empty: not known yet.
  */
 export function AuthCard({
   title,
@@ -17,6 +18,7 @@ export function AuthCard({
   children,
   footer,
   tab,
+  shop,
 }: {
   title: string;
   subtitle: string;
@@ -32,9 +34,10 @@ export function AuthCard({
       | "/admin/forgot-password";
   };
   tab?: "login" | "register";
+  shop?: string;
 }) {
   return (
-    <main className="flex min-h-screen flex-1 bg-white">
+    <main className="theme-light flex min-h-screen flex-1 bg-white">
       <div className="relative flex w-full flex-col [--field:var(--card)] px-6 py-7 sm:px-12 lg:w-[46%] lg:px-16 xl:px-20">
         <Logo />
 
@@ -77,27 +80,89 @@ export function AuthCard({
         </p>
       </div>
 
-      <Pitch />
+      <Panel shop={shop} />
     </main>
   );
 }
 
-/** Right side on large screens: a dark panel with slow smoke and one line about the product. */
-function Pitch() {
+/** Right side on large screens: soft smoke on a light panel, with the shop's name or what OpalPOS is. */
+function Panel({ shop }: { shop?: string }) {
   return (
     <div className="hidden flex-1 p-4 lg:block">
-      <div className="theme-dark relative h-full overflow-hidden rounded-[2rem] bg-gradient-to-br from-[#181b21] to-[#101216]">
+      <div className="relative h-full overflow-hidden rounded-[2rem] bg-[linear-gradient(165deg,#f4f1ea,#dfeaee)] text-[#1b2a33]">
         <Smoke className="absolute inset-0 h-full w-full" />
-        <div className="absolute bottom-12 left-12 right-12">
-          <p className="max-w-xs text-3xl font-medium leading-snug tracking-tight text-navy">
-            Point of sale for smoke &amp; vape shops
-          </p>
-          <p className="mt-3 text-[15px] text-muted">
-            Sales, stock and every location in one place.
-          </p>
-        </div>
+        {shop === undefined ? (
+          <div className="absolute bottom-12 left-12 right-12">
+            <p className="max-w-xs text-3xl font-medium leading-snug tracking-tight">
+              Point of sale for smoke &amp; vape shops
+            </p>
+            <p className="mt-3 text-[15px] text-[#55646f]">
+              Sales, stock and every location in one place.
+            </p>
+          </div>
+        ) : (
+          shop && <Welcome shop={shop} />
+        )}
       </div>
     </div>
+  );
+}
+
+const MINUTE = 60_000;
+
+/** The current minute, kept up to date. */
+function useMinute() {
+  return useSyncExternalStore(
+    (changed) => {
+      const timer = setInterval(changed, 1000);
+      return () => clearInterval(timer);
+    },
+    () => Math.floor(Date.now() / MINUTE),
+    () => 0,
+  );
+}
+
+function greeting(hour: number) {
+  if (hour >= 4 && hour < 12) return "Good morning";
+  return hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+/** The shop's name in large letters, with a greeting, the day and the time. */
+function Welcome({ shop }: { shop: string }) {
+  const now = new Date(useMinute() * MINUTE);
+  // A long name gets smaller letters, so it stays within three lines.
+  const size =
+    shop.length > 40
+      ? "text-4xl"
+      : shop.length > 24
+        ? "text-5xl"
+        : "text-5xl xl:text-[68px]";
+  return (
+    <>
+      <div className="absolute inset-x-10 top-1/2 -translate-y-[54%] text-center">
+        <p className="text-[19px] text-[#55646f]">{greeting(now.getHours())}</p>
+        <p
+          className={`mx-auto mt-3 line-clamp-3 max-w-lg text-balance break-words pb-2 font-medium leading-[1.1] tracking-[-0.03em] xl:leading-[1.1] ${size}`}
+        >
+          {shop}
+        </p>
+      </div>
+      <div className="absolute inset-x-12 bottom-11 flex justify-between gap-6 text-base text-[#55646f]">
+        <span>
+          {now.toLocaleDateString("en-US", {
+            weekday: "long",
+            month: "long",
+            day: "numeric",
+          })}
+        </span>
+        <span>
+          {now.toLocaleTimeString("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </span>
+      </div>
+    </>
   );
 }
 

@@ -145,15 +145,24 @@ function LoginView() {
     );
   }
 
+  // Empty while it is looked up; undefined at the main address, which belongs to no shop.
+  const shop = store === undefined ? "" : store?.name;
+
   if (device === undefined) {
     // One quick check, so a register doesn't flash the password form before its PIN screen.
-    return <main className="min-h-screen flex-1 bg-white" aria-busy="true" />;
+    return (
+      <main
+        className="theme-light min-h-screen flex-1 bg-white"
+        aria-busy="true"
+      />
+    );
   }
 
   if (device && !withPassword && !justReset) {
     return (
       <AuthCard
         title={device.shop_name}
+        shop={device.shop_name}
         subtitle={`${device.register_name}${device.register_name.includes(device.branch_name) ? "" : ` · ${device.branch_name}`}. Type your 4-digit PIN.`}
       >
         <PinKeys
@@ -175,6 +184,7 @@ function LoginView() {
     return (
       <AuthCard
         title="Two-step login"
+        shop={shop}
         subtitle="Enter the 6-digit code from your authenticator app."
       >
         <form onSubmit={onCode} className="space-y-5">
@@ -215,6 +225,7 @@ function LoginView() {
           : "Log in with your username, email or phone number."
       }
       tab={store === null ? "login" : undefined}
+      shop={shop}
     >
       <form onSubmit={onSubmit} className="space-y-5">
         {justReset && !error && (
@@ -230,7 +241,6 @@ function LoginView() {
           maxLength={255}
           required
           autoComplete="username"
-          icon="user"
           placeholder="e.g. cloud.nine"
         />
         <Field
@@ -240,7 +250,6 @@ function LoginView() {
           type="password"
           required
           autoComplete="current-password"
-          icon="lock"
           placeholder="Your password"
         />
         <div className="-mt-2 text-right">
