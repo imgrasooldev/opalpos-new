@@ -115,6 +115,7 @@ Every JSON answer has the same four keys (`app/core/responses.py`, `app/core/err
 | PUT | `/api/v1/variants/{id}/availability` | Can it be sold now (`products.edit`) |
 | GET | `/api/v1/products` | Items, 50 a page: search (name, SKU, barcode), category, brand, location, low / out of stock, no price, no barcode, archived, sort (also by what sold) |
 | GET | `/api/v1/products/counts` | How many are low, sold out, without a price or without a barcode (same filters as the list) |
+| GET | `/api/v1/reports/losses?from=&to=` | Damaged, stolen, lost and expired stock with its cost: per reason, item, category, location, person and day; count differences apart (`reports.view`) |
 | GET | `/api/v1/products/sales?ids=` | Units sold in the last 30 days: total, per day and per variant (`reports.view`) |
 | POST | `/api/v1/products` | Add an item with its variants (`products.add`) |
 | GET, PUT, DELETE | `/api/v1/products/{id}` | One item; PUT sends the whole item (`products.edit`) |
@@ -428,6 +429,8 @@ Clover. Everything needs `settings.edit` to change (locations: `branches.add` / 
 - **Returns to suppliers** (`purchasing/returns.py`, migration 0060, no page yet): draft, sent, credited, or cancelled. With an
   `order_id`, no more goes back than was received on it, at that order's prices. Credit is a list of changes
   (`supplier_credits`), its sum is the balance; it never goes below zero. An item's average cost doesn't change.
+- **Loss report** (`GET /reports/losses`, `reports/losses.py`, no page yet): reads the reasons in `stock_movements`. Since migration
+  0061 a loss keeps what the item cost at that time (`unit_cost`); older ones use today's cost.
 - **Slow stock** (`GET /inventory/slow`, `inventory/slow.py`, no page yet): in stock, and neither sold nor come in (or back in
   after being out) for `days`. For the whole shop, a transfer between its own locations is not stock coming in.
 - **Counting with a phone** (`/inventory/counts/{id}/scan`): the camera is read in the browser by `zxing-wasm`, served from

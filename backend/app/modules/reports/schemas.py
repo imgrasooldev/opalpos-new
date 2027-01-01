@@ -1,8 +1,10 @@
-"""The sales report: what was sold, paid and earned between two days, the way Square / Lightspeed lay it out."""
+"""The sales report: what was sold, paid and earned between two days, the way Square / Lightspeed lay it out.
+And the loss report: stock that was damaged, stolen, lost or expired."""
 
 import uuid
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -135,3 +137,70 @@ class SalesReport(BaseModel):
     items: list[ItemRow]
     staff: list[GroupRow]
     locations: list[GroupRow]
+
+
+LossReason = Literal["damaged", "theft", "lost", "expired"]
+
+
+class LossSum(BaseModel):
+    times: int = 0  # how often it was written down
+    units: Decimal = Decimal(0)
+    # What the shop paid for it, as it was at that time. Null for people who can't see costs.
+    cost: Decimal | None = None
+    # What it would have sold for, at today's prices.
+    retail: Decimal = Decimal(0)
+    # Units with no cost saved: their money is missing in `cost`.
+    units_without_cost: Decimal | None = None
+
+
+class LossReasonRow(LossSum):
+    reason: LossReason
+
+
+class LossGroup(LossSum):
+    """One category, location or person."""
+
+    id: uuid.UUID | None = None
+    name: str
+
+
+class LossItem(LossSum):
+    variant_id: uuid.UUID
+    name: str
+    sku: str | None = None
+    category: str
+    # Units per reason, only the reasons it has.
+    reasons: dict[LossReason, Decimal]
+
+
+class LossPoint(BaseModel):
+    start: date
+    label: str
+    units: Decimal = Decimal(0)
+    cost: Decimal | None = None
+    retail: Decimal = Decimal(0)
+
+
+class CountDifferences(BaseModel):
+    """Counting found less or more than the system had. Nobody knows why, so it isn't in the losses."""
+
+    missing: LossSum
+    found: LossSum
+
+
+class LossReport(BaseModel):
+    start: date
+    end: date
+    unit: Unit
+    timezone: str
+    branch_id: uuid.UUID | None = None
+    show_cost: bool
+    current: LossSum
+    previous: LossSum  # as many days, just before
+    reasons: list[LossReasonRow]  # always all four
+    counts: CountDifferences
+    points: list[LossPoint]
+    categories: list[LossGroup]
+    locations: list[LossGroup]
+    staff: list[LossGroup]  # who wrote it down, not who did it
+    items: list[LossItem]

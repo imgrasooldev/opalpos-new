@@ -46,6 +46,8 @@ class StockMovement(IdMixin, TimestampMixin, AdminTempMixin, Base):
     # initial | received | returned | recount | damaged | theft | lost | import
     # | transfer_out | transfer_in | count | purchase
     reason: Mapped[str] = mapped_column(String(20))
+    # What one cost at that time, for stock that was lost or counted different (the loss report).
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     note: Mapped[str | None] = mapped_column(String(255))
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
 

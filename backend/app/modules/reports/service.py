@@ -184,6 +184,22 @@ async def _modifiers(
     return found
 
 
+async def may_see(
+    session: AsyncSession, user: User, branch_id: uuid.UUID | None
+) -> tuple[bool, list[uuid.UUID]]:
+    """Whether costs show, and the locations to report on (empty = all of them)."""
+    if not await can(session, user, "reports.view"):
+        raise AppError(403, "forbidden", "You don't have permission to see reports.")
+    show_cost = await can(session, user, "products.edit") or await can(session, user, "inventory.costs")
+    # Locations this person may see; one location when asked for.
+    mine = list(await branch_ids_of(session, user))
+    if branch_id is None:
+        return show_cost, mine
+    if mine and branch_id not in mine:
+        raise AppError(403, "forbidden", "You don't work at this location.")
+    return show_cost, [branch_id]
+
+
 async def sales_report(
     session: AsyncSession,
     user: User,
@@ -192,23 +208,13 @@ async def sales_report(
     branch_id: uuid.UUID | None,
     now: datetime | None = None,
 ) -> SalesReport:
-    if not await can(session, user, "reports.view"):
-        raise AppError(403, "forbidden", "You don't have permission to see reports.")
-    show_cost = await can(session, user, "products.edit") or await can(session, user, "inventory.costs")
+    show_cost, branches = await may_see(session, user, branch_id)
     business = await session.get(Business, user.business_id)
     tz_name = business.timezone if business else "UTC"
     tz = zone(tz_name)
     now = now or datetime.now(UTC)
     period = make_period(start, end, now.astimezone(tz).date())
 
-    # Locations this person may see; one location when asked for.
-    mine = list(await branch_ids_of(session, user))
-    if branch_id:
-        if mine and branch_id not in mine:
-            raise AppError(403, "forbidden", "You don't work at this location.")
-        branches = [branch_id]
-    else:
-        branches = mine
     low = datetime.combine(period.prev_start, datetime.min.time(), tzinfo=tz).astimezone(UTC)
     high = datetime.combine(period.end + timedelta(days=1), datetime.min.time(), tzinfo=tz).astimezone(UTC)
     where = [Sale.business_id == user.business_id, Sale.created_at >= low, Sale.created_at < high]

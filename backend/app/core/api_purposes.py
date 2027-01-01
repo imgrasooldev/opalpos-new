@@ -26,7 +26,7 @@ GROUPS = {
     "sales": "Selling at the register: price the cart, take the money, hold, return.",
     "offline": "What a register keeps on the device, to sell while the internet is down.",
     "offers": "Automatic discounts and deals.",
-    "reports": "Sales figures for the shop.",
+    "reports": "Sales and losses of the shop.",
     "card machines": "Card payments on the machine next to the register.",
     "add-ons": "Extra paid features a shop can turn on.",
     "reward points": "Points customers earn and use.",
@@ -373,6 +373,7 @@ POST /offers | Add an offer
 PATCH /offers/{offer_id} | Change an offer, or turn it on or off
 DELETE /offers/{offer_id} | Delete an offer
 GET /reports/sales | The sales report for the days you choose
+GET /reports/losses | Stock that was damaged, stolen, lost or expired, and the money it cost
 GET /card-terminals | List the shop's card machines
 POST /card-terminals | Add a card machine
 PUT /card-terminals/{terminal_id} | Change a card machine

@@ -30,7 +30,8 @@ from app.modules.inventory.schemas import (
 
 CENT = Decimal("0.01")
 ADDS = {"initial", "received", "returned"}
-REMOVES = {"damaged", "theft", "lost", "expired"}
+LOSSES = ("damaged", "theft", "lost", "expired")
+COUNTS = ("count", "recount")
 
 
 def variant_name(option_values: list[str]) -> str:
@@ -87,6 +88,10 @@ async def change_stock(
             left -= amount
         if before < 0:
             await trim_to(session, branch_id=branch_id, variant_id=variant_id, on_hand=after)
+    unit_cost = None
+    if delta and reason in (*LOSSES, *COUNTS):
+        variant = await session.get(Variant, variant_id)
+        unit_cost = variant.cost if variant else None
     movement = StockMovement(
         business_id=business_id,
         variant_id=variant_id,
@@ -94,6 +99,7 @@ async def change_stock(
         change=after - before,
         quantity_after=after,
         reason=reason,
+        unit_cost=unit_cost,
         note=note,
         user_id=user_id,
     )
