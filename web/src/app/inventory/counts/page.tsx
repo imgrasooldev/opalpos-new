@@ -289,7 +289,9 @@ function NewCount({
       setError(problem ?? "Something went wrong.");
       return;
     }
-    router.push(`/inventory/counts/${data.id}`);
+    // On a phone the camera is what you came for.
+    const phone = window.matchMedia("(pointer: coarse)").matches;
+    router.push(`/inventory/counts/${data.id}${phone ? "/scan" : ""}`);
   }
 
   return createPortal(

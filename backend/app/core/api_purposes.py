@@ -269,6 +269,7 @@ GET /inventory/counts | List the stock counts
 POST /inventory/counts | Start counting the shelves
 GET /inventory/counts/{count_id} | Open one stock count with its items
 PUT /inventory/counts/{count_id}/lines | Save the numbers counted so far
+POST /inventory/counts/{count_id}/scan | Count one item by its barcode: adds 1, or what a carton holds
 POST /inventory/counts/{count_id}/finish | Finish the count: the stock becomes what was counted
 POST /inventory/counts/{count_id}/cancel | Cancel a stock count: the stock stays as it was
 GET /inventory/alerts | List items that are low, out of stock or expiring

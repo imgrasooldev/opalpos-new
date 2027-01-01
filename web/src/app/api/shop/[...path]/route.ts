@@ -39,7 +39,7 @@ const ALLOWED = [
   /^inventory\/lots\/[0-9a-f-]{36}(\/write-off)?$/,
   /^inventory\/(transfers|counts)\/[0-9a-f-]{36}$/,
   /^inventory\/transfers\/[0-9a-f-]{36}\/(send|receive|cancel)$/,
-  /^inventory\/counts\/[0-9a-f-]{36}\/(lines|finish|cancel)$/,
+  /^inventory\/counts\/[0-9a-f-]{36}\/(lines|scan|finish|cancel)$/,
   /^suppliers$/,
   /^suppliers\/[0-9a-f-]{36}$/,
   /^purchase-orders$/,

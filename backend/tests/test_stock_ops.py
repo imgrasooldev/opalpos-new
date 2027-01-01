@@ -6,6 +6,7 @@ from typing import Any
 from httpx import AsyncClient
 
 from app.modules.auth.models import Role
+from app.modules.catalog.barcodes import same
 from tests.test_auth import register
 from tests.test_business import add_user
 from tests.test_registers import _call
@@ -338,3 +339,74 @@ async def test_suppliers_and_purchase_orders(client: AsyncClient) -> None:
     await _call(client, "GET", cashier, "purchase-orders", None, 403)
     manager = await add_user(client, owner, Role.Manager)
     assert (await _call(client, "GET", manager, "purchase-orders"))["total"] == 1
+
+
+def test_one_barcode_written_in_several_ways() -> None:
+    assert set(same("012345678905")) == {"012345678905", "0012345678905"}
+    # A small barcode and the long one it stands for.
+    small = {"04252614", "042100005264", "0042100005264"}
+    assert set(same("04252614")) == set(same("042100005264")) == set(same("0042100005264")) == small
+    for short in ("01234531", "01234543", "01234558"):
+        long = next(c for c in same(short) if len(c) == 12)
+        assert short in same(long)
+    assert same("96385074") == ["96385074"]  # an EAN-8 is something else
+    assert same("Sku-12") == ["sku-12"]
+
+
+async def test_count_by_scanning(client: AsyncClient) -> None:
+    owner = await register(client)
+    made = await _call(
+        client,
+        "POST",
+        owner,
+        "products",
+        {
+            "name": "Geek Bar",
+            "option_names": ["Flavor"],
+            "variants": [
+                {
+                    "option_values": ["Mint"],
+                    "price": "20",
+                    "barcode": "012345678905",
+                    "packs": [{"name": "Carton", "units": 10, "barcode": "CTN-1"}],
+                },
+                {"option_values": ["Mango"], "price": "20"},
+            ],
+        },
+        201,
+    )
+    mint, mango = (v["id"] for v in made["variants"])
+    main = (await _call(client, "GET", owner, "branches"))[0]
+    count = await _call(client, "POST", owner, "inventory/counts", {"branch_id": main["id"]}, 201)
+    url = f"inventory/counts/{count['id']}/scan"
+
+    async def scan(body: dict[str, Any], code: int = 200, who: Any = owner) -> Any:
+        return await _call(client, "POST", who, url, body, code)
+
+    one = await scan({"code": "012345678905"})
+    assert (one["variant_id"], Decimal(one["counted"]), one["pack_name"]) == (mint, 1, None)
+    # A phone may read the same barcode with a 0 in front.
+    assert Decimal((await scan({"code": "0012345678905"}))["counted"]) == 2
+    carton = await scan({"code": "ctn-1", "quantity": "2"})
+    assert (Decimal(carton["counted"]), Decimal(carton["added"]), carton["pack_units"]) == (22, 20, 10)
+    fixed = await scan({"variant_id": mint, "quantity": "7", "replace": True})
+    assert (Decimal(fixed["counted"]), Decimal(fixed["added"])) == (7, -15)
+
+    # Nobody has it: 404, then it is saved on the item picked.
+    assert (await scan({"code": "999"}, 404))["error"]["code"] == "unknown_barcode"
+    helper = await add_user(client, owner, Role.Cashier)
+    await scan({"code": "999", "variant_id": mango}, 403, helper)
+    learned = await scan({"code": "999", "variant_id": mango})
+    assert (learned["barcode"], learned["items"], learned["counted_items"]) == ("999", 2, 2)
+    await scan({"code": "888", "variant_id": mango})
+    assert Decimal((await scan({"code": "888"}))["counted"]) == 3
+    product = await _call(client, "GET", owner, f"products/{made['id']}")
+    saved = next(v for v in product["variants"] if v["id"] == mango)
+    assert (saved["barcode"], [p["barcode"] for p in saved["packs"]]) == ("999", ["888"])
+    assert (await scan({"code": "999", "variant_id": mint}, 409))["error"]["code"] == "barcode_taken"
+
+    await scan({}, 422)
+    await scan({"variant_id": mint, "quantity": "1.5"}, 422)
+    done = await _call(client, "POST", owner, f"inventory/counts/{count['id']}/finish", {})
+    assert {x["variant_id"]: Decimal(x["counted"]) for x in done["lines"]} == {mint: 7, mango: 3}
+    await scan({"code": "999"}, 409)

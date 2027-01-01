@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { Card } from "@/components/app-shell";
@@ -13,6 +13,7 @@ import {
 } from "@/components/data-table";
 import { useFeedback } from "@/components/feedback";
 import { Toggle } from "@/components/form-bits";
+import { Icon } from "@/components/icons";
 import { VariantPicker } from "@/components/item-bits";
 import { NoAccess } from "@/components/no-access";
 import { can, ShopShell, useShop } from "@/components/shop-shell";
@@ -57,6 +58,7 @@ function CountView() {
   const shop = useShop();
   const { me, request } = shop;
   const feedback = useFeedback();
+  const router = useRouter();
   const [count, setCount] = useState<StockCount | null>(null);
   const [typed, setTyped] = useState<Typed>({});
   const [saved, setSaved] = useState<Typed>({});
@@ -177,8 +179,8 @@ function CountView() {
     }
     const keep = typed;
     setCount(data);
-    setSaved((s) => ({ ...s, [variantId]: "1" }));
-    setTyped({ ...keep, [variantId]: "1" });
+    setSaved((s) => ({ ...s, [variantId]: String(add) }));
+    setTyped({ ...keep, [variantId]: String(add) });
     feedback.toast(`${label} added`);
   }
 
@@ -200,9 +202,27 @@ function CountView() {
       subtitle={count ? count.branch_name : undefined}
       breadcrumb={["Inventory", "Stock counts", count?.number ?? "…"]}
       actions={
-        <Link href="/inventory/counts" className={SECONDARY}>
-          All counts
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/inventory/counts" className={SECONDARY}>
+            All counts
+          </Link>
+          {open && (
+            <Link
+              href={`/inventory/counts/${id}/scan`}
+              onClick={async (event) => {
+                if (!changed.length) return;
+                // What was typed here goes along.
+                event.preventDefault();
+                if (await save(true))
+                  router.push(`/inventory/counts/${id}/scan`);
+              }}
+              className={PRIMARY}
+            >
+              <Icon name="camera" className="h-4 w-4" />
+              Count with camera
+            </Link>
+          )}
+        </div>
       }
     >
       {me && !canView ? (

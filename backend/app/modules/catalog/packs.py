@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.catalog.models import Variant, VariantPack
 from app.modules.catalog.schemas import PackIn, PackOut
 
+MOST = 30  # per variant
+
 
 def _out(row: VariantPack) -> PackOut:
     return PackOut(name=row.name, units=row.units, barcode=row.barcode)
