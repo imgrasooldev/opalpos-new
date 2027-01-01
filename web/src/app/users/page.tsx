@@ -201,7 +201,7 @@ export default function UsersPage() {
       active="/users"
       title="Users"
       subtitle="Everyone who works in your shop, their role and how they log in."
-      breadcrumb={["Home", "User management", "Users"]}
+      breadcrumb={["Home", "Team", "Users"]}
       actions={
         canAdd && (
           <button

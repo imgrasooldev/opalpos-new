@@ -101,7 +101,11 @@ export function RowMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
-        className="inline-flex h-8 items-center gap-1 rounded-lg bg-white px-2.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
+        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold ring-1 ${
+          open
+            ? "bg-active/60 text-on-active ring-accent"
+            : "bg-white text-navy ring-slate-200 hover:bg-slate-50"
+        }`}
       >
         Actions
         <Icon name="chevronDown" className="h-3.5 w-3.5" />

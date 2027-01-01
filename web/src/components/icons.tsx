@@ -101,6 +101,29 @@ const paths: Record<string, ReactNode> = {
     <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z" />
   ),
   bolt: <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />,
+  warehouse: <path d="M3 21V9l9-5 9 5v12M7 21v-8h10v8M7 17h10" />,
+  truck: (
+    <>
+      <path d="M2 6h12v11H2zM14 10h4l4 4v3h-8z" />
+      <circle cx="6.5" cy="18" r="2" />
+      <circle cx="17.5" cy="18" r="2" />
+    </>
+  ),
+  monitor: <path d="M4 4h16v10H4zM12 14v6M7 20h10" />,
+  bars: <path d="M4 4v16h16M8.5 16v-4M12.5 16V8M16.5 16v-6" />,
+  pin: (
+    <>
+      <path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z" />
+      <circle cx="12" cy="10" r="2.2" />
+    </>
+  ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17v.1" />
+    </>
+  ),
+  sliders: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 9.500v-5M8 19.500v-5" />,
   plus: <path d="M12 5v14M5 12h14" />,
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
   arrowRight: <path d="M5 12h14M13 6l6 6-6 6" />,

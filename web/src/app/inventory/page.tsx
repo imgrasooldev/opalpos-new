@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { AdjustStockDialog, type AdjustLine } from "@/components/adjust-stock";
-import { Card } from "@/components/app-shell";
 import {
   allShopRows,
   exportOf,
@@ -15,6 +14,7 @@ import {
 import { useFeedback } from "@/components/feedback";
 import { Icon } from "@/components/icons";
 import { NoAccess } from "@/components/no-access";
+import { RowMenu, type RowAction } from "@/components/row-menu";
 import { TextInput } from "@/components/form-bits";
 import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
 import {
@@ -29,6 +29,8 @@ import {
   type StockSummary,
 } from "@/lib/catalog";
 import { num, type ExportColumn } from "@/lib/export";
+
+const PANEL = "overflow-hidden rounded-2xl ring-1 ring-slate-100";
 
 const FILTER =
   "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-navy outline-none focus:border-accent focus:ring-4 focus:ring-accent/10";
@@ -152,7 +154,7 @@ export default function StockPage() {
     ["On hand", (r) => num(r.on_hand)],
     ["Unit", (r) => r.unit],
     ["Incoming", (r) => num(r.incoming)],
-    ["Low at", (r) => num(r.reorder_point)],
+    ["Alert at", (r) => num(r.reorder_point)],
     ["Price", (r) => num(r.price)],
     ...(branch
       ? ([["Shelf", (r) => r.bin_location]] as ExportColumn<StockRow>[])
@@ -176,18 +178,47 @@ export default function StockPage() {
     };
   }
 
+  function actionsFor(row: StockRow): RowAction[] {
+    return [
+      ...(canAdjust
+        ? [
+            {
+              label: "Adjust stock",
+              icon: "plus" as const,
+              onPick: () => setAdjusting([lineFor(row)]),
+            },
+          ]
+        : []),
+      // Levels belong to one location: pick it in the filter first.
+      ...(canLevels && branch
+        ? [
+            {
+              label: "Alert levels",
+              icon: "sliders" as const,
+              onPick: () => setLevels(row),
+            },
+          ]
+        : []),
+      {
+        label: "History",
+        icon: "history",
+        href: `/inventory/history?variant_id=${row.variant_id}`,
+      },
+    ];
+  }
+
   return (
     <ShopShell
       shop={shop}
       active="/inventory"
       title="Stock"
-      subtitle="What you have on hand, what's running low and what it's worth."
+      subtitle="What you have on hand, what is running low and what it is worth."
       breadcrumb={["Inventory", "Stock"]}
       actions={
         canAdjust && (
           <button
             onClick={() => setAdjusting([])}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white shadow-lg shadow-accent/30 hover:bg-accent/90"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-white hover:bg-accent/90"
           >
             <Icon name="plus" className="h-4 w-4" />
             Adjust stock
@@ -198,8 +229,9 @@ export default function StockPage() {
       {me && !canView ? (
         <NoAccess what="stock" />
       ) : (
-        <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="space-y-5">
+          {/* The gaps show the line color: one card, split by thin lines. */}
+          <div className={`${PANEL} grid grid-cols-2 gap-px bg-slate-100 xl:grid-cols-4`}>
             <Tile
               label="Items tracked"
               value={summary ? summary.tracked.toLocaleString("en-US") : "…"}
@@ -208,7 +240,7 @@ export default function StockPage() {
             <Tile
               label="Low stock"
               value={summary ? String(summary.low_stock) : "…"}
-              hint="At or below their alert"
+              title="At or below their alert"
               tone={summary && summary.low_stock > 0 ? "amber" : undefined}
               onClick={() => {
                 setStatus("low");
@@ -218,7 +250,7 @@ export default function StockPage() {
             <Tile
               label="Out of stock"
               value={summary ? String(summary.out_of_stock) : "…"}
-              hint="Zero or less"
+              title="Zero or less"
               tone={summary && summary.out_of_stock > 0 ? "rose" : undefined}
               onClick={() => {
                 setStatus("out");
@@ -226,7 +258,7 @@ export default function StockPage() {
               }}
             />
             <Tile
-              label={showCost ? "Stock value (cost)" : "Stock value (retail)"}
+              label={showCost ? "Stock value at cost" : "Stock value at retail"}
               value={
                 summary
                   ? money(
@@ -242,8 +274,8 @@ export default function StockPage() {
             />
           </div>
 
-          <Card flush>
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-6 py-4">
+          <section className={`${PANEL} bg-white [--field:var(--card)]`}>
+            <div className="flex flex-wrap items-center gap-3 px-5 py-4">
               <label className="relative min-w-[220px] flex-1">
                 <Icon
                   name="search"
@@ -309,11 +341,13 @@ export default function StockPage() {
               </select>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-sm">
-                <thead className="border-b border-slate-100 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-muted">
+              <table className="w-full min-w-[980px] text-left text-sm">
+                <thead className="border-b border-slate-100 text-xs text-slate-400 [&_th]:font-medium">
                   <tr>
                     <th className="px-6 py-3">Item</th>
+                    <th className="px-4 py-3">Actions</th>
                     <th className="px-4 py-3">Category</th>
+                    <th className="px-4 py-3">Status</th>
                     {perLocation &&
                       locations.map((l) => (
                         <th key={l.id} className="px-4 py-3 text-right">
@@ -329,13 +363,12 @@ export default function StockPage() {
                     >
                       Incoming
                     </th>
-                    <th className="px-4 py-3 text-right">Low at</th>
+                    <th className="px-4 py-3 text-right">Alert at</th>
                     {branch && <th className="px-4 py-3">Shelf</th>}
                     {showCost && <th className="px-4 py-3 text-right">Cost</th>}
                     {showCost && (
                       <th className="px-4 py-3 text-right">Value</th>
                     )}
-                    <th className="px-6 py-3 text-right" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -381,8 +414,17 @@ export default function StockPage() {
                               .join(" · ")}
                           </p>
                         </td>
-                        <td className="px-4 py-3 text-muted">
-                          {row.category ?? "—"}
+                        <td className="px-4 py-3">
+                          <RowMenu
+                            label={`Actions for ${itemName(row.product_name, row.variant_name)}`}
+                            actions={actionsFor(row)}
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {row.category ?? "–"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StockPill onHand={onHand} low={row.low} />
                         </td>
                         {perLocation &&
                           locations.map((l) => (
@@ -394,13 +436,7 @@ export default function StockPage() {
                             </td>
                           ))}
                         <td
-                          className={`px-4 py-3 text-right font-semibold tabular-nums ${
-                            onHand <= 0
-                              ? "text-rose-600"
-                              : row.low
-                                ? "text-amber-600"
-                                : "text-navy"
-                          }`}
+                          className="px-4 py-3 text-right font-semibold tabular-nums text-navy"
                         >
                           {qty(onHand)}
                           {row.unit && !isPiece(row.unit) && (
@@ -411,11 +447,9 @@ export default function StockPage() {
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums">
                           {Number(row.incoming ?? 0) > 0 ? (
-                            <span className="font-semibold text-accent">
-                              +{qty(row.incoming)}
-                            </span>
+                            qty(row.incoming)
                           ) : (
-                            <span className="text-slate-300">—</span>
+                            <span className="text-slate-300">–</span>
                           )}
                         </td>
                         <td className="px-4 py-3 text-right tabular-nums text-muted">
@@ -428,7 +462,7 @@ export default function StockPage() {
                         </td>
                         {branch && (
                           <td className="whitespace-nowrap px-4 py-3 text-muted">
-                            {row.bin_location ?? "—"}
+                            {row.bin_location ?? "–"}
                           </td>
                         )}
                         {showCost && (
@@ -438,36 +472,9 @@ export default function StockPage() {
                         )}
                         {showCost && (
                           <td className="px-4 py-3 text-right tabular-nums">
-                            {money(row.value)}
+                            {money(onHand === 0 && row.cost !== null ? 0 : row.value)}
                           </td>
                         )}
-                        <td className="px-6 py-3">
-                          <div className="flex justify-end gap-2">
-                            <Link
-                              href={`/inventory/history?variant_id=${row.variant_id}`}
-                              className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
-                            >
-                              History
-                            </Link>
-                            {canLevels && branch && (
-                              <button
-                                onClick={() => setLevels(row)}
-                                aria-label={`Levels for ${itemName(row.product_name, row.variant_name)}`}
-                                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-navy ring-1 ring-slate-200 hover:bg-slate-50"
-                              >
-                                Levels
-                              </button>
-                            )}
-                            {canAdjust && (
-                              <button
-                                onClick={() => setAdjusting([lineFor(row)])}
-                                className="rounded-lg px-3 py-1.5 text-xs font-semibold text-accent ring-1 ring-slate-200 hover:bg-slate-50"
-                              >
-                                Adjust
-                              </button>
-                            )}
-                          </div>
-                        </td>
                       </tr>
                     );
                   })}
@@ -486,7 +493,7 @@ export default function StockPage() {
                 )}
               />
             )}
-          </Card>
+          </section>
         </div>
       )}
 
@@ -653,16 +660,34 @@ function LevelsDialog({
   );
 }
 
+function StockPill({ onHand, low }: { onHand: number; low: boolean }) {
+  const [text, tone] =
+    onHand <= 0
+      ? ["Out", "bg-rose-50 text-rose-600"]
+      : low
+        ? ["Low", "bg-amber-50 text-amber-700"]
+        : ["In stock", "bg-emerald-50 text-emerald-700"];
+  return (
+    <span
+      className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}
+    >
+      {text}
+    </span>
+  );
+}
+
 function Tile({
   label,
   value,
   hint,
+  title,
   tone,
   onClick,
 }: {
   label: string;
   value: string;
   hint?: string;
+  title?: string;
   tone?: "amber" | "rose";
   onClick?: () => void;
 }) {
@@ -674,20 +699,28 @@ function Tile({
         : "text-navy";
   const body = (
     <>
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-        {label}
-      </p>
-      <p className={`mt-2 text-2xl font-bold tabular-nums ${color}`}>{value}</p>
-      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+      <span className="block text-[13px] text-muted">{label}</span>
+      <span
+        className={`mt-1.5 block text-2xl font-semibold tabular-nums ${color}`}
+      >
+        {value}
+      </span>
+      {hint && <span className="mt-1 block text-xs text-slate-400">{hint}</span>}
     </>
   );
-  const style =
-    "rounded-2xl bg-white p-5 text-left shadow-[0_8px_30px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/70";
+  const style = "flex flex-col items-start bg-white px-5 py-5 text-left sm:px-6";
   return onClick ? (
-    <button onClick={onClick} className={`${style} hover:ring-accent/40`}>
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className={`${style} outline-none transition hover:bg-slate-50 focus-visible:bg-slate-50`}
+    >
       {body}
     </button>
   ) : (
-    <div className={style}>{body}</div>
+    <div className={style} title={title}>
+      {body}
+    </div>
   );
 }

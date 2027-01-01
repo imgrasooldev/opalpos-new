@@ -174,7 +174,7 @@ export function GlobalSearch({
 
   return (
     <div className="relative hidden md:block">
-      <label className="flex h-11 w-80 items-center gap-2 rounded-xl bg-slate-100 px-3.5 text-sm text-slate-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-accent/30">
+      <label className="flex h-11 w-80 items-center gap-2 rounded-xl bg-white px-3.5 text-sm text-slate-500 ring-1 ring-slate-100 focus-within:ring-2 focus-within:ring-accent/40">
         <Icon name="search" className="h-[18px] w-[18px] shrink-0" />
         <input
           ref={input}
@@ -188,7 +188,7 @@ export function GlobalSearch({
           aria-label="Search"
           className="min-w-0 flex-1 bg-transparent text-navy outline-none placeholder:text-slate-400"
         />
-        <kbd className="rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-400 shadow-sm">
+        <kbd className="rounded-md px-1.5 py-0.5 text-[10px] font-medium text-slate-400 ring-1 ring-slate-100">
           Ctrl K
         </kbd>
       </label>

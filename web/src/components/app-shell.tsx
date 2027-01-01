@@ -15,6 +15,8 @@ export type NavItem = {
   /** A menu with a sub-menu: the parent only opens and closes it. */
   children?: NavItem[];
 };
+/** role: the short line under the name in the header; detail: the longer one in its menu. */
+export type ShellUser = { name: string; role?: string; detail?: string; accountHref?: string };
 export type NavSection = { title?: string; items: NavItem[] };
 
 /** "Mini" sidebar (icons only) on large screens, remembered in this browser. */
@@ -68,17 +70,15 @@ function NavGroup({
         type="button"
         onClick={() => setOpen(!shown)}
         aria-expanded={shown}
-        className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition hover:bg-slate-50 hover:text-navy ${
-          holdsActive ? "text-navy" : ""
+        className={`flex h-[42px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm transition hover:bg-slate-50 hover:text-navy ${
+          shown ? "font-semibold text-navy" : "font-medium"
         } ${mini ? "lg:hidden" : ""}`}
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-50 transition group-hover:bg-slate-100">
-          <Icon name={item.icon} className="h-[18px] w-[18px]" />
-        </span>
+        <Icon name={item.icon} className="h-5 w-5 shrink-0" />
         <span>{item.label}</span>
         <svg
           viewBox="0 0 24 24"
-          className={`ml-auto h-4 w-4 transition-transform ${shown ? "rotate-90" : ""}`}
+          className={`ml-auto h-4 w-4 text-slate-400 transition-transform ${shown ? "rotate-90" : ""}`}
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
@@ -87,14 +87,14 @@ function NavGroup({
           <path d="m9 6 6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
-      <div className={`${shown ? "" : "hidden"} ${mini ? "lg:block" : ""} ml-4 border-l border-slate-200 pl-2 ${mini ? "lg:ml-0 lg:border-0 lg:pl-0" : ""}`}>
+      <div className={`${shown ? "" : "hidden"} ${mini ? "lg:block" : ""} mb-1.5 ml-[21px] mt-0.5 border-l border-slate-100 pl-3 ${mini ? "lg:ml-0 lg:border-0 lg:pl-0" : ""}`}>
         {children.map((child) => renderItem(child))}
       </div>
     </div>
   );
 }
 
-/** Admin layout: sidebar, header, title band with title, content cards overlapping it. */
+/** Page layout: sidebar, header, the page title and its content. */
 export function AppShell({
   badge,
   nav,
@@ -117,7 +117,7 @@ export function AppShell({
   badge?: string;
   nav: NavSection[];
   active: string;
-  user: { name: string; detail?: string; accountHref?: string } | null;
+  user: ShellUser | null;
   onLogout: () => void;
   /** A register opened with a PIN: nobody logs out there, it locks and waits for the next PIN. */
   lock?: boolean;
@@ -159,23 +159,20 @@ export function AppShell({
 
   function renderItem(item: NavItem, nested: boolean) {
     const isActive = item.href === active;
-    const classes = `group relative flex items-center gap-3 rounded-xl px-3 ${nested ? "py-2" : "py-2.5"} text-sm font-medium transition ${
+    const classes = `flex items-center gap-3 rounded-xl px-3 ${nested ? "h-9" : "h-[42px]"} text-sm transition ${
       isActive
-        ? "bg-active text-on-active"
+        ? "bg-active/60 font-semibold text-on-active"
         : item.soon
-          ? "cursor-default text-slate-400"
-          : "hover:bg-slate-50 hover:text-navy"
+          ? "cursor-default font-medium text-slate-400"
+          : "font-medium hover:bg-slate-50 hover:text-navy"
     } ${mini ? "lg:justify-center lg:px-0" : ""}`;
     const inner = (
       <>
-        {isActive && !nested && <span className="absolute -left-4 top-2 bottom-2 w-1 rounded-r-full bg-accent" />}
-        <span
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
-            isActive ? "bg-accent text-white" : "bg-slate-50 group-hover:bg-slate-100"
-          }`}
-        >
-          <Icon name={item.icon} className="h-[18px] w-[18px]" />
-        </span>
+        {/* In a sub-menu only the folded sidebar, which has no words, shows the icon. */}
+        <Icon
+          name={item.icon}
+          className={`h-5 w-5 shrink-0 ${nested ? `hidden ${mini ? "lg:block" : ""}` : ""}`}
+        />
         <span className={hideMini}>{item.label}</span>
         {item.soon && (
           <span className={`${hideMini} ml-auto rounded-md bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase`}>
@@ -210,11 +207,11 @@ export function AppShell({
       {open && <div className="fixed inset-0 z-30 bg-overlay backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[270px] flex-col border-r border-slate-100 bg-sidebar text-slate-600 transition-[transform,width] lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 flex w-[248px] flex-col border-r border-slate-100 bg-sidebar text-slate-600 transition-[transform,width] lg:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         } ${mini ? "lg:w-[84px]" : ""}`}
       >
-        <div className={`relative flex h-[72px] items-center justify-between px-6 ${mini ? "lg:justify-center lg:px-0" : ""}`}>
+        <div className={`relative flex h-[72px] items-center justify-between px-7 ${mini ? "lg:justify-center lg:px-0" : ""}`}>
           <span className={hideMini}>
             <Logo />
           </span>
@@ -245,14 +242,14 @@ export function AppShell({
           {navLoading && (
             <div className="space-y-2" aria-hidden="true">
               {Array.from({ length: 9 }, (_, i) => (
-                <div key={i} className="h-[52px] animate-pulse rounded-xl bg-slate-50" />
+                <div key={i} className="h-[42px] animate-pulse rounded-xl bg-slate-50" />
               ))}
             </div>
           )}
           {!navLoading && nav.map((section, index) => (
             <div key={section.title ?? index} className="mb-5">
               {section.title && (
-                <p className={`px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400 ${hideMini}`}>
+                <p className={`px-3 pb-1.5 text-xs font-medium text-slate-400 ${hideMini}`}>
                   {section.title}
                 </p>
               )}
@@ -272,36 +269,11 @@ export function AppShell({
             </div>
           ))}
         </nav>
-
-        <div
-          className={`relative m-4 flex items-center gap-3 rounded-2xl bg-slate-50 p-3 ${
-            mini ? "lg:justify-center lg:bg-transparent lg:p-0" : ""
-          }`}
-        >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-sm font-bold text-white">
-            {initials}
-          </span>
-          <div className={`min-w-0 flex-1 ${hideMini}`}>
-            <p className="truncate text-sm font-semibold text-navy">{user?.name ?? "…"}</p>
-            {user?.detail && <p className="truncate text-xs text-slate-500">{user.detail}</p>}
-          </div>
-          <button
-            onClick={onLogout}
-            className={`rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-rose-600 ${hideMini}`}
-            aria-label={lock ? "Lock" : "Log out"}
-            title={lock ? "Lock" : "Log out"}
-          >
-            <Icon
-              name={lock ? "lock" : "logout"}
-              className="h-[18px] w-[18px]"
-            />
-          </button>
-        </div>
       </aside>
 
-      <div className={`flex min-w-0 flex-1 flex-col transition-[padding] ${mini ? "lg:pl-[84px]" : "lg:pl-[270px]"}`}>
+      <div className={`flex min-w-0 flex-1 flex-col transition-[padding] ${mini ? "lg:pl-[84px]" : "lg:pl-[248px]"}`}>
         {notice}
-        <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-200/70 bg-white px-4 sm:px-8">
+        <header className="sticky top-0 z-20 flex h-[72px] items-center gap-3 border-b border-slate-100 bg-white px-4 sm:px-8">
           <button
             onClick={() => setOpen(true)}
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 lg:hidden"
@@ -349,11 +321,12 @@ export function AppShell({
             {actions}
           </div>
         ) : (
-          <div className={`relative border-b border-slate-100 bg-sidebar px-4 sm:px-8 ${slim ? "pb-24 pt-3" : "pb-28 pt-8"}`}>
-            <div className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className={`px-4 sm:px-8 ${slim ? "pb-4 pt-4" : "pb-6 pt-6 sm:pt-8"}`}>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <p className="text-xs font-medium text-muted">{breadcrumb.join("  /  ")}</p>
-                <h1 className={`font-bold text-navy ${slim ? "text-xl" : "mt-2 text-2xl sm:text-3xl"}`}>{title}</h1>
+                {/* Where you are; on a large screen the sidebar says it. */}
+                <p className="mb-1.5 text-xs font-medium text-muted lg:hidden">{breadcrumb.join("  /  ")}</p>
+                <h1 className={`font-semibold tracking-tight text-navy ${slim ? "text-xl" : "text-2xl sm:text-[26px]"}`}>{title}</h1>
                 {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
               </div>
               {actions}
@@ -365,7 +338,7 @@ export function AppShell({
           className={
             compact
               ? "relative flex-1 p-4 sm:px-6 lg:min-h-0 lg:overflow-y-auto print:!overflow-visible"
-              : "relative -mt-20 flex-1 px-4 pb-8 sm:px-8"
+              : "relative flex-1 px-4 pb-8 sm:px-8"
           }
         >
           {children}
@@ -388,7 +361,7 @@ function UserMenu({
   onLogout,
   lock,
 }: {
-  user: { name: string; detail?: string; accountHref?: string } | null;
+  user: ShellUser | null;
   initials: string;
   onLogout: () => void;
   /** A register opened with a PIN: nobody logs out there, it locks and waits for the next PIN. */
@@ -416,19 +389,21 @@ function UserMenu({
         onClick={() => setOpen((value) => !value)}
         className="flex items-center gap-3 rounded-xl py-1.5 pl-1.5 pr-3 hover:bg-slate-100"
       >
-        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-sm font-bold text-white">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-active/60 text-xs font-bold text-on-active">
           {initials}
         </span>
         <span className="hidden text-left sm:block">
           <span className="block text-sm font-semibold text-slate-800">{user?.name ?? "…"}</span>
-          {user?.detail && <span className="block text-xs text-slate-500">{user.detail}</span>}
+          {(user?.role ?? user?.detail) && (
+            <span className="block text-xs text-slate-500">{user?.role ?? user?.detail}</span>
+          )}
         </span>
         <Icon name="chevronDown" className="h-4 w-4 text-slate-400" />
       </button>
       {open && (
         <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-popup p-2 shadow-2xl shadow-slate-900/15 ring-1 ring-slate-200">
           <div className="flex items-center gap-3 rounded-xl p-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent text-sm font-bold text-white">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-active/60 text-sm font-bold text-on-active">
               {initials}
             </span>
             <div className="min-w-0">

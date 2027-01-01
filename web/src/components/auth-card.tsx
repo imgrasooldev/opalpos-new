@@ -10,7 +10,8 @@ import { Smoke } from "@/components/smoke";
 /**
  * Login / sign-up layout: a plain form side; on large screens a light panel with slow smoke sits on the
  * right. `tab` adds the link to the other page: sign up, or log in. With `shop` the panel greets the people
- * of that shop; without it, it says what OpalPOS is. Empty: not known yet.
+ * of that shop; without it, it says what OpalPOS is. Empty: not known yet. Without `title` the page
+ * brings its own heading (the PIN screen).
  */
 export function AuthCard({
   title,
@@ -20,8 +21,8 @@ export function AuthCard({
   tab,
   shop,
 }: {
-  title: string;
-  subtitle: string;
+  title?: string;
+  subtitle?: string;
   children: ReactNode;
   footer?: {
     text: string;
@@ -44,11 +45,15 @@ export function AuthCard({
         <div
           className={`mx-auto flex w-full ${tab === "register" ? "max-w-md" : "max-w-sm"} flex-1 flex-col justify-center py-10`}
         >
-          <h1 className="text-[28px] font-semibold tracking-tight text-navy">
-            {title}
-          </h1>
-          <p className="mt-2 text-sm text-muted">{subtitle}</p>
-          <div className="mt-8">{children}</div>
+          {title && (
+            <div className="mb-8">
+              <h1 className="text-[28px] font-semibold tracking-tight text-navy">
+                {title}
+              </h1>
+              <p className="mt-2 text-sm text-muted">{subtitle}</p>
+            </div>
+          )}
+          {children}
 
           {tab && (
             <p className="mt-3 text-center text-sm text-muted">

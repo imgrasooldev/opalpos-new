@@ -72,7 +72,7 @@ export default function JobsPage() {
       active="/users/jobs"
       title="Jobs"
       subtitle="The kinds of work people do and their usual hourly pay, e.g. Cashier $15 and Shift lead $18. Staff pick the job when they clock in."
-      breadcrumb={["Home", "User management", "Jobs"]}
+      breadcrumb={["Home", "Team", "Jobs"]}
       actions={
         canEdit && (
           <button

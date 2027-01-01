@@ -98,7 +98,7 @@ export default function DepartmentsPage() {
       active="/users/departments"
       title="Departments"
       subtitle="Split a location into parts with their own staff and manager, e.g. Vape counter and Smoke shop. Optional: a location without departments works as before."
-      breadcrumb={["Home", "User management", "Departments"]}
+      breadcrumb={["Home", "Team", "Departments"]}
       actions={
         canEdit && (
           <button

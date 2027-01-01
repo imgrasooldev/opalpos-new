@@ -33,7 +33,12 @@ import {
   SalesCard,
   StaffCard,
 } from "@/components/sales-charts";
-import { can, ShopShell, useShop } from "@/components/shop-shell";
+import { can, ShopShell, useShop, type Shop } from "@/components/shop-shell";
+import {
+  setupSubtitle,
+  StoreSetup,
+  useStoreSetup,
+} from "@/components/store-setup";
 import { Change, PeriodBars, type Unit } from "@/components/trend-bits";
 import { money, qty, type StockRow, type StockSummary } from "@/lib/catalog";
 import type { SalesReport } from "@/lib/reports";
@@ -96,8 +101,29 @@ const hours = (value: number) =>
 const units = (value: number) => qty(value);
 const dollars = (value: number) => money(value);
 
+/** A shop that has not sold anything yet gets its setup steps; every other one its numbers. */
 export default function DashboardPage() {
   const shop = useShop();
+  const { facts, hide } = useStoreSetup(shop);
+  if (facts === null) return <Numbers shop={shop} />;
+  return (
+    <ShopShell
+      shop={shop}
+      active="/dashboard"
+      title={facts ? `Welcome, ${facts.name}` : "Dashboard"}
+      subtitle={facts ? setupSubtitle(facts) : undefined}
+      breadcrumb={["Home", "Dashboard"]}
+    >
+      {facts && shop.me ? (
+        <StoreSetup me={shop.me} facts={facts} onHide={hide} />
+      ) : (
+        <div className="h-96 animate-pulse rounded-2xl bg-white ring-1 ring-slate-100" />
+      )}
+    </ShopShell>
+  );
+}
+
+function Numbers({ shop }: { shop: Shop }) {
   const { me, request } = shop;
   const [range, setRange] = useState<DateRange>(DEFAULT_RANGE);
   const [trends, setTrends] = useState<ShopTrends | null>(null);

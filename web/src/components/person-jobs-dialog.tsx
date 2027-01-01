@@ -88,7 +88,7 @@ export function PersonJobsDialog({
         )}
         {shown.length === 0 ? (
           <p className="text-sm text-muted">
-            No jobs yet. Add them in User management → Jobs.
+            No jobs yet. Add them in Team → Jobs.
           </p>
         ) : (
           <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">

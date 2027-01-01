@@ -65,7 +65,7 @@ function Transfers() {
       active="/users/transfers"
       title={name ? `${name}'s transfers` : "Transfers"}
       subtitle="Who moved between locations and departments, when, why and who did it. Transfer someone from the Users page."
-      breadcrumb={["Home", "User management", "Transfers"]}
+      breadcrumb={["Home", "Team", "Transfers"]}
     >
       {me && !canView ? (
         <NoAccess what="transfers" />

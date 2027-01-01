@@ -97,7 +97,7 @@ const PAGE_WORDS: Record<string, string> = {
   "/purchases/restock":
     "reorder low stock forecast sales speed velocity running out buy suggest",
   "/purchases/suppliers": "vendors distributors wholesaler",
-  "/users": "staff team employees cashiers managers pin",
+  "/users": "staff team user management employees cashiers managers pin",
   "/users/roles": "permissions access",
   "/users/departments": "department counter",
   "/users/transfers": "move transfer store branch",
@@ -253,7 +253,7 @@ function navFor(me: Me | null): NavSection[] {
   if (can(me, "sales.sell") || can(me, "sales.view")) {
     store.push({
       label: "Sales",
-      icon: "cart",
+      icon: "receipt",
       children: [
         ...(can(me, "sales.sell")
           ? [{ label: "Sell", icon: "cart" as const, href: "/sell" }]
@@ -301,7 +301,7 @@ function navFor(me: Me | null): NavSection[] {
   if (can(me, "inventory.view")) {
     store.push({
       label: "Inventory",
-      icon: "layers",
+      icon: "warehouse",
       children: [
         { label: "Stock", icon: "layers", href: "/inventory" },
         { label: "Transfers", icon: "store", href: "/inventory/transfers" },
@@ -314,7 +314,7 @@ function navFor(me: Me | null): NavSection[] {
   if (can(me, "purchases.view")) {
     store.push({
       label: "Purchasing",
-      icon: "cart",
+      icon: "truck",
       children: [
         { label: "Purchase orders", icon: "receipt", href: "/purchases" },
         { label: "What to order", icon: "chart", href: "/purchases/restock" },
@@ -336,7 +336,7 @@ function navFor(me: Me | null): NavSection[] {
   // Every shop person works on a register; reports need their own permissions.
   store.push({
     label: "Registers",
-    icon: "cart",
+    icon: "monitor",
     children: [
       { label: "This register", icon: "cart", href: "/registers" },
       ...(can(me, "registers.view")
@@ -379,8 +379,8 @@ function navFor(me: Me | null): NavSection[] {
           ...section,
           items: [
             {
-              label: "User management",
-              icon: "users" as const,
+              label: "Team",
+              icon: "user" as const,
               children: people,
             },
             ...section.items,
@@ -399,10 +399,10 @@ const NAV: NavSection[] = [
   {
     title: "Business",
     items: [
-      { label: "Reports", icon: "chart", href: "/reports" },
-      { label: "Locations", icon: "store", href: "/settings/branches" },
+      { label: "Reports", icon: "bars", href: "/reports" },
+      { label: "Locations", icon: "pin", href: "/settings/branches" },
       { label: "Plan & billing", icon: "card", href: PLAN_PAGE },
-      { label: "Help & support", icon: "mail", href: "/support" },
+      { label: "Help & support", icon: "help", href: "/support" },
       { label: "Settings", icon: "settings", href: "/settings/business" },
     ],
   },
@@ -539,6 +539,7 @@ export function ShopShell({
         me
           ? {
               name: me.name,
+              role: me.role_name,
               detail: `@${me.username} · ${me.role_name}${me.device_admin ? ` · ${me.device_admin}'s device` : me.device_register ? ` · ${me.device_register}` : ""}`,
               accountHref: ownLogin(me) ? "/account" : undefined,
             }

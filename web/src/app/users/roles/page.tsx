@@ -75,7 +75,7 @@ export default function RolesPage() {
       active="/users/roles"
       title="Roles"
       subtitle="Make your own roles and choose what each one can do."
-      breadcrumb={["Home", "User management", "Roles"]}
+      breadcrumb={["Home", "Team", "Roles"]}
       actions={
         can(me, "roles.add") && (
           <button

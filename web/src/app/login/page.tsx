@@ -160,14 +160,24 @@ function LoginView() {
 
   if (device && !withPassword && !justReset) {
     return (
-      <AuthCard
-        title={device.shop_name}
-        shop={device.shop_name}
-        subtitle={`${device.register_name}${device.register_name.includes(device.branch_name) ? "" : ` · ${device.branch_name}`}. Type your 4-digit PIN.`}
-      >
+      <AuthCard shop={device.shop_name}>
         <PinKeys
           url="/api/auth/device-pin"
           onDone={() => router.replace("/sell")}
+          heading={
+            <>
+              <h1 className="text-2xl font-semibold tracking-tight text-navy">
+                {device.shop_name}
+              </h1>
+              <p className="mt-2 text-sm text-muted">
+                {device.register_name}
+                {device.register_name.includes(device.branch_name)
+                  ? ""
+                  : ` · ${device.branch_name}`}
+                . Type your 4-digit PIN.
+              </p>
+            </>
+          }
         />
         <button
           type="button"

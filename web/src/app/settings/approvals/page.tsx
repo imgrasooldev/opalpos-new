@@ -34,7 +34,7 @@ export default function ApprovalsPage() {
             <Icon name="key" />
           </span>
           <p className="text-sm text-muted">
-            Anyone whose role has <b>Manager approval</b> (User management →
+            Anyone whose role has <b>Manager approval</b> (Team →
             Roles) can approve, and never needs a second PIN themselves. Each
             approval is saved with the action, so the drawer history shows who
             approved it. Refunds, voids and discounts are added here when Sales

@@ -23,6 +23,49 @@ export function LogoMark({ className = "h-10 w-10" }: { className?: string }) {
   );
 }
 
+/** One line that runs along the mark: inner stem and arc, left stem, then the ring. */
+const STROKE =
+  "M284 122C264 88 246 76 222 76C172 80 140 118 140 165L140 310C140 361 64 361 64 310L64 165C64 92 118 38 190 38C262 38 316 95 316 165C316 238 262 290 190 290C122 290 64 232 64 165";
+
+/** The mark in grey, filled with its colors a quarter at a time: one for each digit of a PIN. */
+export function FillingMark({
+  filled,
+  className = "h-24 w-24",
+}: {
+  filled: number;
+  className?: string;
+}) {
+  const id = `${useId()}-fill`;
+  return (
+    <span className={`relative block ${className}`} aria-hidden>
+      <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full">
+        <path d={MARK} className="fill-slate-100" fillRule="evenodd" />
+      </svg>
+      <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full">
+        <defs>
+          <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="76" y2="0">
+            <stop offset="0" stopColor="#42bbcb" />
+            <stop offset="1" stopColor="#7480d8" />
+          </linearGradient>
+          <mask id={`${id}-mask`} maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+            <path
+              d={STROKE}
+              transform="translate(10.05 2) scale(.275) translate(-45 -19)"
+              pathLength={100}
+              stroke="#fff"
+              strokeWidth={50}
+              fill="none"
+              style={{ strokeDasharray: `${filled * 25} 200` }}
+              className="transition-[stroke-dasharray] duration-500 ease-out motion-reduce:transition-none"
+            />
+          </mask>
+        </defs>
+        <path d={MARK} fill={`url(#${id})`} fillRule="evenodd" mask={`url(#${id}-mask)`} />
+      </svg>
+    </span>
+  );
+}
+
 export function Logo() {
   return (
     <span className="flex items-center gap-2.5">

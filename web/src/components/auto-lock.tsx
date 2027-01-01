@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Icon } from "@/components/icons";
 import { PinKeys } from "@/components/pin-switch";
 import {
   isIdle,
@@ -97,15 +96,21 @@ export function AutoLock({ userId }: { userId: string }) {
       aria-label="Locked"
     >
       <div className="w-full max-w-xs text-center">
-        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/10 text-accent">
-          <Icon name="lock" className="h-6 w-6" />
-        </span>
-        <h2 className="mt-4 text-lg font-bold text-navy">Register locked</h2>
-        <p className="mt-1 text-sm text-muted">
-          Nobody used it for {LOCK_AFTER_MS / 60_000} minutes. Type your 4-digit
-          PIN.
-        </p>
-        <PinKeys url="/api/auth/device-pin" onDone={unlocked} />
+        <PinKeys
+          url="/api/auth/device-pin"
+          onDone={unlocked}
+          heading={
+            <>
+              <h2 className="text-2xl font-semibold tracking-tight text-navy">
+                Register locked
+              </h2>
+              <p className="mt-2 text-sm text-muted">
+                Nobody used it for {LOCK_AFTER_MS / 60_000} minutes. Type your
+                4-digit PIN.
+              </p>
+            </>
+          }
+        />
         <button
           type="button"
           onClick={() => window.location.assign("/login")}
